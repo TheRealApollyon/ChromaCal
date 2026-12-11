@@ -1,0 +1,65 @@
+#!/bin/sh
+# Blocks commits containing secrets, private IPs, or local file paths.
+# Scans staged changes with gitleaks (default secret-detection ruleset
+# plus custom rules in .gitleaks.toml for RFC1918 IPs and Windows
+# user-profile paths) instead of a hand-rolled pattern list, so coverage
+# tracks gitleaks' maintained rules too, not just what we thought to add.
+#
+# Uses a local gitleaks binary if present, otherwise falls back to the
+# zricethezav/gitleaks Docker image, pinned by version and digest so a
+# replaced "latest" image can't change what runs on every commit.
+#
+# Also blocks any staged line containing a string listed in
+# private/blocklist.txt (gitignored, one string per line, # comments
+# allowed). That's where household-specific values live -- names, entity
+# IDs, hostnames, ports -- because putting them in .gitleaks.toml would
+# publish the very strings it's meant to keep out.
+
+REPO_DIR="$(pwd -W 2>/dev/null || pwd)"
+
+if command -v gitleaks >/dev/null 2>&1; then
+    gitleaks protect --staged --redact --config .gitleaks.toml -v
+    status=$?
+else
+    # MSYS_NO_PATHCONV: Git for Windows' bundled shell auto-rewrites
+    # leading-slash args as if they were Windows paths (e.g. "/repo"
+    # becomes something like "D:/Git/repo"), which breaks the container's
+    # -w/-v destination paths. Disable that rewriting for this call only.
+    MSYS_NO_PATHCONV=1 docker run --rm -v "$REPO_DIR:/repo" -w /repo zricethezav/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
+        protect --staged --redact --config .gitleaks.toml -v
+    status=$?
+fi
+
+BLOCKLIST="private/blocklist.txt"
+if [ "$status" -eq 0 ] && [ -f "$BLOCKLIST" ]; then
+    pats=$(mktemp)
+    grep -v -e '^[[:space:]]*#' -e '^[[:space:]]*$' "$BLOCKLIST" | tr -d '\r' | tr 'A-Z' 'a-z' > "$pats"
+    hits=0
+    if [ -s "$pats" ]; then
+        # Lower-case both sides and match fixed strings, instead of grep -i:
+        # Git for Windows' grep aborts on -i combined with -F and several
+        # patterns, which would silently disable this check.
+        # panel_dist/ is skipped: it's the esbuild output of frontend/src
+        # (already checked here when the source changed) plus bundled
+        # third-party code such as three.js, whose colour-name table
+        # trips short blocklist entries. gitleaks still scans it.
+        hits=$(git diff --cached -U0 --no-color -- . ':(exclude)custom_components/chromacal/panel_dist' | grep '^+' | grep -v '^+++' \
+            | tr 'A-Z' 'a-z' | grep -F -c -f "$pats")
+    fi
+    rm -f "$pats"
+    if [ "${hits:-0}" -gt 0 ]; then
+        echo ""
+        echo "BLOCKED: $hits staged line(s) contain a string from $BLOCKLIST."
+        echo "Find them by comparing 'git diff --cached' against that file."
+        exit 1
+    fi
+fi
+
+if [ "$status" -ne 0 ]; then
+    echo ""
+    echo "BLOCKED: gitleaks found what looks like a secret, private IP, or local path in this commit."
+    echo "Review the output above. If this is intentional, use: git commit --no-verify"
+    exit 1
+fi
+
+exit 0

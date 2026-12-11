@@ -1,0 +1,23 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.coverage
+
+# Frontend build tooling -- panel_dist/ output IS committed (see
+# frontend/README.md); node_modules and typecheck output are not.
+# package-lock.json IS committed, for reproducible rebuilds.
+frontend/node_modules/
+frontend/dist-typecheck/
+
+# Real local values (private IPs, hostnames, deployment paths) never get
+# committed -- committed files use placeholders instead
+# (<ha-host>, <local-path>). This file is where the real values for local
+# reference actually live -- e.g. the replace-text mapping used to scrub
+# them from history via git filter-repo. Never remove this line.
+replacements.txt
+
+# Private working notes (deployment details, incident timelines). Kept
+# locally only; never part of the public repo.
+CLAUDE.md
+private/

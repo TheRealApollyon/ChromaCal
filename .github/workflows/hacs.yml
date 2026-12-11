@@ -1,0 +1,22 @@
+name: Validate
+
+# The same validation the Home Assistant Marketplace catalog runs on
+# submission (hacs/action, category integration). A catalog PR needs a
+# passing run of this with no ignores.
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: "0 0 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  validate-hacs:
+    runs-on: "ubuntu-latest"
+    steps:
+      - name: HACS validation
+        uses: hacs/action@d556e736723344f83838d08488c983a15381059a # 22.5.0
+        with:
+          category: "integration"

@@ -1,0 +1,21 @@
+{
+  "domain": "chromacal",
+  "name": "ChromaCal",
+  "categories": [
+    "lighting"
+  ],
+  "codeowners": [
+    "@TheRealApollyon"
+  ],
+  "config_flow": true,
+  "dependencies": [
+    "sun",
+    "http",
+    "frontend"
+  ],
+  "documentation": "https://github.com/TheRealApollyon/ChromaCal",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/TheRealApollyon/ChromaCal/issues",
+  "requirements": [],
+  "version": "2.13.0"
+}

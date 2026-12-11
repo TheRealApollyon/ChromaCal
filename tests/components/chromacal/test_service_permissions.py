@@ -1,0 +1,121 @@
+"""Who may call which service: configuration-changing services are
+admin-only; momentary controls (Force White especially) stay open to every
+user; automations (no user on the context) are never blocked."""
+
+from __future__ import annotations
+
+import pytest
+from homeassistant.core import Context
+from homeassistant.exceptions import Unauthorized
+from pytest_homeassistant_custom_component.common import MockConfigEntry, async_mock_service
+
+from custom_components.chromacal import ADMIN_SERVICES
+from custom_components.chromacal.const import DOMAIN
+
+LIGHT_ENTITY = "light.front_porch"
+
+GAME_NIGHT = {
+    "name": "Game Night",
+    "colors": ["#123456"],
+    "start_month": 11,
+    "start_day": 10,
+    "end_month": 11,
+    "end_day": 10,
+}
+
+# One valid call per admin-only service. Each one would pass validation for
+# an admin; the test only cares that a non-admin is refused before that.
+ADMIN_CALLS = {
+    "set_color_override": {"event_name": "Veterans Day", "colors": ["#FF0000"]},
+    "reset_color_override": {"event_name": "Veterans Day"},
+    "set_house_view": {"mode": "2d", "path": "/local/house.png"},
+    "add_house_marker": {"mode": "2d", "x": 0.5, "y": 0.5},
+    "assign_house_marker": {"marker_id": "m1", "light_entity": LIGHT_ENTITY},
+    "remove_house_marker": {"marker_id": "m1"},
+    "create_custom_event": GAME_NIGHT,
+    "update_custom_event": {"event_id": "abc", "name": "Renamed"},
+    "delete_custom_event": {"event_id": "abc"},
+    "move_light": {"light_entity": LIGHT_ENTITY, "direction": "up"},
+}
+
+
+def _light() -> dict:
+    return {
+        "name": "Front Porch",
+        "zone": "",
+        "entity": LIGHT_ENTITY,
+        "start_type": "time",
+        "start_time": "18:00",
+        "end_type": "time",
+        "end_time": "23:00",
+        "fade_in": 30,
+        "fade_out": 120,
+        "warmwhite_time": "22:00",
+        "warmwhite_enabled": True,
+    }
+
+
+@pytest.fixture
+async def entry(hass, freezer):
+    freezer.move_to("2026-11-10 21:00:00-06:00")
+    await hass.config.async_set_time_zone("America/Chicago")
+    hass.states.async_set("sun.sun", "below_horizon", {"next_setting": "2026-11-10T23:00:00+00:00"})
+    hass.states.async_set(LIGHT_ENTITY, "on")
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={"region": "us", "categories": {"federal": True, "personal": True}, "lights": [_light()]},
+        entry_id="perm_entry",
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    return entry
+
+
+def test_admin_call_table_covers_every_admin_service():
+    assert set(ADMIN_CALLS) == ADMIN_SERVICES
+
+
+@pytest.mark.parametrize("service", sorted(ADMIN_SERVICES))
+async def test_read_only_user_is_refused(hass, entry, hass_read_only_user, service):
+    with pytest.raises(Unauthorized):
+        await hass.services.async_call(
+            DOMAIN,
+            service,
+            ADMIN_CALLS[service],
+            blocking=True,
+            context=Context(user_id=hass_read_only_user.id),
+            return_response=service == "create_custom_event",
+        )
+
+
+async def test_admin_user_can_create_custom_event(hass, entry, hass_admin_user):
+    response = await hass.services.async_call(
+        DOMAIN,
+        "create_custom_event",
+        GAME_NIGHT,
+        blocking=True,
+        context=Context(user_id=hass_admin_user.id),
+        return_response=True,
+    )
+    assert response["event_id"]
+
+
+async def test_automation_without_user_can_create_custom_event(hass, entry):
+    response = await hass.services.async_call(
+        DOMAIN, "create_custom_event", GAME_NIGHT, blocking=True, return_response=True
+    )
+    assert response["event_id"]
+
+
+async def test_read_only_user_can_still_force_white(hass, entry, hass_read_only_user):
+    calls = async_mock_service(hass, "light", "turn_on")
+    await hass.services.async_call(
+        DOMAIN,
+        "force_white",
+        {"light_entity": LIGHT_ENTITY, "duration_minutes": 0},
+        blocking=True,
+        context=Context(user_id=hass_read_only_user.id),
+    )
+    await hass.async_block_till_done()
+    assert any(c.data.get("entity_id") == LIGHT_ENTITY for c in calls)

@@ -1,0 +1,38 @@
+name: Bug report
+description: Something in ChromaCal isn't working right
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! Please don't include IP addresses, access tokens,
+        your location or other personal details. For security problems, use
+        **Security → Report a vulnerability** instead of an issue.
+  - type: input
+    id: chromacal_version
+    attributes:
+      label: ChromaCal version
+      description: Shown at the bottom of the ChromaCal panel.
+      placeholder: "2.13.0"
+    validations:
+      required: true
+  - type: input
+    id: ha_version
+    attributes:
+      label: Home Assistant version
+      placeholder: "2026.12.2"
+    validations:
+      required: true
+  - type: textarea
+    id: what_happened
+    attributes:
+      label: What happened, and what did you expect?
+      description: Include the date and time, which light, and what the panel showed.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant log lines
+      description: Settings → System → Logs, filtered to "chromacal". Blank out any API keys, tokens, passwords or addresses before pasting.
+      render: text

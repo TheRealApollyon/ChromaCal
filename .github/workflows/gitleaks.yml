@@ -1,0 +1,30 @@
+name: gitleaks
+
+# Second layer of secret/PII scanning that doesn't depend on the local
+# pre-commit hook being installed or configured correctly, or on nobody
+# using --no-verify. Runs the same ruleset (.gitleaks.toml) as
+# .githooks/pre-commit.
+on:
+  push:
+  pull_request:
+
+# Read-only token: the scan never needs to write anything.
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Run gitleaks
+        uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2.3.9
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_CONFIG: .gitleaks.toml
+          GITLEAKS_ENABLE_COMMENTS: "false"

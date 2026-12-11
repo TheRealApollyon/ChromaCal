@@ -1,0 +1,377 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Your region",
+        "description": "Sets your primary holiday calendar. You can blend in other regions later.",
+        "data": {
+          "region": "Region"
+        }
+      },
+      "categories": {
+        "title": "What matters to your home",
+        "description": "Pick what you want ChromaCal to celebrate. Nothing runs until you choose it. Change anytime later.",
+        "data": {
+          "categories": "Categories"
+        }
+      },
+      "light": {
+        "title": "Add your first light",
+        "description": "Works with any light entity — porch, living room, bedroom. You can add more later.",
+        "data": {
+          "name": "Light name",
+          "zone": "Zone (optional)",
+          "entity": "HA entity",
+          "start_type": "Colors start at",
+          "start_time": "Start time (when \"time\" is selected above)",
+          "end_time": "Lights off time (before midnight)",
+          "fade_in": "Fade in (seconds)",
+          "fade_out": "Fade out (seconds)",
+          "sunset_fade_enabled": "Enable sunset-synced fade-in (replaces an external automation)",
+          "sunset_fade_offset_min": "Fade-in starts this many minutes before sunset",
+          "sunset_fade_duration_sec": "Fade-in duration (seconds)",
+          "warmwhite_time": "Warm white cutoff time",
+          "warmwhite_enabled": "Enable warm white cutoff",
+          "verify_enabled": "Verify on/off after firing",
+          "verify_retry_count": "Retry attempts",
+          "verify_check_delay": "Initial check delay (seconds)",
+          "verify_off_enabled": "Verify lights are off 30 min after off-time",
+          "verify_off_notify_service": "Notify service for off-verification (e.g. notify.mobile_app_my_phone) — optional",
+          "verify_off_notify_on_success": "Also notify when Verify Off succeeds"
+        }
+      },
+      "reconfigure_region": {
+        "title": "Your region",
+        "description": "Sets your primary holiday calendar. You can blend in other regions later.",
+        "data": {
+          "region": "Region"
+        }
+      },
+      "reconfigure_categories": {
+        "title": "What matters to your home",
+        "description": "Pick what you want ChromaCal to celebrate. Nothing runs until you choose it.",
+        "data": {
+          "categories": "Categories"
+        }
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "ChromaCal is already configured. Add, edit, or remove lights from the integration's devices instead.",
+      "reconfigure_successful": "Reconfiguration was successful"
+    },
+    "error": {
+      "invalid_notify_service": "Must be a notify service, like notify.mobile_app_my_phone, or left blank.",
+      "end_time_not_evening": "Lights off must be between 12:00 and 23:59. Turning off after midnight isn't supported yet.",
+      "start_after_end": "The start time must be earlier than the lights-off time."
+    }
+  },
+  "config_subentries": {
+    "light": {
+      "entry_type": "Light",
+      "initiate_flow": {
+        "user": "Add light",
+        "reconfigure": "Reconfigure light"
+      },
+      "step": {
+        "user": {
+          "title": "Add a light",
+          "description": "Works with any light entity — porch, living room, bedroom.",
+          "data": {
+            "name": "Light name",
+            "zone": "Zone (optional)",
+            "entity": "HA entity",
+            "start_type": "Colors start at",
+            "start_time": "Start time (when \"time\" is selected above)",
+            "end_time": "Lights off time (before midnight)",
+            "fade_in": "Fade in (seconds)",
+            "fade_out": "Fade out (seconds)",
+            "sunset_fade_enabled": "Enable sunset-synced fade-in (replaces an external automation)",
+            "sunset_fade_offset_min": "Fade-in starts this many minutes before sunset",
+            "sunset_fade_duration_sec": "Fade-in duration (seconds)",
+            "warmwhite_time": "Warm white cutoff time",
+            "warmwhite_enabled": "Enable warm white cutoff",
+            "verify_enabled": "Verify on/off after firing",
+            "verify_retry_count": "Retry attempts",
+            "verify_check_delay": "Initial check delay (seconds)",
+            "verify_off_enabled": "Verify lights are off 30 min after off-time",
+            "verify_off_notify_service": "Notify service for off-verification (e.g. notify.mobile_app_my_phone) — optional",
+            "verify_off_notify_on_success": "Also notify when Verify Off succeeds"
+          }
+        },
+        "reconfigure": {
+          "title": "Edit light",
+          "description": "Change this light's settings.",
+          "data": {
+            "name": "Light name",
+            "zone": "Zone (optional)",
+            "entity": "HA entity",
+            "start_type": "Colors start at",
+            "start_time": "Start time (when \"time\" is selected above)",
+            "end_time": "Lights off time (before midnight)",
+            "fade_in": "Fade in (seconds)",
+            "fade_out": "Fade out (seconds)",
+            "sunset_fade_enabled": "Enable sunset-synced fade-in (replaces an external automation)",
+            "sunset_fade_offset_min": "Fade-in starts this many minutes before sunset",
+            "sunset_fade_duration_sec": "Fade-in duration (seconds)",
+            "warmwhite_time": "Warm white cutoff time",
+            "warmwhite_enabled": "Enable warm white cutoff",
+            "verify_enabled": "Verify on/off after firing",
+            "verify_retry_count": "Retry attempts",
+            "verify_check_delay": "Initial check delay (seconds)",
+            "verify_off_enabled": "Verify lights are off 30 min after off-time",
+            "verify_off_notify_service": "Notify service for off-verification (e.g. notify.mobile_app_my_phone) — optional",
+            "verify_off_notify_on_success": "Also notify when Verify Off succeeds"
+          }
+        }
+      },
+      "abort": {
+        "reconfigure_successful": "Reconfiguration was successful"
+      },
+      "error": {
+        "invalid_notify_service": "Must be a notify service, like notify.mobile_app_my_phone, or left blank.",
+        "end_time_not_evening": "Lights off must be between 12:00 and 23:59. Turning off after midnight isn't supported yet.",
+        "start_after_end": "The start time must be earlier than the lights-off time."
+      }
+    }
+  },
+  "services": {
+    "set_tonight_pick": {
+      "name": "Set Tonight's Pick",
+      "description": "Picks one event out of tonight's awareness-tier collision, for every configured light. Calling it again with the same event clears it back to split mode.",
+      "fields": {
+        "event_name": {
+          "name": "Event name",
+          "description": "The event to pick for tonight."
+        }
+      }
+    },
+    "set_color_override": {
+      "name": "Set color override",
+      "description": "Overrides an event's built-in colors, persisted until changed or reset again.",
+      "fields": {
+        "event_name": {
+          "name": "Event name",
+          "description": "The event whose colors to override."
+        },
+        "colors": {
+          "name": "Colors",
+          "description": "1-6 hex colors (e.g. #FF0000), applied in order for events that cycle through multiple colors."
+        }
+      }
+    },
+    "reset_color_override": {
+      "name": "Reset color override",
+      "description": "Clears an event's color override, restoring its built-in default.",
+      "fields": {
+        "event_name": {
+          "name": "Event name",
+          "description": "The event to reset."
+        }
+      }
+    },
+    "force_white": {
+      "name": "Force white",
+      "description": "Immediately sets one light to a warm-white Kelvin at full brightness, suppressing the schedule for the given hold time (30 minutes if left blank).",
+      "fields": {
+        "light_entity": {
+          "name": "Light",
+          "description": "The light to force white."
+        },
+        "kelvin": {
+          "name": "Kelvin",
+          "description": "Optional -- defaults to the light's own configured warm-white Kelvin if left blank."
+        },
+        "duration_minutes": {
+          "name": "Hold for (minutes)",
+          "description": "Optional -- how long to stay white before resuming the schedule. 0 = until stopped. Defaults to 30."
+        }
+      }
+    },
+    "move_light": {
+      "name": "Move light",
+      "description": "Moves one light up or down a place in the ChromaCal panel's display order.",
+      "fields": {
+        "light_entity": {
+          "name": "Light",
+          "description": "The light to move."
+        },
+        "direction": {
+          "name": "Direction",
+          "description": "up or down."
+        }
+      }
+    },
+    "fire_color_override": {
+      "name": "Fire color override",
+      "description": "Immediately fires an arbitrary color on one light, then auto-resumes the schedule after the given duration.",
+      "fields": {
+        "light_entity": {
+          "name": "Light",
+          "description": "The light to override."
+        },
+        "color": {
+          "name": "Color",
+          "description": "A hex color, e.g. #FF5000."
+        },
+        "duration_minutes": {
+          "name": "Duration (minutes)",
+          "description": "How long before the schedule resumes. 0 means indefinite -- until Stop or another override clears it."
+        }
+      }
+    },
+    "create_custom_event": {
+      "name": "Create custom event",
+      "description": "Creates a custom lighting event. Returns its event_id.",
+      "fields": {
+        "name": {
+          "name": "Name",
+          "description": "Unique event name, 1-40 characters. Can't match a built-in event."
+        },
+        "colors": {
+          "name": "Colors",
+          "description": "1-6 hex colors, e.g. #FF5000."
+        },
+        "event_type": {
+          "name": "Type",
+          "description": "personal, celebration, tribute or memorial (sets the icon)."
+        },
+        "mode": {
+          "name": "Mode",
+          "description": "override beats every built-in event; with shares the night; fallback runs only on quiet nights."
+        },
+        "override_fill": {
+          "name": "Outside the event's time (override only)",
+          "description": "warm: nothing else runs tonight. normal: tonight's events keep their usual times around this one."
+        },
+        "priority": {
+          "name": "Priority",
+          "description": "1 (highest) to 10. Only matters when two custom events overlap."
+        },
+        "repeat": {
+          "name": "Repeat",
+          "description": "yearly, or once (needs a year)."
+        },
+        "start_month": {
+          "name": "Start month",
+          "description": "1-12."
+        },
+        "start_day": {
+          "name": "Start day",
+          "description": "1-31."
+        },
+        "end_month": {
+          "name": "End month",
+          "description": "1-12. An end before the start wraps the year end."
+        },
+        "end_day": {
+          "name": "End day",
+          "description": "1-31."
+        },
+        "year": {
+          "name": "Year",
+          "description": "Year of the start date. Required for one-time events."
+        },
+        "start_time": {
+          "name": "Start time",
+          "description": "Leave empty to start at the light's color start (sunset)."
+        },
+        "end_time": {
+          "name": "End time",
+          "description": "Leave empty to end at Warm White. Can run past Warm White, never past Lights Off."
+        },
+        "all_lights": {
+          "name": "All lights",
+          "description": "Run on every ChromaCal light."
+        },
+        "lights": {
+          "name": "Lights",
+          "description": "Which ChromaCal lights, when All lights is off."
+        }
+      }
+    },
+    "update_custom_event": {
+      "name": "Update custom event",
+      "description": "Changes any fields of a custom event. The merged result is validated.",
+      "fields": {
+        "event_id": {
+          "name": "Event ID",
+          "description": "The custom event's id."
+        },
+        "name": {
+          "name": "Name",
+          "description": "Unique event name, 1-40 characters. Can't match a built-in event."
+        },
+        "colors": {
+          "name": "Colors",
+          "description": "1-6 hex colors, e.g. #FF5000."
+        },
+        "event_type": {
+          "name": "Type",
+          "description": "personal, celebration, tribute or memorial (sets the icon)."
+        },
+        "mode": {
+          "name": "Mode",
+          "description": "override beats every built-in event; with shares the night; fallback runs only on quiet nights."
+        },
+        "override_fill": {
+          "name": "Outside the event's time (override only)",
+          "description": "warm: nothing else runs tonight. normal: tonight's events keep their usual times around this one."
+        },
+        "priority": {
+          "name": "Priority",
+          "description": "1 (highest) to 10. Only matters when two custom events overlap."
+        },
+        "repeat": {
+          "name": "Repeat",
+          "description": "yearly, or once (needs a year)."
+        },
+        "start_month": {
+          "name": "Start month",
+          "description": "1-12."
+        },
+        "start_day": {
+          "name": "Start day",
+          "description": "1-31."
+        },
+        "end_month": {
+          "name": "End month",
+          "description": "1-12. An end before the start wraps the year end."
+        },
+        "end_day": {
+          "name": "End day",
+          "description": "1-31."
+        },
+        "year": {
+          "name": "Year",
+          "description": "Year of the start date. Required for one-time events."
+        },
+        "start_time": {
+          "name": "Start time",
+          "description": "Leave empty to start at the light's color start (sunset)."
+        },
+        "end_time": {
+          "name": "End time",
+          "description": "Leave empty to end at Warm White. Can run past Warm White, never past Lights Off."
+        },
+        "all_lights": {
+          "name": "All lights",
+          "description": "Run on every ChromaCal light."
+        },
+        "lights": {
+          "name": "Lights",
+          "description": "Which ChromaCal lights, when All lights is off."
+        }
+      }
+    },
+    "delete_custom_event": {
+      "name": "Delete custom event",
+      "description": "Deletes a custom event and its skip settings.",
+      "fields": {
+        "event_id": {
+          "name": "Event ID",
+          "description": "The custom event's id."
+        }
+      }
+    }
+  }
+}

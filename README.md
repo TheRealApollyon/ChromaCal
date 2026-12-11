@@ -1,0 +1,178 @@
+# ChromaCal
+
+**Automatic holiday lighting for Home Assistant.** ChromaCal knows 130+ holidays, heritage and awareness months, and cultural observances, and lights your color bulbs in the right colors every night, year after year, with nothing to maintain.
+
+It runs entirely inside Home Assistant as a native integration. No cloud, no access tokens, no browser tab that has to stay open.
+
+> *"The whole world celebrates with light. Now you can too."*
+
+---
+
+<!-- ha-marketplace:exclude-start -->
+## Install
+
+**[➕ Add ChromaCal to your Home Assistant Marketplace](https://my.home-assistant.io/redirect/marketplace_repository/?owner=TheRealApollyon&repository=ChromaCal&category=integration)**
+
+1. Click the link above, or in Home Assistant go to **Marketplace → ⋮ → Add repository** and paste `https://github.com/TheRealApollyon/ChromaCal` with category **Integration**.
+2. Install **ChromaCal** and restart Home Assistant.
+3. Go to **Settings → Devices & services → Add integration → ChromaCal**.
+
+**Manual install:** copy `custom_components/chromacal/` from the [latest release](https://github.com/TheRealApollyon/ChromaCal/releases/latest) into your HA `config/custom_components/` folder, then restart.
+
+Requires **Home Assistant 2026.10 or newer**.
+<!-- ha-marketplace:exclude-end -->
+
+## First setup
+
+The setup wizard asks three things:
+
+1. **Your region** — your primary holiday calendar (US, Canada, UK, Australia/NZ, Europe, Asia-Pacific, Latin America, Global).
+2. **Categories** — which kinds of events you want: Federal & National, Cultural, Military & Veterans, Heritage Months, Pride, Health & Awareness, Religious, Pagan & Wiccan (Beta), and your own Custom Events.
+3. **Your first light** — the light entity, when it turns on (at sunset or a set time), when it turns off (before midnight), and optional warm-white cutoff, fade times and verification.
+
+Add more lights any time from the ChromaCal integration page (**Add light**). Then open **ChromaCal** in the sidebar.
+
+---
+
+## ✨ What it does
+
+- **Zero maintenance** — Easter, Thanksgiving, Mardi Gras, Islamic and Jewish holidays, solstices and equinoxes are all calculated, not hard-coded, so it never needs a yearly update.
+- **130+ events** across Federal, Military, Cultural, Heritage, Pride, Awareness, Religious and Pagan categories, plus your own.
+- **Split nights** — when several events share a date (June has a lot of them), the color window is split between them automatically.
+- **Tonight's Pick** (⭐) — let one event own the whole evening.
+- **Skip** — skip an event permanently (⊘) or just tonight (🌙, resets at midnight). Both are always reversible.
+- **Custom colors** (🎨) — change any event's colors and they stick.
+- **Custom Events** — birthdays, anniversaries, game nights, a team's big game. One-off or yearly, all lights or just some, with an optional time window. Military Tribute and Memorial types load fitting colors automatically.
+- **Warm white cutoff** — switch to plain warm white at a set time before lights-off.
+- **Sunset fade-in** — an optional warm-white ramp that starts before sunset, replacing a separate automation.
+- **Verify and retry** — after turning a light on or off, ChromaCal checks it actually happened and retries if not. **Verify Off** can also check 30 minutes after off-time and send you a notification.
+- **Multiple lights** — each light keeps its own schedule. A glance strip shows every light's current event; ▲/▼ sets their order.
+
+### Quick Controls
+
+Every light has one-tap controls in the panel:
+
+- **Force White** — plain white at a Kelvin you choose (1800K candle to 6500K), held for a set time or **until you turn it off**. Anyone in the house can use it, so getting normal light back is always one tap away.
+- **Test Tonight's Color** and **Color Override** — try or force a color for a while.
+- **Catch Up / Sync** — re-send whatever should be showing right now.
+- **Stop** and **Turn Off Now**.
+- **Emergency Mode** — an alternating alert pattern across all participating lights until you turn it off.
+- **21 Gun Salute** — three white volleys with a red afterglow and a slow Taps fade, for military honors. Fires automatically on Memorial Day, POW/MIA Recognition Day and your Memorial-type custom events.
+
+### House View
+
+Optionally load a floor plan or photo (2D) or a `.glb`/`.gltf` model (3D) of your house, drop markers on it, and assign each marker to a light. The markers glow in that light's live color.
+
+### Dashboard card
+
+ChromaCal also adds a compact card for any dashboard: each light with an orb in tonight's colors, its name and current event. In the dashboard editor, choose **Add card** and search for **ChromaCal**, or in YAML:
+
+```yaml
+type: custom:chromacal-card
+```
+
+It works in Masonry and Sections views, and needs no setup or separate resource.
+
+---
+
+## 🏠 Entities and services
+
+ChromaCal creates entities you can use in your own dashboards, automations and voice assistants:
+
+| Entity | What it is |
+|---|---|
+| `sensor.<light>_schedule` | Tonight's event, phase and colors for each light |
+| `sensor.chromacal_upcoming_events` | The next 45 days of events |
+| `button.<light>_force_white`, `..._test_tonight_s_color`, `..._turn_off_now` | One-tap actions per light |
+| `button.chromacal_stop`, `..._catch_up_sync`, `..._21_gun_salute` | Actions across all lights |
+| `switch.chromacal_emergency_mode` | Emergency Mode on/off |
+| `switch.chromacal_<event>_skip` / `..._skip_tonight` | Skip switches for tonight's events |
+
+Services (**Developer tools → Actions**, domain `chromacal`) include `force_white`, `fire_color_override`, `set_tonight_pick`, `set_color_override`, `create_custom_event` and more.
+
+**Permissions:** services that change ChromaCal's saved settings (custom events, event colors, light order, House View) need an **administrator** account. Everyday controls (Force White, Test Color, Tonight's Pick, skips) work for every user.
+
+---
+
+## 🗓️ Calendar coverage
+
+**US:** federal holidays, military observances (POW/MIA, USMC Birthday, Armed Forces Day), cultural, heritage and awareness months, Pride, religious observances.
+
+**International:** Canada, UK, Australia/NZ, Europe, Asia-Pacific, Latin America, and global Islamic, Jewish, Hindu and Lunar calendars.
+
+**Calculated dates:** Easter (Meeus/Jones/Butcher), nth-weekday holidays, Islamic calendar estimates, the Jewish calendar, and astronomical solstices and equinoxes.
+
+---
+
+## 🛠️ Compatibility
+
+Works with any Home Assistant `light` that supports color, including:
+
+- Zigbee (ZHA or Zigbee2MQTT): Innr, IKEA, Sengled and others
+- Philips Hue
+- LIFX
+- Z-Wave color bulbs
+- ESPHome RGB/RGBW
+- Tuya / Local Tuya
+- Shelly RGBW
+
+Color-temperature-only lights get warm white and Force White; event colors are approximated by the bulb.
+
+### Known limitations
+
+- **Lights turn off before midnight.** The schedule covers one evening, so the off time has to be before 00:00.
+- **Some bulbs show paler colors.** ChromaCal sends RGB colors. Bulbs that only accept xy color (some Innr and other Zigbee bulbs) can look washed out, especially purples. Native xy support is planned.
+- **Warm white is fixed at 4000K** for the warm-white cutoff. Force White lets you pick any temperature.
+- **Islamic dates are calculated estimates** and can differ by a day from local moon sighting.
+- **One ChromaCal per Home Assistant**, with any number of lights.
+
+---
+
+## 🔁 Upgrading from ChromaCal v1 (the HTML version)
+
+v2 replaces the single HTML file, the Blueprint and the access token entirely. To switch:
+
+1. **Delete the access token you made for v1:** your HA profile → **Security** → **Long-lived access tokens** → delete the ChromaCal token. v1 kept it in your browser's storage, and v2 doesn't need one.
+2. Delete `chromacal.html` from your HA `config/www/` folder.
+3. Delete the **ChromaCal Sync Engine** automation and the ChromaCal Blueprint, and the `input_text.chromacal_*` helpers it used.
+4. Install v2 (above) and set up your lights in the wizard. v1's settings lived in your browser, so they don't carry over.
+
+---
+
+## 🔒 Privacy and security
+
+- ChromaCal runs entirely inside your Home Assistant. It makes no internet connections, has no cloud service, and collects no analytics.
+- It needs no access token, and stores its settings in Home Assistant like any other integration.
+- **House View files:** anything in HA's `config/www/` folder is served at `/local/` **without a login**, so anyone who can reach your HA address and guesses the file name can view it. That's how Home Assistant works for every `www` file, not something ChromaCal adds. Think about that before uploading a photo or floor plan of your home, especially if your HA is reachable from the internet.
+
+Found a security problem? Please report it privately; see [SECURITY.md](SECURITY.md).
+
+---
+
+## How this was built
+
+The code in this repo was written with extensive AI assistance (Claude, Anthropic). Saying otherwise would be dishonest, so this isn't buried in a footnote.
+
+What's actually mine: the entire feature set and how it behaves, every architectural decision (the holiday calendar scope, the skip system rules, the scheduling model, moving the whole thing into a native Home Assistant integration), the visual design direction, and every bit of testing against my own real ZHA lights and Zigbee mesh. Bugs that AI-written code introduced got found by me actually using the thing, not by code review. What ships and what doesn't is my call.
+
+What AI did: wrote the bulk of the actual Python, TypeScript, and documentation implementing those decisions, helped debug issues I found through real testing, and helped research how the wider Home Assistant community handles comparable problems.
+
+If that changes how you weigh this project, that's a completely fair call to make. I'd rather you make it with the real picture than a curated one.
+
+<!-- ha-marketplace:exclude-start -->
+---
+
+## 🤝 Contributing
+
+Issues and pull requests are welcome. Please include your Home Assistant version and ChromaCal version with bug reports.
+
+**Developing:** the integration is in `custom_components/chromacal/`. The sidebar panel and card are built from `frontend/` (see [frontend/README.md](frontend/README.md)); the built files in `custom_components/chromacal/panel_dist/` are committed. Run the tests with `pip install -r requirements_test.txt` and `python -m pytest`.
+<!-- ha-marketplace:exclude-end -->
+
+---
+
+## 📄 License
+
+MIT. Do whatever you want; attribution appreciated.
+
+*Honor your heritage. Light your home.*
