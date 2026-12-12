@@ -525,7 +525,23 @@ export class ChromaCalHouseView extends LitElement {
 
   private _markerLightName(marker: HouseViewMarker): string {
     if (marker.lightEntity === null) return "Unassigned";
-    return this.lights.find((l) => l.lightEntity === marker.lightEntity)?.lightName ?? marker.lightEntity;
+    return (
+      this.lights.find((l) => l.lightEntity === marker.lightEntity)?.lightName ??
+      this._friendlyName(marker.lightEntity)
+    );
+  }
+
+  private _friendlyName(entityId: string): string {
+    return (this.hass?.states[entityId]?.attributes.friendly_name as string | undefined) ?? entityId;
+  }
+
+  /** The bulbs inside a light group (HA lists them in the group's own
+   * entity_id attribute), so a marker can show one bulb's live colour
+   * instead of the group's. Empty for a single light. */
+  private _groupMembers(entityId: string): string[] {
+    const members = this.hass?.states[entityId]?.attributes.entity_id;
+    if (!Array.isArray(members)) return [];
+    return members.filter((m): m is string => typeof m === "string" && m.startsWith("light.") && m !== entityId);
   }
 
   private _renderMarkerControls(marker: HouseViewMarker) {
@@ -534,13 +550,27 @@ export class ChromaCalHouseView extends LitElement {
           @change=${(e: Event) => this._assignMarker(marker.id, (e.target as HTMLSelectElement).value)}
         >
           <option value="" ?selected=${marker.lightEntity === null}>-- Select light --</option>
-          ${this.lights.map(
-            (light) => html`
+          ${this.lights.map((light) => {
+            const members = this._groupMembers(light.lightEntity);
+            const groupOption = html`
               <option value=${light.lightEntity} ?selected=${marker.lightEntity === light.lightEntity}>
-                ${light.lightName}
+                ${light.lightName}${members.length ? " (whole group)" : ""}
               </option>
-            `,
-          )}
+            `;
+            if (!members.length) return groupOption;
+            return html`
+              <optgroup label=${light.lightName}>
+                ${groupOption}
+                ${members.map(
+                  (member) => html`
+                    <option value=${member} ?selected=${marker.lightEntity === member}>
+                      ${this._friendlyName(member)}
+                    </option>
+                  `,
+                )}
+              </optgroup>
+            `;
+          })}
         </select>
         <button class="control-btn" @click=${() => this._removeMarker(marker.id)}>Remove</button>
     `;
