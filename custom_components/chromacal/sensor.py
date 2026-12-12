@@ -227,6 +227,8 @@ class ChromaCalUpcomingEventsSensor(CoordinatorEntity[ChromaCalCoordinator], Sen
     _attr_has_entity_name = True
     _attr_name = "Upcoming Events"
     _attr_icon = "mdi:calendar-clock"
+    # Same as House View: live data for the panel, kept out of history.
+    _unrecorded_attributes = frozenset({"events", "custom_events"})
 
     def __init__(self, coordinator: ChromaCalCoordinator, entry_id: str) -> None:
         super().__init__(coordinator)
@@ -293,6 +295,10 @@ class ChromaCalHouseViewSensor(CoordinatorEntity[ChromaCalCoordinator], SensorEn
     _attr_has_entity_name = True
     _attr_name = "House View"
     _attr_icon = "mdi:floor-plan"
+    # The marker list is the panel's live data, not history: keep it out
+    # of HA's database, which would store a new copy on every marker drag
+    # (about 6 KB with 40 markers) and warns past 16 KB.
+    _unrecorded_attributes = frozenset({"markers", "path", "path_2d", "path_3d"})
 
     def __init__(self, coordinator: ChromaCalCoordinator, entry_id: str) -> None:
         super().__init__(coordinator)
