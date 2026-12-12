@@ -222,6 +222,8 @@ export interface HouseViewMarker {
   y: number;
   z: number | null;
   lightEntity: string | null;
+  /** Multiplier of the default dot size (1 = default). */
+  size: number;
 }
 
 /** The wire shape of one entry in the House View sensor's `markers`
@@ -233,6 +235,7 @@ interface RawHouseViewMarker {
   y: number;
   z: number | null;
   light_entity: string | null;
+  size?: number;
 }
 
 export interface HouseViewModel {
@@ -461,6 +464,7 @@ export function buildViewModel(hass: HomeAssistant): PanelViewModel {
       y: m.y,
       z: m.z,
       lightEntity: m.light_entity,
+      size: typeof m.size === "number" && m.size > 0 ? m.size : 1,
     })),
   };
 

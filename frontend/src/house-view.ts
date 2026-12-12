@@ -60,6 +60,15 @@ function liveMarkerColor(hass: HomeAssistant, lightEntity: string | null): { col
   return { color: rgb ? `rgb(${rgb.join(",")})` : "#f59e0b", isOn: true };
 }
 
+/** Default dot sizes, before each marker's own size multiplier: a share of
+ * the picture's width in 2D, and of the model's largest dimension in 3D,
+ * so a marker looks the same on any file instead of a fixed size that is
+ * huge on a small model or invisible on a large one. */
+const MARKER_2D_WIDTH_PCT = 2.2;
+const MARKER_3D_RADIUS_SHARE = 0.018;
+
+type MarkerPos = { x: number; y: number; z: number | null };
+
 const CAMERA_STORAGE_PREFIX = "chromacal-house-view-camera:";
 
 interface SavedCamera {
@@ -76,6 +85,13 @@ export class ChromaCalHouseView extends LitElement {
   @state() private _pathInput = "";
   @state() private _loadError: string | null = null;
   @state() private _loading = false;
+  /** The marker being dragged and where it is right now. */
+  @state() private _dragging: ({ id: string } & MarkerPos) | null = null;
+  /** Where a marker was dropped, shown until the saved position comes
+   * back through hass (avoids it jumping back for a moment). */
+  @state() private _movedTo: Record<string, MarkerPos> = {};
+  /** A size being chosen on the slider, before it's saved. */
+  @state() private _sizePreview: Record<string, number> = {};
 
   @query("#viewer-3d-host") private _viewer3dHost?: HTMLDivElement;
 
@@ -100,6 +116,8 @@ export class ChromaCalHouseView extends LitElement {
   private _resizeObserver: ResizeObserver | null = null;
   private _pointerDownPos: { x: number; y: number } | null = null;
   private _loaded3dPath: string | null = null; // which path the current 3D scene was built from
+  private _modelScale = 10; // the loaded model's largest dimension
+  private _drag3dId: string | null = null;
 
   connectedCallback(): void {
     super.connectedCallback();
@@ -112,6 +130,18 @@ export class ChromaCalHouseView extends LitElement {
   }
 
   protected willUpdate(changed: PropertyValues<this>): void {
+    if (changed.has("model") && this.model) {
+      const byId = new Map(this.model.markers.map((m) => [m.id, m]));
+      const settled = <T,>(pending: Record<string, T>, same: (m: HouseViewMarker, v: T) => boolean) =>
+        Object.fromEntries(
+          Object.entries(pending).filter(([id, v]) => {
+            const m = byId.get(id);
+            return m !== undefined && !same(m, v);
+          }),
+        );
+      this._movedTo = settled(this._movedTo, (m, p) => m.x === p.x && m.y === p.y && m.z === p.z);
+      this._sizePreview = settled(this._sizePreview, (m, s) => m.size === s);
+    }
     if (changed.has("model") && this.model && !changed.get("model")) {
       // First time `model` arrives -- seed the path input from it.
       this._pathInput = this.model.path;
@@ -192,6 +222,64 @@ export class ChromaCalHouseView extends LitElement {
 
   private _removeMarker(markerId: string): void {
     this._callService("remove_house_marker", { marker_id: markerId });
+  }
+
+  private _updateMarker(markerId: string, changes: Partial<MarkerPos> & { size?: number }): void {
+    const data: Record<string, unknown> = { marker_id: markerId };
+    for (const [key, value] of Object.entries(changes)) if (value !== null && value !== undefined) data[key] = value;
+    this._callService("update_house_marker", data);
+  }
+
+  /** Where to draw a marker: mid-drag, just dropped, or as saved. */
+  private _markerPos(marker: HouseViewMarker): MarkerPos {
+    if (this._dragging?.id === marker.id) return this._dragging;
+    return this._movedTo[marker.id] ?? marker;
+  }
+
+  private _markerSize(marker: HouseViewMarker): number {
+    return this._sizePreview[marker.id] ?? marker.size;
+  }
+
+  // ── 2D dragging ─────────────────────────────────────────────────
+  private _onMarker2dDown(e: PointerEvent, marker: HouseViewMarker): void {
+    if (!this._canEdit) return;
+    e.preventDefault();
+    e.stopPropagation();
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    const pos = this._markerPos(marker);
+    this._dragging = { id: marker.id, x: pos.x, y: pos.y, z: null };
+  }
+
+  private _onMarker2dMove(e: PointerEvent): void {
+    if (!this._dragging) return;
+    const img = this.renderRoot.querySelector<HTMLImageElement>(".hv-viewer img");
+    if (!img) return;
+    const rect = img.getBoundingClientRect();
+    const clamp = (v: number) => Math.min(1, Math.max(0, v));
+    this._dragging = {
+      ...this._dragging,
+      x: clamp((e.clientX - rect.left) / rect.width),
+      y: clamp((e.clientY - rect.top) / rect.height),
+    };
+  }
+
+  private _onMarker2dUp(): void {
+    const drag = this._dragging;
+    this._dragging = null;
+    if (!drag) return;
+    const marker = this.model.markers.find((m) => m.id === drag.id);
+    if (!marker || (marker.x === drag.x && marker.y === drag.y)) return;
+    this._movedTo = { ...this._movedTo, [drag.id]: { x: drag.x, y: drag.y, z: null } };
+    this._updateMarker(drag.id, { x: drag.x, y: drag.y });
+  }
+
+  private _onSizeInput(marker: HouseViewMarker, e: Event): void {
+    this._sizePreview = { ...this._sizePreview, [marker.id]: Number((e.target as HTMLInputElement).value) };
+    this._syncMarkerMeshes();
+  }
+
+  private _onSizeChange(marker: HouseViewMarker, e: Event): void {
+    this._updateMarker(marker.id, { size: Number((e.target as HTMLInputElement).value) });
   }
 
   // ── 2D mode ─────────────────────────────────────────────────────
@@ -283,16 +371,25 @@ export class ChromaCalHouseView extends LitElement {
     dir.position.set(5, 10, 7);
     scene.add(dir);
 
+    // Registered before OrbitControls' own listener, so pressing on a
+    // marker can switch orbiting off before the controls see the press.
+    renderer.domElement.addEventListener("pointerdown", (e) => {
+      this._pointerDownPos = { x: e.clientX, y: e.clientY };
+      this._onCanvasPointerDown(e);
+    });
+    renderer.domElement.addEventListener("pointermove", (e) => this._onCanvasPointerMove(e));
+
     const controls = new this._OrbitControlsCtor!(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.addEventListener("end", () => this._saveCamera());
 
-    renderer.domElement.addEventListener("pointerdown", (e) => {
-      this._pointerDownPos = { x: e.clientX, y: e.clientY };
-    });
     renderer.domElement.addEventListener("pointerup", (e) => {
       const down = this._pointerDownPos;
       this._pointerDownPos = null;
+      if (this._drag3dId !== null) {
+        this._endDrag3d();
+        return;
+      }
       if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < DRAG_THRESHOLD_PX) {
         this._onCanvasClick(e);
       }
@@ -344,6 +441,7 @@ export class ChromaCalHouseView extends LitElement {
           const size = box.getSize(new THREE.Vector3());
           const center = box.getCenter(new THREE.Vector3());
           const maxDim = Math.max(size.x, size.y, size.z, 1);
+          this._modelScale = maxDim;
           if (this._camera) {
             this._camera.position.set(center.x + maxDim, center.y + maxDim * 0.8, center.z + maxDim);
             this._camera.far = maxDim * 20;
@@ -367,6 +465,46 @@ export class ChromaCalHouseView extends LitElement {
    * controls, since the backend enforces the rule either way. */
   private get _canEdit(): boolean {
     return this.hass?.user?.is_admin ?? true;
+  }
+
+  /** Casts a ray from the pointer into the scene. */
+  private _rayFrom(e: PointerEvent): boolean {
+    if (!this._renderer || !this._raycaster || !this._camera || !this._threeMod) return false;
+    const rect = this._renderer.domElement.getBoundingClientRect();
+    const x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+    const y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+    this._raycaster.setFromCamera(new this._threeMod.Vector2(x, y), this._camera);
+    return true;
+  }
+
+  private _onCanvasPointerDown(e: PointerEvent): void {
+    if (!this._canEdit || !this._rayFrom(e)) return;
+    const hit = this._raycaster!.intersectObjects([...this._markerMeshes.values()], false)[0];
+    const id = hit?.object.userData.markerId as string | undefined;
+    if (!id) return;
+    this._drag3dId = id;
+    if (this._controls) this._controls.enabled = false;
+    this._renderer!.domElement.setPointerCapture(e.pointerId);
+  }
+
+  private _onCanvasPointerMove(e: PointerEvent): void {
+    if (this._drag3dId === null || !this._model3d || !this._rayFrom(e)) return;
+    const hit = this._raycaster!.intersectObject(this._model3d, true)[0];
+    const mesh = this._markerMeshes.get(this._drag3dId);
+    if (hit && mesh) mesh.position.copy(hit.point);
+  }
+
+  private _endDrag3d(): void {
+    const id = this._drag3dId;
+    this._drag3dId = null;
+    if (this._controls) this._controls.enabled = true;
+    const mesh = id !== null ? this._markerMeshes.get(id) : undefined;
+    const marker = this.model.markers.find((m) => m.id === id);
+    if (!id || !mesh || !marker) return;
+    const { x, y, z } = mesh.position;
+    if (marker.x === x && marker.y === y && marker.z === z) return;
+    this._movedTo = { ...this._movedTo, [id]: { x, y, z } };
+    this._updateMarker(id, { x, y, z });
   }
 
   private _onCanvasClick(e: PointerEvent): void {
@@ -404,16 +542,21 @@ export class ChromaCalHouseView extends LitElement {
     for (const marker of markers3d) {
       let mesh = this._markerMeshes.get(marker.id);
       if (!mesh) {
-        const geo = new THREE.SphereGeometry(0.12, 16, 16);
+        const geo = new THREE.SphereGeometry(1, 16, 16); // scaled per marker below
         // Unlit and not tone-mapped, so the dot is exactly the light's
         // colour, the same as the 2D dot. A lit material with emissive on
         // top added the scene lighting and pushed warm white to yellow.
         const mat = new THREE.MeshBasicMaterial({ color: 0x888888, toneMapped: false });
         mesh = new THREE.Mesh(geo, mat);
+        mesh.userData.markerId = marker.id;
         this._scene.add(mesh);
         this._markerMeshes.set(marker.id, mesh);
       }
-      mesh.position.set(marker.x, marker.y, marker.z ?? 0);
+      if (this._drag3dId !== marker.id) {
+        const pos = this._markerPos(marker);
+        mesh.position.set(pos.x, pos.y, pos.z ?? 0);
+      }
+      mesh.scale.setScalar(this._modelScale * MARKER_3D_RADIUS_SHARE * this._markerSize(marker));
     }
     this._updateLiveMarkerColors3d();
   }
@@ -599,6 +742,18 @@ export class ChromaCalHouseView extends LitElement {
             `;
           })()}
         </select>
+        <label class="hv-size" title="Marker size">
+          <span>Size</span>
+          <input
+            type="range"
+            min="0.25"
+            max="4"
+            step="0.05"
+            .value=${String(this._markerSize(marker))}
+            @input=${(e: Event) => this._onSizeInput(marker, e)}
+            @change=${(e: Event) => this._onSizeChange(marker, e)}
+          />
+        </label>
         <button class="control-btn" @click=${() => this._removeMarker(marker.id)}>Remove</button>
     `;
   }
@@ -653,10 +808,18 @@ export class ChromaCalHouseView extends LitElement {
                 .filter((m) => m.mode === "2d")
                 .map((marker) => {
                   const { color } = liveMarkerColor(this.hass, marker.lightEntity);
+                  const pos = this._markerPos(marker);
+                  const width = MARKER_2D_WIDTH_PCT * this._markerSize(marker);
                   return html`
                     <div
-                      class="hv-marker ${marker.lightEntity === null ? "unassigned" : ""}"
-                      style="left:${marker.x * 100}%;top:${marker.y * 100}%;background:${color};color:${color}"
+                      class="hv-marker ${marker.lightEntity === null ? "unassigned" : ""} ${this._canEdit
+                        ? "draggable"
+                        : ""} ${this._dragging?.id === marker.id ? "dragging" : ""}"
+                      style="left:${pos.x * 100}%;top:${pos.y * 100}%;width:clamp(6px, ${width}%, 160px);background:${color};color:${color}"
+                      @pointerdown=${(e: PointerEvent) => this._onMarker2dDown(e, marker)}
+                      @pointermove=${(e: PointerEvent) => this._onMarker2dMove(e)}
+                      @pointerup=${() => this._onMarker2dUp()}
+                      @pointercancel=${() => (this._dragging = null)}
                     ></div>
                   `;
                 })}
@@ -675,7 +838,8 @@ export class ChromaCalHouseView extends LitElement {
       ${this._path && this._canEdit
         ? html`<p class="hv-hint">
             💡 Click anywhere on the image/model above to drop a marker, then pick which light it
-            represents below. Markers glow with that light's live color.
+            represents below. Drag a marker to move it, and use Size to make it bigger or smaller.
+            Markers glow with that light's live color.
           </p>`
         : nothing}
       ${this._renderMarkerList()}
@@ -836,13 +1000,36 @@ export class ChromaCalHouseView extends LitElement {
 
     .hv-marker {
       position: absolute;
-      width: 22px;
-      height: 22px;
+      aspect-ratio: 1;
+      box-sizing: border-box;
       border-radius: 50%;
       border: 2px solid #fff;
       transform: translate(-50%, -50%);
       box-shadow: 0 0 12px currentColor;
       pointer-events: none;
+    }
+
+    .hv-marker.draggable {
+      pointer-events: auto;
+      cursor: grab;
+      touch-action: none;
+    }
+
+    .hv-marker.dragging {
+      cursor: grabbing;
+      opacity: 0.85;
+    }
+
+    .hv-size {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      color: var(--cc-muted);
+    }
+
+    .hv-size input {
+      width: 90px;
     }
 
     .hv-marker.unassigned {
