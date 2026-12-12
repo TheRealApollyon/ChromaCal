@@ -1781,10 +1781,12 @@ export class ChromaCalPanel extends LitElement {
       }
 
       .hero-logo {
-        height: 36px;
-        width: 36px;
+        /* Grows with the wordmark: about 36px on a phone, about 70px on a
+           wide screen (the image is 256px, so it stays sharp). */
+        height: 1.65em;
+        width: 1.65em;
         vertical-align: middle;
-        margin-right: 8px;
+        margin-right: 0.3em;
       }
 
       .hero-brand {
