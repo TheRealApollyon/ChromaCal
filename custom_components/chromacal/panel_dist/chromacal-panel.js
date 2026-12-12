@@ -848,16 +848,17 @@ import{a as C,b as r,c as m,d as Y,e as A,f as N,g as w}from"./chunk-5VH4SVWE.js
 
       .hero-logo {
         /* Grows with the wordmark: about 36px on a phone, about 70px on a
-           wide screen (the image is 256px, so it stays sharp). */
-        height: 1.65em;
-        width: 1.65em;
+           wide screen (the image is 256px, so it stays sharp). Matches
+           the wordmark's height, never smaller than 36px. */
+        height: max(36px, 1.45em);
+        width: max(36px, 1.45em);
         vertical-align: middle;
         margin-right: 0.3em;
       }
 
       .hero-brand {
         font-family: var(--cc-font);
-        font-size: clamp(22px, 5vw, 42px);
+        font-size: clamp(22px, 5vw, 58px);
         font-weight: 900;
         letter-spacing: 6px;
       }
@@ -874,7 +875,7 @@ import{a as C,b as r,c as m,d as Y,e as A,f as N,g as w}from"./chunk-5VH4SVWE.js
 
       .hero-line1 {
         font-family: var(--cc-font);
-        font-size: clamp(13px, 2.8vw, 20px);
+        font-size: clamp(13px, 2.8vw, 24px);
         font-weight: 700;
         letter-spacing: 0.5px;
         color: var(--cc-text);
@@ -883,7 +884,7 @@ import{a as C,b as r,c as m,d as Y,e as A,f as N,g as w}from"./chunk-5VH4SVWE.js
 
       .hero-line2 {
         font-family: var(--cc-font);
-        font-size: clamp(12px, 2.4vw, 17px);
+        font-size: clamp(12px, 2.4vw, 20px);
         font-weight: 600;
         color: var(--cc-accent);
         margin-top: 3px;
