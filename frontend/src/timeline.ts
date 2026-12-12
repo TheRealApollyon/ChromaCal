@@ -177,6 +177,9 @@ export interface TimelineMark {
   emphasize: boolean;
   /** Set during collision resolution -- render the tick line only, no label. */
   bare: boolean;
+  /** 0 = labels right under the bar; 1 = a second line, used when a label
+   * would overlap one on the first line (instead of hiding it). */
+  row: 0 | 1;
   /** Labels at the very ends of the bar hang inward instead of centering
    * on the tick, so they don't spill off the card. */
   align: "start" | "center" | "end";
@@ -244,7 +247,17 @@ export function warmWhiteSpan(light: LightCardModel): { startTime: string; endTi
   return { startTime: start, endTime: light.scheduleEndTime };
 }
 
-export function buildTimelineMarks(light: LightCardModel, nowHour: number, view: TimelineView): TimelineMark[] {
+/**
+ * minGapPct is how far apart (as % of the bar) two labels must be to sit
+ * on the same line -- the caller works it out from the bar's real width,
+ * so a wide screen keeps labels a narrow one has to move.
+ */
+export function buildTimelineMarks(
+  light: LightCardModel,
+  nowHour: number,
+  view: TimelineView,
+  minGapPct = 9,
+): TimelineMark[] {
   const nowWindowMin = nowViewMinutes(nowHour);
   const raw: RawMark[] = [];
 
@@ -286,7 +299,10 @@ export function buildTimelineMarks(light: LightCardModel, nowHour: number, view:
   const firstSegment = light.segments[0];
   if (firstSegment) {
     const colorsWindowMin = hhmmToWindowMinutes(firstSegment.startTime);
-    if (colorsWindowMin > nowWindowMin) {
+    // Colors at sunset (the usual case) would just repeat SUNSET's time.
+    const sameAsSunset =
+      light.sunsetHour !== null && Math.abs(colorsWindowMin - hourToWindowMinutes(light.sunsetHour)) <= 1;
+    if (colorsWindowMin > nowWindowMin && !sameAsSunset) {
       raw.push({ label: "COLORS", time: firstSegment.startTime, windowMinutes: colorsWindowMin, emphasize: false, priority: 2 });
     }
   }
@@ -296,17 +312,23 @@ export function buildTimelineMarks(light: LightCardModel, nowHour: number, view:
   const viewEndMin = view.startMin + view.spanMin;
   const visible = raw.filter((mark) => mark.windowMinutes >= view.startMin && mark.windowMinutes <= viewEndMin);
 
-  const LABEL_MIN_GAP_PCT = 9;
   const withPct = visible.map((mark) => ({ ...mark, leftPct: windowMinutesToPct(mark.windowMinutes, view) }));
   const byPriority = [...withPct].sort((a, b) => a.priority - b.priority || a.windowMinutes - b.windowMinutes);
 
-  const acceptedPcts: number[] = [];
-  const bareByMark = new Map<(typeof withPct)[number], boolean>();
+  // Most important labels claim the first line; one that would overlap
+  // drops to a second line, and only if both lines are taken there is it
+  // shown as a bare tick. WARM/OFF (priority 0) are never hidden.
+  const rows: number[][] = [[], []];
+  const placed = new Map<(typeof withPct)[number], { row: 0 | 1; bare: boolean }>();
+  const fits = (row: number, pct: number) => rows[row].every((other) => Math.abs(pct - other) >= minGapPct);
   for (const mark of byPriority) {
-    const collides =
-      mark.priority > 0 && acceptedPcts.some((pct) => Math.abs(mark.leftPct - pct) < LABEL_MIN_GAP_PCT);
-    bareByMark.set(mark, collides);
-    if (!collides) acceptedPcts.push(mark.leftPct);
+    const row: 0 | 1 | null = fits(0, mark.leftPct) ? 0 : fits(1, mark.leftPct) ? 1 : null;
+    if (row !== null) {
+      rows[row].push(mark.leftPct);
+      placed.set(mark, { row, bare: false });
+    } else {
+      placed.set(mark, mark.priority === 0 ? { row: 1, bare: false } : { row: 0, bare: true });
+    }
   }
 
   return withPct
@@ -317,7 +339,33 @@ export function buildTimelineMarks(light: LightCardModel, nowHour: number, view:
       windowMinutes: mark.windowMinutes,
       leftPct: mark.leftPct,
       emphasize: mark.emphasize,
-      bare: bareByMark.get(mark) ?? false,
+      bare: placed.get(mark)?.bare ?? false,
+      row: placed.get(mark)?.row ?? 0,
       align: mark.leftPct <= 2 ? "start" : mark.leftPct >= 98 ? "end" : "center",
     }));
+}
+
+/**
+ * The stretch where the light is fading up before tonight's colors: from
+ * the sunset fade-in start (if that's on) or the color fade-in, to the
+ * first color segment. Drawn on the bar as a gradient into that color.
+ */
+export function fadeInSpan(light: LightCardModel): { startTime: string; endTime: string; color: string } | null {
+  const first = light.segments[0];
+  if (!first) return null;
+  const firstMin = hhmmToWindowMinutes(first.startTime);
+  let startMin: number | null = null;
+  if (light.sunsetFadeEnabled && light.sunsetHour !== null && light.sunsetFadeOffsetMin) {
+    const raw = Math.round((light.sunsetHour - light.sunsetFadeOffsetMin / 60) * 60);
+    // A fade starting before 16:00 would otherwise wrap to "tomorrow".
+    startMin = Math.max(raw, WINDOW_START_MIN);
+  } else if (light.fadeIn) {
+    startMin = Math.max(firstMin - light.fadeIn / 60, WINDOW_START_MIN);
+  }
+  if (startMin === null || startMin >= firstMin) return null;
+  const toHHMM = (windowMin: number) => {
+    const total = ((Math.round(windowMin) % 1440) + 1440) % 1440;
+    return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
+  };
+  return { startTime: toHHMM(startMin), endTime: first.startTime, color: first.colors[0] ?? "#888" };
 }

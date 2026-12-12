@@ -30,6 +30,7 @@ import {
   hourToWindowMinutes,
   segmentPosition,
   timelineView,
+  fadeInSpan,
 } from "./timeline";
 
 const THEME_STORAGE_KEY = "chromacal-panel-theme-preset";
@@ -218,6 +219,19 @@ export class ChromaCalPanel extends LitElement {
   disconnectedCallback(): void {
     super.disconnectedCallback();
     clearInterval(this._clockInterval);
+  }
+
+  /**
+   * How far apart (as % of the timeline bar) two labels need to be to share
+   * a line, from the bar's real width last time it was drawn -- about 64px.
+   * So a wide monitor keeps SUNSET next to NOW where a phone has to move it.
+   * (The panel redraws every second for the footer clock, so this follows
+   * window resizes without its own listener.)
+   */
+  private _timelineGapPct(lightEntity: string): number {
+    const card = this.renderRoot?.querySelector(`.light-card[data-light-entity="${CSS.escape(lightEntity)}"] .timeline`);
+    const width = (card as HTMLElement | null)?.clientWidth ?? 0;
+    return width > 0 ? Math.min(30, Math.max(2, (64 / width) * 100)) : 9;
   }
 
   /** The real installed integration version, e.g. "2.6.1" -- read from the
@@ -1365,7 +1379,9 @@ export class ChromaCalPanel extends LitElement {
 
     const nowHour = new Date().getHours() + new Date().getMinutes() / 60;
     const view = timelineView(light, nowHour);
-    const marks = buildTimelineMarks(light, nowHour, view);
+    const marks = buildTimelineMarks(light, nowHour, view, this._timelineGapPct(light.lightEntity));
+    const twoRows = marks.some((mark) => mark.row === 1 && !mark.bare);
+    const fade = fadeInSpan(light);
     const warmSpan = warmWhiteSpan(light);
     const nowWindowMin = hourToWindowMinutes(nowHour);
 
@@ -1402,8 +1418,20 @@ export class ChromaCalPanel extends LitElement {
         </div>
         ${this._renderColorBreakdown(light)}
         ${light.segments.length > 0
-          ? html`<div class="timeline-wrapper">
+          ? html`<div class="timeline-wrapper ${twoRows ? "two-rows" : ""}">
               <div class="timeline">
+                ${fade
+                  ? (() => {
+                      const { leftPct, widthPct } = segmentPosition(fade.startTime, fade.endTime, view);
+                      return widthPct > 0
+                        ? html`<div
+                            class="timeline-seg fade-in"
+                            style="left:${leftPct}%; width:${widthPct}%; background:linear-gradient(to right, transparent, ${fade.color})"
+                            title="Fading in (${displayRange(fade.startTime, fade.endTime)})"
+                          ></div>`
+                        : nothing;
+                    })()
+                  : nothing}
                 ${warmSpan
                   ? (() => {
                       const { leftPct, widthPct } = segmentPosition(warmSpan.startTime, warmSpan.endTime, view);
@@ -1431,7 +1459,10 @@ export class ChromaCalPanel extends LitElement {
               <div class="timeline-marks">
                 ${marks.map(
                   (mark) => html`
-                    <div class="tl-mark ${mark.align} ${mark.label === "NOW" ? "now" : ""}" style="left:${mark.leftPct}%">
+                    <div
+                      class="tl-mark ${mark.align} ${mark.label === "NOW" ? "now" : ""} ${mark.row === 1 ? "row1" : ""}"
+                      style="left:${mark.leftPct}%"
+                    >
                       <div class="tl-mark-line"></div>
                       ${!mark.bare
                         ? html`<span class="tl-mark-lbl ${mark.emphasize ? "hl" : ""}"
@@ -2253,6 +2284,21 @@ export class ChromaCalPanel extends LitElement {
         top: 0;
         bottom: 0;
         opacity: 0.65;
+      }
+
+      /* Fading up into tonight's first color. */
+      .timeline-seg.fade-in {
+        opacity: 0.85;
+      }
+
+      .timeline-wrapper.two-rows {
+        padding-bottom: 62px;
+      }
+
+      /* A label moved to a second line so it doesn't overlap its neighbor:
+         a longer tick reaches down to it. */
+      .tl-mark.row1 .tl-mark-line {
+        height: 35px;
       }
 
       .timeline-seg.current {
