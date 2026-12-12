@@ -1,4 +1,14 @@
 import { build } from "esbuild";
+import { readdirSync, rmSync } from "node:fs";
+
+const outdir = "../custom_components/chromacal/panel_dist";
+
+// Chunk names are content-hashed, so a rebuild after a dependency update
+// writes new files next to the old ones. Clear the old .js files first so
+// panel_dist only ever holds what this build produced.
+for (const name of readdirSync(outdir)) {
+  if (name.endsWith(".js")) rmSync(`${outdir}/${name}`);
+}
 
 // outdir + splitting, not a single outfile -- house-view.ts is
 // dynamically import()-ed from chromacal-panel.ts only when House View is
@@ -16,7 +26,7 @@ await build({
   format: "esm",
   target: "es2021",
   splitting: true,
-  outdir: "../custom_components/chromacal/panel_dist",
+  outdir,
   minify: true,
   sourcemap: false,
   tsconfig: "tsconfig.json",
