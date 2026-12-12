@@ -60,6 +60,13 @@ function liveMarkerColor(hass: HomeAssistant, lightEntity: string | null): { col
   return { color: rgb ? `rgb(${rgb.join(",")})` : "#f59e0b", isOn: true };
 }
 
+const CAMERA_STORAGE_PREFIX = "chromacal-house-view-camera:";
+
+interface SavedCamera {
+  position: [number, number, number];
+  target: [number, number, number];
+}
+
 @customElement("chromacal-house-view")
 export class ChromaCalHouseView extends LitElement {
   @property({ attribute: false }) hass!: HomeAssistant;
@@ -278,6 +285,7 @@ export class ChromaCalHouseView extends LitElement {
 
     const controls = new this._OrbitControlsCtor!(camera, renderer.domElement);
     controls.enableDamping = true;
+    controls.addEventListener("end", () => this._saveCamera());
 
     renderer.domElement.addEventListener("pointerdown", (e) => {
       this._pointerDownPos = { x: e.clientX, y: e.clientY };
@@ -345,6 +353,7 @@ export class ChromaCalHouseView extends LitElement {
             this._controls.target.copy(center);
             this._controls.update();
           }
+          this._restoreCamera(path);
           resolve();
         },
         undefined,
@@ -396,11 +405,10 @@ export class ChromaCalHouseView extends LitElement {
       let mesh = this._markerMeshes.get(marker.id);
       if (!mesh) {
         const geo = new THREE.SphereGeometry(0.12, 16, 16);
-        const mat = new THREE.MeshStandardMaterial({
-          color: 0x888888,
-          emissive: 0x444444,
-          emissiveIntensity: 0.3,
-        });
+        // Unlit and not tone-mapped, so the dot is exactly the light's
+        // colour, the same as the 2D dot. A lit material with emissive on
+        // top added the scene lighting and pushed warm white to yellow.
+        const mat = new THREE.MeshBasicMaterial({ color: 0x888888, toneMapped: false });
         mesh = new THREE.Mesh(geo, mat);
         this._scene.add(mesh);
         this._markerMeshes.set(marker.id, mesh);
@@ -417,14 +425,48 @@ export class ChromaCalHouseView extends LitElement {
       if (marker.mode !== "3d") continue;
       const mesh = this._markerMeshes.get(marker.id);
       if (!mesh) continue;
-      const { color, isOn } = liveMarkerColor(this.hass, marker.lightEntity);
-      const c = new THREE.Color();
-      c.setStyle(color);
-      const mat = mesh.material as THREE.MeshStandardMaterial;
-      mat.color.copy(c);
-      mat.emissive.copy(c);
-      mat.emissiveIntensity = isOn ? 0.8 : 0.15;
+      const { color } = liveMarkerColor(this.hass, marker.lightEntity);
+      (mesh.material as THREE.MeshBasicMaterial).color.setStyle(color);
     }
+  }
+
+  // ── Camera memory ───────────────────────────────────────────────
+  // The panel is rebuilt each time the user leaves the ChromaCal page and
+  // comes back, which used to reset the camera to its default angle. The
+  // last angle is kept per model path in this browser, so a view aimed at
+  // the back of the house stays there.
+
+  private _cameraKey(path: string): string {
+    return `${CAMERA_STORAGE_PREFIX}${path}`;
+  }
+
+  private _saveCamera(): void {
+    if (!this._camera || !this._controls || !this._loaded3dPath) return;
+    const view: SavedCamera = {
+      position: this._camera.position.toArray(),
+      target: this._controls.target.toArray(),
+    };
+    try {
+      localStorage.setItem(this._cameraKey(this._loaded3dPath), JSON.stringify(view));
+    } catch {
+      // Storage full or blocked: the view just won't be remembered.
+    }
+  }
+
+  private _restoreCamera(path: string): void {
+    if (!this._camera || !this._controls) return;
+    let view: SavedCamera | null = null;
+    try {
+      view = JSON.parse(localStorage.getItem(this._cameraKey(path)) ?? "null");
+    } catch {
+      return;
+    }
+    const isVec3 = (v: unknown): v is [number, number, number] =>
+      Array.isArray(v) && v.length === 3 && v.every((n) => Number.isFinite(n));
+    if (!view || !isVec3(view.position) || !isVec3(view.target)) return;
+    this._camera.position.fromArray(view.position);
+    this._controls.target.fromArray(view.target);
+    this._controls.update();
   }
 
   private _disposeScene(): void {
@@ -459,7 +501,10 @@ export class ChromaCalHouseView extends LitElement {
 
   // ── Shared marker list + controls ──────────────────────────────
   private _renderMarkerList() {
-    const markers = this.model?.markers ?? [];
+    // Only the markers placed in the current mode: a 2D marker is a spot on
+    // the picture and a 3D marker is a point on the model, so neither can
+    // be drawn (or found to remove) in the other mode.
+    const markers = (this.model?.markers ?? []).filter((m) => m.mode === this.model.mode);
     if (!markers.length) return nothing;
     return html`
       <div class="hv-list">
