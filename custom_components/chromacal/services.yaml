@@ -65,6 +65,22 @@ add_house_marker:
         number:
           mode: box
           step: any
+    size:
+      required: false
+      selector:
+        number:
+          min: 0.25
+          max: 4
+          step: 0.05
+    light_entity:
+      required: false
+      selector:
+        entity:
+          domain: light
+    part:
+      required: false
+      selector:
+        text:
 
 assign_house_marker:
   fields:
@@ -119,6 +135,10 @@ update_house_marker:
           min: 0.25
           max: 4
           step: 0.05
+    part:
+      required: false
+      selector:
+        text:
 
 set_house_marker_sizes:
   fields:

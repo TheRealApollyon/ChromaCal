@@ -20,6 +20,7 @@ from custom_components.chromacal.const import (
     ATTR_LIGHT_ENTITY,
     ATTR_MARKER_ID,
     ATTR_MODE,
+    ATTR_PART,
     ATTR_PATH,
     ATTR_SIZE,
     ATTR_X,
@@ -344,3 +345,59 @@ async def test_set_marker_sizes_changes_only_that_modes_markers(hass):
     assert sizes == [("2d", 0.6), ("2d", 0.6), ("3d", None)]
     live_entry = hass.config_entries.async_get_entry(entry.entry_id)
     assert [m.get("size") for m in live_entry.options[CONF_HOUSE_VIEW_MARKERS]] == [0.6, 0.6, None]
+
+
+# ── Duplicate (add with size/light) and lighting up a model part ───────────
+
+
+async def test_add_marker_can_copy_size_light_and_part(hass):
+    entry = await _setup_entry(hass, "test_house_view_add_copy")
+    coordinator = entry.runtime_data
+    await hass.services.async_call(
+        DOMAIN,
+        SERVICE_ADD_HOUSE_MARKER,
+        {
+            ATTR_MODE: "3d", ATTR_X: 1.0, ATTR_Y: 0.5, ATTR_Z: 9.0,
+            ATTR_SIZE: 0.5, ATTR_LIGHT_ENTITY: LIGHT_ENTITY, ATTR_PART: "0/57",
+        },
+        blocking=True,
+    )
+    marker = coordinator.house_view_markers[0]
+    assert (marker["size"], marker["light_entity"], marker["part"]) == (0.5, LIGHT_ENTITY, "0/57")
+
+
+async def test_plain_add_stores_no_size_or_part(hass):
+    entry = await _setup_entry(hass, "test_house_view_add_plain")
+    coordinator = entry.runtime_data
+    await coordinator.async_add_house_marker("2d", 0.1, 0.2, None)
+    assert "size" not in coordinator.house_view_markers[0]
+    assert "part" not in coordinator.house_view_markers[0]
+
+
+@pytest.mark.parametrize("part", ["abc", "../0", "0//1", "/0", "1" * 201])
+async def test_add_marker_rejects_a_malformed_part(hass, part):
+    await _setup_entry(hass, f"test_house_view_bad_part_{len(part)}_{part[:2]}")
+    with pytest.raises(vol.Invalid):
+        await hass.services.async_call(
+            DOMAIN,
+            SERVICE_ADD_HOUSE_MARKER,
+            {ATTR_MODE: "3d", ATTR_X: 0, ATTR_Y: 0, ATTR_Z: 0, ATTR_PART: part},
+            blocking=True,
+        )
+
+
+async def test_update_marker_can_attach_and_detach_a_part(hass):
+    entry = await _setup_entry(hass, "test_house_view_update_part")
+    coordinator = entry.runtime_data
+    await coordinator.async_add_house_marker("3d", 1.0, 2.0, 3.0)
+    marker_id = coordinator.house_view_markers[0]["id"]
+
+    await hass.services.async_call(
+        DOMAIN, SERVICE_UPDATE_HOUSE_MARKER, {ATTR_MARKER_ID: marker_id, ATTR_PART: "0/3/1"}, blocking=True
+    )
+    assert coordinator.house_view_markers[0]["part"] == "0/3/1"
+
+    await hass.services.async_call(
+        DOMAIN, SERVICE_UPDATE_HOUSE_MARKER, {ATTR_MARKER_ID: marker_id, ATTR_PART: None}, blocking=True
+    )
+    assert coordinator.house_view_markers[0]["part"] is None

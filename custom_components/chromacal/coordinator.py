@@ -780,7 +780,15 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
         await self.async_refresh()  # same reasoning as async_set_permanent_skip above
 
     async def async_add_house_marker(
-        self, mode: str, x: float, y: float, z: float | None
+        self,
+        mode: str,
+        x: float,
+        y: float,
+        z: float | None,
+        *,
+        size: float | None = None,
+        light_entity: str | None = None,
+        part: str | None = None,
     ) -> None:
         """Drop a new, unassigned marker -- matches v1's addMarker(). Uses
         a generated id rather than list position -- see
@@ -804,8 +812,14 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
             "x": x,
             "y": y,
             "z": z,
-            "light_entity": None,
+            "light_entity": light_entity,
         }
+        # Only stored when given, so markers saved before these existed
+        # and new plain markers look the same.
+        if size is not None:
+            new_marker["size"] = size
+        if part is not None:
+            new_marker["part"] = part
         self.house_view_markers = [*self.house_view_markers, new_marker]
         self._persist_house_view()
         await self.async_refresh()  # same reasoning as async_set_permanent_skip above
@@ -848,7 +862,7 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
         of removed and re-placed. Only the keys given change. A no-op for
         an unknown marker_id, like assign. Builds new dicts for the same
         reason as async_assign_house_marker."""
-        allowed = {key: value for key, value in changes.items() if key in ("x", "y", "z", "size")}
+        allowed = {key: value for key, value in changes.items() if key in ("x", "y", "z", "size", "part")}
         if not allowed:
             return
         self.house_view_markers = [
