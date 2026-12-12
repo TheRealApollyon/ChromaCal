@@ -1,0 +1,368 @@
+import{a as y,b as a,c as u,d as E,e as M,f as m,g as _,h as k}from"./chunk-5VH4SVWE.js";import{a as c}from"./chunk-JFKSI6I7.js";var x="chromacal",P=5;function f(b,v){if(!v)return{color:"#888888",isOn:!1};let e=b.states[v];if(!e)return{color:"#888888",isOn:!1};if(!(e.state==="on"))return{color:"#333333",isOn:!1};let r=e.attributes.rgb_color;return{color:r?`rgb(${r.join(",")})`:"#f59e0b",isOn:!0}}var z=2.2,w=.0065,T=.05,S="chromacal-house-view-camera:",d=class extends E{constructor(){super(...arguments);this.lights=[];this._pathInput="";this._loadError=null;this._loading=!1;this._dragging=null;this._movedTo={};this._sizePreview={};this._threeMod=null;this._GLTFLoaderCtor=null;this._OrbitControlsCtor=null;this._scene=null;this._camera=null;this._renderer=null;this._controls=null;this._raycaster=null;this._model3d=null;this._markerMeshes=new Map;this._animId=null;this._resizeObserver=null;this._pointerDownPos=null;this._loaded3dPath=null;this._modelScale=10;this._drag3dId=null;this._dragPart=void 0;this._litParts=new Map;this._animate=()=>{this._animId=requestAnimationFrame(this._animate),this._controls?.update(),this._renderer&&this._scene&&this._camera&&this._renderer.render(this._scene,this._camera)}}connectedCallback(){super.connectedCallback(),this._pathInput=this.model?.path??""}disconnectedCallback(){super.disconnectedCallback(),this._disposeScene()}willUpdate(e){if(e.has("model")&&this.model){let r=new Map(this.model.markers.map(i=>[i.id,i])),s=(i,o)=>Object.fromEntries(Object.entries(i).filter(([n,h])=>{let p=r.get(n);return p!==void 0&&!o(p,h)}));this._movedTo=s(this._movedTo,(i,o)=>i.x===o.x&&i.y===o.y&&i.z===o.z&&(o.part===void 0||i.part===o.part)),this._sizePreview=s(this._sizePreview,(i,o)=>i.size===o)}e.has("model")&&this.model&&!e.get("model")&&(this._pathInput=this.model.path);let t=e.get("model");t&&this.model&&t.mode!==this.model.mode&&(this._loadError=null)}get _path(){let e=this.model?.path??"";return e.startsWith("/local/")&&!e.split("/").includes("..")&&!e.includes("//")?e:""}updated(e){this.model?.mode==="3d"&&this._path&&(this._loaded3dPath!==this._path?this._loadModel(this._path):e.has("model")&&this._syncMarkerMeshes()),e.has("hass")&&this.model?.mode==="3d"&&this._updateLiveMarkerColors3d()}_callService(e,t){this.hass.callService(x,e,t)}_setHouseView(e,t){this.model&&e!==this.model.mode&&(this._loadError=null),this._loaded3dPath=null,this._callService("set_house_view",{mode:e,path:t})}_addMarker(e,t,r,s,i={}){this._callService("add_house_marker",{mode:e,x:t,y:r,z:s??void 0,size:i.size,light_entity:i.lightEntity??void 0,part:i.part??void 0})}_duplicateMarker(e){let t=this._markerPos(e),r=this._markerSize(e);if(e.mode==="2d"){let o=t.x+.03<=1?t.x+.03:t.x-.03;this._addMarker("2d",o,t.y,null,{size:r,lightEntity:e.lightEntity});return}let s=this._modelScale*w*r*3;this._addMarker("3d",t.x+s,t.y,t.z,{size:r,lightEntity:e.lightEntity})}_assignMarker(e,t){this._callService("assign_house_marker",{marker_id:e,light_entity:t||void 0})}_removeMarker(e){this._callService("remove_house_marker",{marker_id:e})}_updateMarker(e,t){let r={marker_id:e};for(let[s,i]of Object.entries(t))i!==void 0&&(i!==null||s==="part")&&(r[s]=i);this._callService("update_house_marker",r)}_markerPos(e){return this._dragging?.id===e.id?this._dragging:this._movedTo[e.id]??e}_markerPart(e){let t=this._movedTo[e.id]?.part;return t!==void 0?t:e.part}_markerSize(e){return this._sizePreview[e.id]??e.size}_onMarker2dDown(e,t){if(!this._canEdit)return;e.preventDefault(),e.stopPropagation(),e.currentTarget.setPointerCapture(e.pointerId);let r=this._markerPos(t);this._dragging={id:t.id,x:r.x,y:r.y,z:null}}_onMarker2dMove(e){if(!this._dragging)return;let t=this.renderRoot.querySelector(".hv-viewer img");if(!t)return;let r=t.getBoundingClientRect(),s=i=>Math.min(1,Math.max(0,i));this._dragging={...this._dragging,x:s((e.clientX-r.left)/r.width),y:s((e.clientY-r.top)/r.height)}}_onMarker2dUp(){let e=this._dragging;if(this._dragging=null,!e)return;let t=this.model.markers.find(r=>r.id===e.id);!t||t.x===e.x&&t.y===e.y||(this._movedTo={...this._movedTo,[e.id]:{x:e.x,y:e.y,z:null}},this._updateMarker(e.id,{x:e.x,y:e.y}))}_onSizeInput(e,t){this._sizePreview={...this._sizePreview,[e.id]:Number(t.target.value)},this._syncMarkerMeshes()}_onSizeChange(e,t){let r=t.target,s=Math.min(4,Math.max(.25,Number(r.value)||e.size));this._sizePreview={...this._sizePreview,[e.id]:s},this._syncMarkerMeshes(),this._updateMarker(e.id,{size:s})}_useSizeForAll(e){let t=this._markerSize(e),r={...this._sizePreview};for(let s of this.model.markers)s.mode===this.model.mode&&(r[s.id]=t);this._sizePreview=r,this._syncMarkerMeshes(),this._callService("set_house_marker_sizes",{mode:this.model.mode,size:t})}_onImageClick(e){if(!this._canEdit)return;let r=e.currentTarget.getBoundingClientRect(),s=(e.clientX-r.left)/r.width,i=(e.clientY-r.top)/r.height;s<0||s>1||i<0||i>1||this._addMarker("2d",s,i,null)}_onImageError(){this._loadError=`Could not load ${this.model.path} -- check the path and that the file is in your HA /www/ folder.`}_onImageLoad(){this._loadError=null}async _ensureThree(){if(this._threeMod)return;let[e,t,r]=await Promise.all([import("./three.module-B5HU4HCU.js"),import("./GLTFLoader-KXRCFRM3.js"),import("./OrbitControls-X37CB5WA.js")]);this._threeMod=e,this._GLTFLoaderCtor=t.GLTFLoader,this._OrbitControlsCtor=r.OrbitControls}async _loadModel(e){this._loaded3dPath=e,this._loading=!0,this._loadError=null;try{await this._ensureThree();let t=this._viewer3dHost;if(!t)return;this._initScene(t),await this._loadGltf(e),this._syncMarkerMeshes()}catch(t){this._loadError=t instanceof Error?t.message:"3D engine failed to load."}finally{this._loading=!1}}_initScene(e){this._disposeScene();let t=this._threeMod,r=e.clientWidth||1,s=e.clientHeight||1,i=new t.Scene;i.background=new t.Color(857636);let o=new t.PerspectiveCamera(50,r/s,.1,2e3);o.position.set(5,5,5);let n=new t.WebGLRenderer({antialias:!0});n.outputColorSpace=t.SRGBColorSpace,n.setSize(r,s),e.replaceChildren(n.domElement),i.add(new t.AmbientLight(16777215,.7));let h=new t.DirectionalLight(16777215,.7);h.position.set(5,10,7),i.add(h),n.domElement.addEventListener("pointerdown",l=>{this._pointerDownPos={x:l.clientX,y:l.clientY},this._onCanvasPointerDown(l)}),n.domElement.addEventListener("pointermove",l=>this._onCanvasPointerMove(l));let p=new this._OrbitControlsCtor(o,n.domElement);p.enableDamping=!0,p.addEventListener("end",()=>this._saveCamera()),n.domElement.addEventListener("pointerup",l=>{let g=this._pointerDownPos;if(this._pointerDownPos=null,this._drag3dId!==null){this._endDrag3d();return}g&&Math.hypot(l.clientX-g.x,l.clientY-g.y)<P&&this._onCanvasClick(l)}),this._scene=i,this._camera=o,this._renderer=n,this._controls=p,this._raycaster=new t.Raycaster,this._markerMeshes.clear(),this._resizeObserver=new ResizeObserver(()=>this._onResize()),this._resizeObserver.observe(e),this._animate()}_onResize(){let e=this._viewer3dHost;if(!e||!this._renderer||!this._camera)return;let t=e.clientWidth||1,r=e.clientHeight||1;this._camera.aspect=t/r,this._camera.updateProjectionMatrix(),this._renderer.setSize(t,r)}_loadGltf(e){return new Promise((t,r)=>{new this._GLTFLoaderCtor().load(e,i=>{let o=this._threeMod;this._model3d&&this._scene?.remove(this._model3d),this._model3d=i.scene,this._scene?.add(this._model3d);let n=new o.Box3().setFromObject(this._model3d),h=n.getSize(new o.Vector3),p=n.getCenter(new o.Vector3),l=Math.max(h.x,h.y,h.z,1);this._modelScale=l,this._camera&&(this._camera.position.set(p.x+l,p.y+l*.8,p.z+l),this._camera.far=l*20,this._camera.updateProjectionMatrix()),this._controls&&(this._controls.target.copy(p),this._controls.update()),this._restoreCamera(e),t()},void 0,i=>r(i instanceof Error?i:new Error("Could not load the 3D model.")))})}get _canEdit(){return this.hass?.user?.is_admin??!0}_rayFrom(e){if(!this._renderer||!this._raycaster||!this._camera||!this._threeMod)return!1;let t=this._renderer.domElement.getBoundingClientRect(),r=(e.clientX-t.left)/t.width*2-1,s=-((e.clientY-t.top)/t.height)*2+1;return this._raycaster.setFromCamera(new this._threeMod.Vector2(r,s),this._camera),!0}_partPath(e){let t=[],r=e;for(;r&&r!==this._model3d;){let s=r.parent;if(!s)return null;t.unshift(s.children.indexOf(r)),r=s}return r===this._model3d&&t.length?t.join("/"):null}_partAt(e){if(!e||!this._model3d)return null;let t=this._model3d;for(let r of e.split("/"))t=t?.children[Number(r)];return t?.isMesh?t:null}_litPartPath(e){if(!this._threeMod||!e.isMesh)return null;let t=new this._threeMod.Box3().setFromObject(e).getSize(new this._threeMod.Vector3);return Math.max(t.x,t.y,t.z)<=this._modelScale*T?this._partPath(e):null}_markerUnderPointer(){let e=[...this._markerMeshes.values()].filter(s=>s.visible);for(let s of this._litParts.values())e.push(s.mesh);let t=this._raycaster.intersectObjects(e,!1)[0];if(!t)return null;let r=t.object.userData.markerId;if(r)return r;for(let[s,i]of this._litParts)if(i.mesh===t.object)return s;return null}_onCanvasPointerDown(e){if(!this._canEdit||!this._rayFrom(e))return;let t=this._markerUnderPointer();t&&(this._drag3dId=t,this._dragPart=void 0,this._controls&&(this._controls.enabled=!1),this._renderer.domElement.setPointerCapture(e.pointerId))}_onCanvasPointerMove(e){if(this._drag3dId===null||!this._model3d||!this._rayFrom(e))return;let t=this._raycaster.intersectObject(this._model3d,!0)[0],r=this._markerMeshes.get(this._drag3dId);!t||!r||(r.position.copy(t.point),r.visible=!0,this._dragPart=this._litPartPath(t.object))}_endDrag3d(){let e=this._drag3dId,t=this._dragPart;this._drag3dId=null,this._dragPart=void 0,this._controls&&(this._controls.enabled=!0);let r=e!==null?this._markerMeshes.get(e):void 0,s=this.model.markers.find(h=>h.id===e);if(!e||!r||!s||t===void 0){this._syncMarkerMeshes();return}let{x:i,y:o,z:n}=r.position;this._movedTo={...this._movedTo,[e]:{x:i,y:o,z:n,part:t}},this._updateMarker(e,{x:i,y:o,z:n,part:t})}_onCanvasClick(e){if(!this._canEdit||!this._model3d||!this._rayFrom(e))return;let t=this._raycaster.intersectObject(this._model3d,!0)[0];if(!t)return;let r=t.point;this._addMarker("3d",r.x,r.y,r.z,{part:this._litPartPath(t.object)})}_syncMarkerMeshes(){let e=this._threeMod;if(!e||!this._scene)return;let t=(this.model?.markers??[]).filter(i=>i.mode==="3d"),r=new Set(t.map(i=>i.id));for(let[i,o]of this._markerMeshes)r.has(i)||(this._scene.remove(o),o.geometry.dispose(),o.material.dispose(),this._markerMeshes.delete(i));let s=new Map;for(let i of t){let o=this._partAt(this._markerPart(i));o&&s.set(i.id,o)}for(let[i,o]of this._litParts)s.get(i)!==o.mesh&&(o.mesh.material=o.original,o.glow.dispose(),this._litParts.delete(i));for(let[i,o]of s){if(this._litParts.has(i))continue;let n=new e.MeshBasicMaterial({color:8947848,toneMapped:!1});this._litParts.set(i,{mesh:o,original:o.material,glow:n}),o.material=n}for(let i of t){let o=this._markerMeshes.get(i.id);if(!o){let n=new e.SphereGeometry(1,16,16),h=new e.MeshBasicMaterial({color:8947848,toneMapped:!1});o=new e.Mesh(n,h),o.userData.markerId=i.id,this._scene.add(o),this._markerMeshes.set(i.id,o)}if(this._drag3dId!==i.id){let n=this._markerPos(i);o.position.set(n.x,n.y,n.z??0),o.visible=!s.has(i.id)}o.scale.setScalar(this._modelScale*w*this._markerSize(i))}this._updateLiveMarkerColors3d()}_updateLiveMarkerColors3d(){if(!(!this._threeMod||!this.hass))for(let t of this.model?.markers??[]){if(t.mode!=="3d")continue;let{color:r}=f(this.hass,t.lightEntity),s=this._markerMeshes.get(t.id);s&&s.material.color.setStyle(r),this._litParts.get(t.id)?.glow.color.setStyle(r)}}_cameraKey(e){return`${S}${e}`}_saveCamera(){if(!this._camera||!this._controls||!this._loaded3dPath)return;let e={position:this._camera.position.toArray(),target:this._controls.target.toArray()};try{localStorage.setItem(this._cameraKey(this._loaded3dPath),JSON.stringify(e))}catch{}}_restoreCamera(e){if(!this._camera||!this._controls)return;let t=null;try{t=JSON.parse(localStorage.getItem(this._cameraKey(e))??"null")}catch{return}let r=s=>Array.isArray(s)&&s.length===3&&s.every(i=>Number.isFinite(i));!t||!r(t.position)||!r(t.target)||(this._camera.position.fromArray(t.position),this._controls.target.fromArray(t.target),this._controls.update())}_disposeScene(){this._animId!==null&&(cancelAnimationFrame(this._animId),this._animId=null),this._resizeObserver?.disconnect(),this._resizeObserver=null,this._threeMod&&this._scene&&this._scene.traverse(t=>{let r=t;if(!r.isMesh)return;r.geometry?.dispose();let s=r.material;Array.isArray(s)?s.forEach(i=>i.dispose()):s?.dispose()});for(let t of this._litParts.values())(Array.isArray(t.original)?t.original:[t.original]).forEach(s=>s.dispose());this._litParts.clear(),this._markerMeshes.clear(),this._model3d=null,this._controls?.dispose(),this._controls=null,this._renderer?.dispose(),this._renderer=null,this._scene=null,this._camera=null,this._raycaster=null}_renderMarkerList(){let e=(this.model?.markers??[]).filter(t=>t.mode===this.model.mode);return e.length?a`
+      <div class="hv-list">
+        ${e.map(t=>this._renderMarkerRow(t))}
+      </div>
+    `:u}_renderMarkerRow(e){let{color:t}=f(this.hass,e.lightEntity);return a`
+      <div class="hv-marker-item">
+        <div class="hv-marker-dot" style="background:${t}"></div>
+        ${this._canEdit?this._renderMarkerControls(e):a`<span>${this._markerLightName(e)}</span>`}
+      </div>
+    `}_markerLightName(e){return e.lightEntity===null?"Unassigned":this.lights.find(t=>t.lightEntity===e.lightEntity)?.lightName??this._friendlyName(e.lightEntity)}_friendlyName(e){return this.hass?.states[e]?.attributes.friendly_name??e}_otherLights(){let e=new Set;for(let t of this.lights){e.add(t.lightEntity);for(let r of this._groupMembers(t.lightEntity))e.add(r)}return Object.keys(this.hass?.states??{}).filter(t=>t.startsWith("light.")&&!e.has(t)).sort((t,r)=>this._friendlyName(t).localeCompare(this._friendlyName(r)))}_groupMembers(e){let t=this.hass?.states[e]?.attributes.entity_id;return Array.isArray(t)?t.filter(r=>typeof r=="string"&&r.startsWith("light.")&&r!==e):[]}_renderMarkerControls(e){return a`
+        <select
+          @change=${t=>this._assignMarker(e.id,t.target.value)}
+        >
+          <option value="" ?selected=${e.lightEntity===null}>-- Select light --</option>
+          ${this.lights.map(t=>{let r=this._groupMembers(t.lightEntity),s=a`
+              <option value=${t.lightEntity} ?selected=${e.lightEntity===t.lightEntity}>
+                ${t.lightName}${r.length?" (whole group)":""}
+              </option>
+            `;return r.length?a`
+              <optgroup label=${t.lightName}>
+                ${s}
+                ${r.map(i=>a`
+                    <option value=${i} ?selected=${e.lightEntity===i}>
+                      ${this._friendlyName(i)}
+                    </option>
+                  `)}
+              </optgroup>
+            `:s})}
+          ${(()=>{let t=this._otherLights();return t.length?a`
+              <optgroup label="Other lights">
+                ${t.map(r=>a`
+                    <option value=${r} ?selected=${e.lightEntity===r}>${this._friendlyName(r)}</option>
+                  `)}
+              </optgroup>
+            `:u})()}
+        </select>
+        <label class="hv-size" title="Marker size">
+          <span>Size</span>
+          <input
+            type="range"
+            min="0.25"
+            max="4"
+            step="0.05"
+            .value=${String(this._markerSize(e))}
+            @input=${t=>this._onSizeInput(e,t)}
+            @change=${t=>this._onSizeChange(e,t)}
+          />
+          <input
+            class="hv-size-num"
+            type="number"
+            min="0.25"
+            max="4"
+            step="0.05"
+            aria-label="Marker size"
+            .value=${String(this._markerSize(e))}
+            @change=${t=>this._onSizeChange(e,t)}
+          />
+        </label>
+        <button
+          class="control-btn"
+          title="Give every marker in this view this size"
+          @click=${()=>this._useSizeForAll(e)}
+        >
+          Use for all
+        </button>
+        <button
+          class="control-btn"
+          title="Add another marker like this one (same light and size) to drag into place"
+          @click=${()=>this._duplicateMarker(e)}
+        >
+          Duplicate
+        </button>
+        <button class="control-btn" @click=${()=>this._removeMarker(e.id)}>Remove</button>
+    `}_renderViewer(){return this.model.mode==="3d"?a`
+        <div class="hv-viewer">
+          <div id="viewer-3d-host"></div>
+          ${this._path?u:a`<div class="hv-placeholder">
+                No file loaded yet.<br />
+                <code>.glb</code> or <code>.gltf</code> -- exports from Blender, Sweet Home 3D, or
+                floor3d-card.<br /><br />
+                Enter a path below (relative to your HA <code>/www/</code> folder) and click Load.
+              </div>`}
+          ${this._loading?a`<div class="hv-loading">LOADING&hellip;</div>`:u}
+        </div>
+      `:a`
+      <div class="hv-viewer">
+        ${this._path?a`
+              <img
+                src=${this._path}
+                alt="House"
+                @click=${this._onImageClick}
+                @load=${this._onImageLoad}
+                @error=${this._onImageError}
+              />
+              ${this.model.markers.filter(e=>e.mode==="2d").map(e=>{let{color:t}=f(this.hass,e.lightEntity),r=this._markerPos(e),s=z*this._markerSize(e);return a`
+                    <div
+                      class="hv-marker ${e.lightEntity===null?"unassigned":""} ${this._canEdit?"draggable":""} ${this._dragging?.id===e.id?"dragging":""}"
+                      style="left:${r.x*100}%;top:${r.y*100}%;width:clamp(6px, ${s}%, 160px);background:${t};color:${t}"
+                      @pointerdown=${i=>this._onMarker2dDown(i,e)}
+                      @pointermove=${i=>this._onMarker2dMove(i)}
+                      @pointerup=${()=>this._onMarker2dUp()}
+                      @pointercancel=${()=>this._dragging=null}
+                    ></div>
+                  `})}
+            `:a`<div class="hv-placeholder">
+              No file loaded yet.<br />
+              Any image -- <code>.png</code> <code>.jpg</code> <code>.svg</code> -- a floor plan, a
+              photo of your house, anything.<br /><br />
+              Enter a path below (relative to your HA <code>/www/</code> folder) and click Load.
+            </div>`}
+      </div>
+    `}render(){return this.model?a`
+      ${this._canEdit?this._renderSetupControls():u}
+      ${this._loadError?a`<p class="hv-error">${this._loadError}</p>`:u}
+
+      ${this._renderViewer()}
+      ${this._path&&this._canEdit?a`<p class="hv-hint">
+            💡 Click anywhere on the image/model above to drop a marker, then pick which light it
+            represents below. Drag a marker to move it, and use Size to make it bigger or smaller.
+            Markers glow with that light's live color.
+          </p>`:u}
+      ${this._renderMarkerList()}
+    `:u}_renderSetupControls(){return a`
+      <div class="hv-controls">
+        <div class="hv-mode-toggle">
+          <button
+            class="hv-mode-btn ${this.model.mode==="2d"?"active":""}"
+            @click=${()=>this._setHouseView("2d",this._path)}
+          >
+            🖼️ 2D Image
+          </button>
+          <button
+            class="hv-mode-btn ${this.model.mode==="3d"?"active":""}"
+            @click=${()=>this._setHouseView("3d",this._path)}
+          >
+            📦 3D Model
+          </button>
+        </div>
+        <input
+          type="text"
+          class="hv-path-input"
+          .value=${this._pathInput}
+          @input=${e=>this._pathInput=e.target.value}
+          placeholder="/local/myhouse.png or /local/myhouse.glb"
+        />
+        <button
+          class="control-btn control-btn-primary"
+          @click=${()=>this._setHouseView(this.model.mode,this._pathInput.trim())}
+        >
+          Load
+        </button>
+      </div>
+    `}};d.styles=y`
+    :host {
+      display: block;
+    }
+
+    .hv-controls {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      flex-wrap: wrap;
+      margin-bottom: 12px;
+    }
+
+    .hv-mode-toggle {
+      display: flex;
+      gap: 6px;
+    }
+
+    .hv-mode-btn {
+      padding: 8px 14px;
+      border-radius: var(--cc-radius, 8px);
+      border: 1px solid var(--cc-border);
+      background: var(--cc-s2);
+      color: var(--cc-muted);
+      font-size: 11px;
+      letter-spacing: 1px;
+      cursor: pointer;
+      transition:
+        border-color 0.2s,
+        color 0.2s;
+    }
+
+    .hv-mode-btn.active {
+      border-color: var(--cc-accent);
+      color: var(--cc-accent);
+    }
+
+    .hv-path-input {
+      flex: 1;
+      min-width: 180px;
+      padding: 8px 10px;
+      border-radius: var(--cc-radius, 8px);
+      border: 1px solid var(--cc-border);
+      background: var(--cc-s2);
+      color: var(--cc-text);
+    }
+
+    .hv-viewer {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      background: var(--cc-s2);
+      border: 1px solid var(--cc-border);
+      border-radius: var(--cc-radius, 8px);
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: crosshair;
+    }
+
+    #viewer-3d-host {
+      position: absolute;
+      inset: 0;
+    }
+
+    .hv-viewer img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      user-select: none;
+    }
+
+    .hv-viewer canvas {
+      width: 100% !important;
+      height: 100% !important;
+      display: block;
+    }
+
+    .hv-placeholder {
+      text-align: center;
+      color: var(--cc-muted);
+      font-size: 12px;
+      padding: 20px;
+      line-height: 1.8;
+    }
+
+    .hv-placeholder code {
+      background: var(--cc-s1);
+      padding: 2px 6px;
+      border-radius: 4px;
+      color: var(--cc-accent);
+    }
+
+    .hv-loading {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--cc-muted);
+      background: rgba(0, 0, 0, 0.35);
+      letter-spacing: 2px;
+      font-size: 12px;
+    }
+
+    .hv-error {
+      color: var(--cc-red);
+      font-size: 12px;
+      margin: 0 0 8px;
+    }
+
+    .hv-hint {
+      font-size: 11px;
+      color: var(--cc-muted);
+      margin: 8px 0;
+    }
+
+    .hv-marker {
+      position: absolute;
+      aspect-ratio: 1;
+      box-sizing: border-box;
+      border-radius: 50%;
+      border: 2px solid #fff;
+      transform: translate(-50%, -50%);
+      box-shadow: 0 0 12px currentColor;
+      pointer-events: none;
+    }
+
+    .hv-marker.draggable {
+      pointer-events: auto;
+      cursor: grab;
+      touch-action: none;
+    }
+
+    .hv-marker.dragging {
+      cursor: grabbing;
+      opacity: 0.85;
+    }
+
+    .hv-size {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      color: var(--cc-muted);
+    }
+
+    .hv-size input[type="range"] {
+      width: 90px;
+    }
+
+    .hv-size-num {
+      width: 58px;
+      background: var(--cc-s2);
+      color: var(--cc-text);
+      border: 1px solid var(--cc-border);
+      border-radius: 6px;
+      padding: 3px 4px;
+    }
+
+    .hv-marker.unassigned {
+      background: var(--cc-muted) !important;
+      border-style: dashed;
+    }
+
+    .hv-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-top: 12px;
+    }
+
+    .hv-marker-item {
+      display: flex;
+      flex-wrap: wrap; /* the buttons drop to a second line on a phone */
+      align-items: center;
+      gap: 10px;
+    }
+
+    .hv-marker-dot {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .hv-marker-item select {
+      flex: 1 1 180px;
+      padding: 6px 8px;
+      border-radius: var(--cc-radius, 8px);
+      border: 1px solid var(--cc-border);
+      background: var(--cc-s2);
+      color: var(--cc-text);
+    }
+
+    .control-btn {
+      padding: 6px 12px;
+      border-radius: var(--cc-radius, 8px);
+      border: 1px solid var(--cc-border);
+      background: var(--cc-s2);
+      color: var(--cc-text);
+      cursor: pointer;
+      font-size: 12px;
+    }
+
+    .control-btn:hover {
+      opacity: 0.85;
+    }
+
+    .control-btn-primary {
+      background: var(--cc-accent);
+      color: var(--cc-s1);
+      border-color: var(--cc-accent);
+    }
+  `,c([m({attribute:!1})],d.prototype,"hass",2),c([m({attribute:!1})],d.prototype,"model",2),c([m({attribute:!1})],d.prototype,"lights",2),c([_()],d.prototype,"_pathInput",2),c([_()],d.prototype,"_loadError",2),c([_()],d.prototype,"_loading",2),c([_()],d.prototype,"_dragging",2),c([_()],d.prototype,"_movedTo",2),c([_()],d.prototype,"_sizePreview",2),c([k("#viewer-3d-host")],d.prototype,"_viewer3dHost",2),d=c([M("chromacal-house-view")],d);export{d as ChromaCalHouseView};

@@ -66,8 +66,11 @@ function liveMarkerColor(hass: HomeAssistant, lightEntity: string | null): { col
  * huge on a small model or invisible on a large one. */
 const MARKER_2D_WIDTH_PCT = 2.2;
 const MARKER_3D_RADIUS_SHARE = 0.0065;
+/** A part lights up only if it's at most this share of the model's size:
+ * a lantern or lamp shade does, a wall or a one-piece model doesn't. */
+const LIT_PART_MAX_SHARE = 0.05;
 
-type MarkerPos = { x: number; y: number; z: number | null };
+type MarkerPos = { x: number; y: number; z: number | null; part?: string | null };
 
 const CAMERA_STORAGE_PREFIX = "chromacal-house-view-camera:";
 
@@ -118,6 +121,11 @@ export class ChromaCalHouseView extends LitElement {
   private _loaded3dPath: string | null = null; // which path the current 3D scene was built from
   private _modelScale = 10; // the loaded model's largest dimension
   private _drag3dId: string | null = null;
+  /** While dragging: the part under the pointer (null = none), or
+   * undefined before the pointer has moved. */
+  private _dragPart: string | null | undefined = undefined;
+  /** Model parts lit up by markers, with each part's own material. */
+  private _litParts = new Map<string, { mesh: THREE.Mesh; original: THREE.Material | THREE.Material[]; glow: THREE.MeshBasicMaterial }>();
 
   connectedCallback(): void {
     super.connectedCallback();
@@ -139,7 +147,10 @@ export class ChromaCalHouseView extends LitElement {
             return m !== undefined && !same(m, v);
           }),
         );
-      this._movedTo = settled(this._movedTo, (m, p) => m.x === p.x && m.y === p.y && m.z === p.z);
+      this._movedTo = settled(
+        this._movedTo,
+        (m, p) => m.x === p.x && m.y === p.y && m.z === p.z && (p.part === undefined || m.part === p.part),
+      );
       this._sizePreview = settled(this._sizePreview, (m, s) => m.size === s);
     }
     if (changed.has("model") && this.model && !changed.get("model")) {
@@ -209,8 +220,37 @@ export class ChromaCalHouseView extends LitElement {
     this._callService("set_house_view", { mode, path });
   }
 
-  private _addMarker(mode: "2d" | "3d", x: number, y: number, z: number | null): void {
-    this._callService("add_house_marker", { mode, x, y, z: z ?? undefined });
+  private _addMarker(
+    mode: "2d" | "3d",
+    x: number,
+    y: number,
+    z: number | null,
+    extra: { size?: number; lightEntity?: string | null; part?: string | null } = {},
+  ): void {
+    this._callService("add_house_marker", {
+      mode,
+      x,
+      y,
+      z: z ?? undefined,
+      size: extra.size,
+      light_entity: extra.lightEntity ?? undefined,
+      part: extra.part ?? undefined,
+    });
+  }
+
+  /** A copy of the marker, same light and size, placed just beside it to
+   * drag into place. A 3D copy starts as a dot, since its part is taken. */
+  private _duplicateMarker(marker: HouseViewMarker): void {
+    const pos = this._markerPos(marker);
+    const size = this._markerSize(marker);
+    if (marker.mode === "2d") {
+      const nudge = 0.03;
+      const x = pos.x + nudge <= 1 ? pos.x + nudge : pos.x - nudge;
+      this._addMarker("2d", x, pos.y, null, { size, lightEntity: marker.lightEntity });
+      return;
+    }
+    const step = this._modelScale * MARKER_3D_RADIUS_SHARE * size * 3;
+    this._addMarker("3d", pos.x + step, pos.y, pos.z, { size, lightEntity: marker.lightEntity });
   }
 
   private _assignMarker(markerId: string, lightEntity: string): void {
@@ -226,7 +266,10 @@ export class ChromaCalHouseView extends LitElement {
 
   private _updateMarker(markerId: string, changes: Partial<MarkerPos> & { size?: number }): void {
     const data: Record<string, unknown> = { marker_id: markerId };
-    for (const [key, value] of Object.entries(changes)) if (value !== null && value !== undefined) data[key] = value;
+    for (const [key, value] of Object.entries(changes)) {
+      // part: null is meaningful (back to a dot); other nulls are skipped.
+      if (value !== undefined && (value !== null || key === "part")) data[key] = value;
+    }
     this._callService("update_house_marker", data);
   }
 
@@ -234,6 +277,12 @@ export class ChromaCalHouseView extends LitElement {
   private _markerPos(marker: HouseViewMarker): MarkerPos {
     if (this._dragging?.id === marker.id) return this._dragging;
     return this._movedTo[marker.id] ?? marker;
+  }
+
+  /** The part a 3D marker lights up: as just dropped, or as saved. */
+  private _markerPart(marker: HouseViewMarker): string | null {
+    const moved = this._movedTo[marker.id]?.part;
+    return moved !== undefined ? moved : marker.part;
   }
 
   private _markerSize(marker: HouseViewMarker): number {
@@ -491,12 +540,58 @@ export class ChromaCalHouseView extends LitElement {
     return true;
   }
 
+  // ── Model parts that light up ────────────────────────────────
+  // A marker placed on a small part of the model (a lantern's glass, a
+  // lamp shade) remembers that part and paints it with the light's live
+  // color, so the fixture itself glows and is seen from every side. Big
+  // parts (a wall, or a model exported as one piece) keep a dot instead.
+
+  /** The part's address in the model: child indexes from the model root. */
+  private _partPath(obj: THREE.Object3D): string | null {
+    const steps: number[] = [];
+    let node: THREE.Object3D | null = obj;
+    while (node && node !== this._model3d) {
+      const parent: THREE.Object3D | null = node.parent;
+      if (!parent) return null;
+      steps.unshift(parent.children.indexOf(node));
+      node = parent;
+    }
+    return node === this._model3d && steps.length ? steps.join("/") : null;
+  }
+
+  private _partAt(path: string | null): THREE.Mesh | null {
+    if (!path || !this._model3d) return null;
+    let node: THREE.Object3D | undefined = this._model3d;
+    for (const step of path.split("/")) node = node?.children[Number(step)];
+    return (node as THREE.Mesh | undefined)?.isMesh ? (node as THREE.Mesh) : null;
+  }
+
+  /** The part's path if it is small enough to light up, else null. */
+  private _litPartPath(obj: THREE.Object3D): string | null {
+    if (!this._threeMod || !(obj as THREE.Mesh).isMesh) return null;
+    const size = new this._threeMod.Box3().setFromObject(obj).getSize(new this._threeMod.Vector3());
+    const biggest = Math.max(size.x, size.y, size.z);
+    return biggest <= this._modelScale * LIT_PART_MAX_SHARE ? this._partPath(obj) : null;
+  }
+
+  /** Which marker a pointer is on: its dot, or the part it lights up. */
+  private _markerUnderPointer(): string | null {
+    const targets: THREE.Object3D[] = [...this._markerMeshes.values()].filter((m) => m.visible);
+    for (const lit of this._litParts.values()) targets.push(lit.mesh);
+    const hit = this._raycaster!.intersectObjects(targets, false)[0];
+    if (!hit) return null;
+    const dotId = hit.object.userData.markerId as string | undefined;
+    if (dotId) return dotId;
+    for (const [id, lit] of this._litParts) if (lit.mesh === hit.object) return id;
+    return null;
+  }
+
   private _onCanvasPointerDown(e: PointerEvent): void {
     if (!this._canEdit || !this._rayFrom(e)) return;
-    const hit = this._raycaster!.intersectObjects([...this._markerMeshes.values()], false)[0];
-    const id = hit?.object.userData.markerId as string | undefined;
+    const id = this._markerUnderPointer();
     if (!id) return;
     this._drag3dId = id;
+    this._dragPart = undefined;
     if (this._controls) this._controls.enabled = false;
     this._renderer!.domElement.setPointerCapture(e.pointerId);
   }
@@ -505,33 +600,35 @@ export class ChromaCalHouseView extends LitElement {
     if (this._drag3dId === null || !this._model3d || !this._rayFrom(e)) return;
     const hit = this._raycaster!.intersectObject(this._model3d, true)[0];
     const mesh = this._markerMeshes.get(this._drag3dId);
-    if (hit && mesh) mesh.position.copy(hit.point);
+    if (!hit || !mesh) return;
+    mesh.position.copy(hit.point);
+    mesh.visible = true; // show the dot while it's being moved
+    this._dragPart = this._litPartPath(hit.object);
   }
 
   private _endDrag3d(): void {
     const id = this._drag3dId;
+    const part = this._dragPart;
     this._drag3dId = null;
+    this._dragPart = undefined;
     if (this._controls) this._controls.enabled = true;
     const mesh = id !== null ? this._markerMeshes.get(id) : undefined;
     const marker = this.model.markers.find((m) => m.id === id);
-    if (!id || !mesh || !marker) return;
+    if (!id || !mesh || !marker || part === undefined) {
+      this._syncMarkerMeshes(); // a press without a move: put the dot back as it was
+      return;
+    }
     const { x, y, z } = mesh.position;
-    if (marker.x === x && marker.y === y && marker.z === z) return;
-    this._movedTo = { ...this._movedTo, [id]: { x, y, z } };
-    this._updateMarker(id, { x, y, z });
+    this._movedTo = { ...this._movedTo, [id]: { x, y, z, part } };
+    this._updateMarker(id, { x, y, z, part });
   }
 
   private _onCanvasClick(e: PointerEvent): void {
-    if (!this._canEdit) return;
-    if (!this._model3d || !this._renderer || !this._raycaster || !this._camera || !this._threeMod) return;
-    const rect = this._renderer.domElement.getBoundingClientRect();
-    const x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-    const y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
-    this._raycaster.setFromCamera(new this._threeMod.Vector2(x, y), this._camera);
-    const hits = this._raycaster.intersectObject(this._model3d, true);
-    if (!hits.length) return;
-    const p = hits[0].point;
-    this._addMarker("3d", p.x, p.y, p.z);
+    if (!this._canEdit || !this._model3d || !this._rayFrom(e)) return;
+    const hit = this._raycaster!.intersectObject(this._model3d, true)[0];
+    if (!hit) return;
+    const p = hit.point;
+    this._addMarker("3d", p.x, p.y, p.z, { part: this._litPartPath(hit.object) });
   }
 
   /** Reconciles marker meshes against `this.model.markers` -- called
@@ -553,6 +650,26 @@ export class ChromaCalHouseView extends LitElement {
       }
     }
 
+    // Which part each marker lights up now; un-light parts no longer used.
+    const wanted = new Map<string, THREE.Mesh>();
+    for (const marker of markers3d) {
+      const part = this._partAt(this._markerPart(marker));
+      if (part) wanted.set(marker.id, part);
+    }
+    for (const [id, lit] of this._litParts) {
+      if (wanted.get(id) !== lit.mesh) {
+        lit.mesh.material = lit.original;
+        lit.glow.dispose();
+        this._litParts.delete(id);
+      }
+    }
+    for (const [id, part] of wanted) {
+      if (this._litParts.has(id)) continue;
+      const glow = new THREE.MeshBasicMaterial({ color: 0x888888, toneMapped: false });
+      this._litParts.set(id, { mesh: part, original: part.material, glow });
+      part.material = glow;
+    }
+
     for (const marker of markers3d) {
       let mesh = this._markerMeshes.get(marker.id);
       if (!mesh) {
@@ -569,6 +686,7 @@ export class ChromaCalHouseView extends LitElement {
       if (this._drag3dId !== marker.id) {
         const pos = this._markerPos(marker);
         mesh.position.set(pos.x, pos.y, pos.z ?? 0);
+        mesh.visible = !wanted.has(marker.id); // the lit part shows the color instead
       }
       mesh.scale.setScalar(this._modelScale * MARKER_3D_RADIUS_SHARE * this._markerSize(marker));
     }
@@ -580,10 +698,10 @@ export class ChromaCalHouseView extends LitElement {
     if (!THREE || !this.hass) return;
     for (const marker of this.model?.markers ?? []) {
       if (marker.mode !== "3d") continue;
-      const mesh = this._markerMeshes.get(marker.id);
-      if (!mesh) continue;
       const { color } = liveMarkerColor(this.hass, marker.lightEntity);
-      (mesh.material as THREE.MeshBasicMaterial).color.setStyle(color);
+      const mesh = this._markerMeshes.get(marker.id);
+      if (mesh) (mesh.material as THREE.MeshBasicMaterial).color.setStyle(color);
+      this._litParts.get(marker.id)?.glow.color.setStyle(color);
     }
   }
 
@@ -645,6 +763,11 @@ export class ChromaCalHouseView extends LitElement {
         else mat?.dispose();
       });
     }
+    for (const lit of this._litParts.values()) {
+      const originals = Array.isArray(lit.original) ? lit.original : [lit.original];
+      originals.forEach((m) => m.dispose()); // the scene walk above freed the glow
+    }
+    this._litParts.clear();
     this._markerMeshes.clear();
     this._model3d = null;
     this._controls?.dispose();
@@ -784,6 +907,13 @@ export class ChromaCalHouseView extends LitElement {
           @click=${() => this._useSizeForAll(marker)}
         >
           Use for all
+        </button>
+        <button
+          class="control-btn"
+          title="Add another marker like this one (same light and size) to drag into place"
+          @click=${() => this._duplicateMarker(marker)}
+        >
+          Duplicate
         </button>
         <button class="control-btn" @click=${() => this._removeMarker(marker.id)}>Remove</button>
     `;
@@ -1086,6 +1216,7 @@ export class ChromaCalHouseView extends LitElement {
 
     .hv-marker-item {
       display: flex;
+      flex-wrap: wrap; /* the buttons drop to a second line on a phone */
       align-items: center;
       gap: 10px;
     }
@@ -1098,7 +1229,7 @@ export class ChromaCalHouseView extends LitElement {
     }
 
     .hv-marker-item select {
-      flex: 1;
+      flex: 1 1 180px;
       padding: 6px 8px;
       border-radius: var(--cc-radius, 8px);
       border: 1px solid var(--cc-border);
