@@ -1771,6 +1771,7 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
             kelvin if kelvin is not None else round(1_000_000 / (light.warmwhite_kelvin_mireds or 250))
         )
         command = build_force_white_command(resolved_kelvin)
+        self._stop_test_tonight_loop(light_entity)
         override = ManualOverride(
             source=_OVERRIDE_SOURCE_FORCE_WHITE,
             expires_at=(
@@ -1831,6 +1832,7 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
             dt_util.now() + timedelta(minutes=duration_minutes) if duration_minutes > 0 else None
         )
         override = ManualOverride(source=_OVERRIDE_SOURCE_COLOR_OVERRIDE, expires_at=expires_at)
+        self._stop_test_tonight_loop(light_entity)
         self._mark_overridden(light_entity)
         self._manual_override[light_entity] = override
         self.async_update_listeners()  # same reasoning as Force White's own start transition
@@ -1866,9 +1868,7 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
         # deliberately not re-fired here -- that would turn it straight
         # back on. Salute and Emergency Mode are house-wide and keep their
         # own stop controls.
-        unsub = self._test_tonight_unsub.pop(light_entity, None)
-        if unsub is not None:
-            unsub()
+        self._stop_test_tonight_loop(light_entity)
         override = self._manual_override.get(light_entity)
         if override is not None and override.source in (
             _OVERRIDE_SOURCE_TEST_TONIGHT,
@@ -1916,6 +1916,13 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
         cycle_index = {"value": 0}
 
         async def _fire(_now: datetime) -> None:
+            # Something else took the light over (Force White, Color
+            # Override, Salute, Emergency): the loop stops itself instead of
+            # painting its next test color over the new one.
+            current = self._manual_override.get(light_entity)
+            if current is None or current.source != _OVERRIDE_SOURCE_TEST_TONIGHT:
+                self._stop_test_tonight_loop(light_entity)
+                return
             r, g, b = hex_to_rgb(steps[cycle_index["value"] % len(steps)])
             cycle_index["value"] += 1
             # transition: 0 -- v1's own "instant cut (crisp, visible)" for
@@ -1932,6 +1939,14 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
             timedelta(seconds=TEST_TONIGHT_STEP_SECONDS),
             name=f"chromacal_test_tonight_{light_entity}",
         )
+
+    def _stop_test_tonight_loop(self, light_entity: str) -> None:
+        """Stop this light's Test Tonight's Color loop without handing the
+        light back to the schedule -- for when another override is taking
+        it over and will send its own command."""
+        unsub = self._test_tonight_unsub.pop(light_entity, None)
+        if unsub is not None:
+            unsub()
 
     async def async_cancel_test_tonight(self, light_entity: str) -> None:
         """Only meaningful while that light's loop is actually running."""

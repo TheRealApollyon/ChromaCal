@@ -729,3 +729,60 @@ async def test_turn_off_now_leaves_a_house_wide_salute_alone(hass, freezer):
     await coordinator.async_turn_off_now(LIGHT_ENTITY)
     await hass.async_block_till_done()
     assert coordinator.override_for(LIGHT_ENTITY) is salute_override
+
+
+# ── Another override takes over from a running test ────────────────────────
+
+
+async def _run_test_then(hass, freezer, entry_id, take_over):
+    freezer.move_to("2026-07-04 21:00:00-05:00")
+    await hass.config.async_set_time_zone("America/Chicago")
+    turn_on_calls = async_mock_service(hass, "light", "turn_on")
+    async_mock_service(hass, "light", "turn_off")
+    entry = await _setup_entry(hass, entry_id)
+    coordinator = entry.runtime_data
+    await _establish_schedule(hass, coordinator)
+
+    await coordinator.async_toggle_test_tonight(LIGHT_ENTITY)
+    await hass.async_block_till_done()
+    await take_over(coordinator)
+    await hass.async_block_till_done()
+    calls_after_takeover = len(turn_on_calls)
+
+    for _ in range(3):  # several test steps' worth of time
+        freezer.tick(timedelta(seconds=31))
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done()
+    return coordinator, turn_on_calls, calls_after_takeover
+
+
+async def test_force_white_stops_a_running_test_tonight(hass, freezer):
+    """Found on a real install: Force White during a test went back to
+    the test colors, because the test loop kept firing over it."""
+    coordinator, turn_on_calls, n = await _run_test_then(
+        hass, freezer, "test_force_white_over_test",
+        lambda c: c.async_fire_force_white(LIGHT_ENTITY, 2700, 0),
+    )
+    assert LIGHT_ENTITY not in coordinator._test_tonight_unsub
+    assert coordinator.override_for(LIGHT_ENTITY).source == "force_white"
+    assert len(turn_on_calls) == n  # no test color sent over the white
+
+
+async def test_color_override_stops_a_running_test_tonight(hass, freezer):
+    coordinator, turn_on_calls, n = await _run_test_then(
+        hass, freezer, "test_color_override_over_test",
+        lambda c: c.async_fire_color_override(LIGHT_ENTITY, "#00FF00", 0),
+    )
+    assert LIGHT_ENTITY not in coordinator._test_tonight_unsub
+    assert len(turn_on_calls) == n
+
+
+async def test_test_loop_stops_itself_when_salute_takes_the_light(hass, freezer):
+    async def salute_takes_over(c):
+        c._manual_override[LIGHT_ENTITY] = ManualOverride(source="salute")
+
+    coordinator, turn_on_calls, n = await _run_test_then(
+        hass, freezer, "test_salute_over_test", salute_takes_over
+    )
+    assert LIGHT_ENTITY not in coordinator._test_tonight_unsub
+    assert len(turn_on_calls) == n
