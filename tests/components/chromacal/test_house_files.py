@@ -17,6 +17,7 @@ from custom_components.chromacal import house_files
 from custom_components.chromacal.const import DOMAIN
 from custom_components.chromacal.house_files import (
     HOUSE_FILES_URL,
+    REMOVE_WWW_ORIGINAL_URL,
     files_dir,
     safe_file_name,
 )
@@ -236,3 +237,98 @@ async def test_house_view_can_point_at_an_uploaded_file(hass, entry):
 )
 def test_house_view_path_rejects_other_api_paths(path):
     assert not is_safe_house_view_path(path)
+
+
+# ── Removing the public www/ original after "Make it private" ──────────────
+
+
+async def _www_with_private_copy(hass, client, rel="house.png", body=PNG):
+    """A www/ file plus an identical private copy, like Make it private leaves."""
+    www = Path(hass.config.path("www"))
+    target = www.joinpath(*rel.split("/"))
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(body)
+    resp = await client.post(HOUSE_FILES_URL, data=_form(Path(rel).name, body))
+    return target, (await resp.json())["name"]
+
+
+async def test_removes_the_www_original_once_it_is_safely_copied(hass, entry, hass_client):
+    client = await hass_client()
+    target, copy = await _www_with_private_copy(hass, client, "chromacal/house.png")
+    resp = await client.post(REMOVE_WWW_ORIGINAL_URL, json={"path": "/local/chromacal/house.png", "copy": copy})
+    assert resp.status == 200
+    assert not target.exists()
+    assert (files_dir(hass) / copy).read_bytes() == PNG  # the private copy stays
+
+
+async def test_keeps_a_www_file_that_differs_from_the_copy(hass, entry, hass_client):
+    client = await hass_client()
+    target, copy = await _www_with_private_copy(hass, client)
+    target.write_bytes(PNG + b"changed since")
+    resp = await client.post(REMOVE_WWW_ORIGINAL_URL, json={"path": "/local/house.png", "copy": copy})
+    assert resp.status == 409
+    assert target.exists()
+
+
+async def test_only_admins_can_remove_www_originals(
+    hass, entry, hass_client, hass_client_no_auth, hass_read_only_access_token
+):
+    target, copy = await _www_with_private_copy(hass, await hass_client())
+    body = {"path": "/local/house.png", "copy": copy}
+    user = await hass_client(hass_read_only_access_token)
+    assert (await user.post(REMOVE_WWW_ORIGINAL_URL, json=body)).status == 403
+    anonymous = await hass_client_no_auth()
+    assert (await anonymous.post(REMOVE_WWW_ORIGINAL_URL, json=body)).status == 401
+    assert target.exists()
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/local/../configuration.yaml",
+        "/local/%2E%2E/configuration.yaml",
+        "/local/sub/../../secrets.yaml",
+        "/local/../outside.png",  # a picture, but outside www
+        "/local/%2E%2E/outside.png",
+        "/local/notes.txt",  # not a picture or model
+        "/local/.hidden.png",
+        "/api/chromacal/house_files/house.png",  # not a www path
+        "/local/",
+    ],
+)
+async def test_never_removes_anything_outside_www_or_not_a_picture(hass, entry, hass_client, path):
+    client = await hass_client()
+    _, copy = await _www_with_private_copy(hass, client)
+    config = Path(hass.config.config_dir)
+    for name in ("configuration.yaml", "secrets.yaml", "outside.png"):
+        (config / name).write_bytes(PNG)  # even byte-identical to the copy
+    (config / "www" / "notes.txt").write_bytes(PNG)
+    (config / "www" / ".hidden.png").write_bytes(PNG)
+
+    resp = await client.post(REMOVE_WWW_ORIGINAL_URL, json={"path": path, "copy": copy})
+    assert resp.status == 400
+    for kept in ("configuration.yaml", "secrets.yaml", "outside.png", "www/notes.txt", "www/.hidden.png", "www/house.png"):
+        assert (config / kept).exists(), kept
+
+
+async def test_never_follows_a_symlink_out_of_www(hass, entry, hass_client, tmp_path):
+    client = await hass_client()
+    _, copy = await _www_with_private_copy(hass, client)
+    outside = tmp_path / "elsewhere"
+    outside.mkdir()
+    (outside / "family.png").write_bytes(PNG)
+    link = Path(hass.config.path("www")) / "linked"
+    link.symlink_to(outside, target_is_directory=True)
+
+    resp = await client.post(REMOVE_WWW_ORIGINAL_URL, json={"path": "/local/linked/family.png", "copy": copy})
+    assert resp.status == 400
+    assert (outside / "family.png").exists()
+
+
+async def test_remove_www_original_rejects_a_bad_copy_name(hass, entry, hass_client):
+    client = await hass_client()
+    target, _ = await _www_with_private_copy(hass, client)
+    for copy in ("../../configuration.yaml", "house.svg", "", None):
+        resp = await client.post(REMOVE_WWW_ORIGINAL_URL, json={"path": "/local/house.png", "copy": copy})
+        assert resp.status == 400
+    assert target.exists()

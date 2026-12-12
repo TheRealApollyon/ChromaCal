@@ -71,6 +71,7 @@ const MARKER_3D_RADIUS_SHARE = 0.0065;
 const LIT_PART_MAX_SHARE = 0.05;
 /** Files uploaded through ChromaCal: private, served only to signed-in users. */
 const UPLOAD_URL = "/api/chromacal/house_files";
+const REMOVE_WWW_ORIGINAL_URL = "/api/chromacal/house_files_remove_www_original";
 /** Which view (2D or 3D) this browser shows -- each screen keeps its own. */
 const VIEW_MODE_STORAGE_KEY = "chromacal-house-view-mode";
 const UPLOAD_PATH = /^\/api\/chromacal\/house_files\/[a-z0-9][a-z0-9._-]{0,79}$/;
@@ -139,8 +140,9 @@ export class ChromaCalHouseView extends LitElement {
   @state() private _files: { uploaded: HouseFile[]; www: HouseFile[]; maxBytes: number } | null = null;
   @state() private _uploading = false;
   @state() private _helpOpen = false;
-  /** The www/ path just copied into private storage (for the "now delete it" note). */
-  @state() private _privateDone: string | null = null;
+  /** The www/ file just copied into private storage, and the copy's name
+   * (for the "now remove the public one" note). */
+  @state() private _privateDone: { path: string; copy: string; removed: boolean } | null = null;
   /** This browser's own choice of view; null = follow the saved default. */
   @state() private _localMode: "2d" | "3d" | null = null;
   /** A private file loaded as a blob: URL, and which path it's for. */
@@ -335,7 +337,8 @@ export class ChromaCalHouseView extends LitElement {
       const resp = await fetch(path, { cache: "no-store" });
       if (!resp.ok) throw new Error(`Could not read ${name} (${resp.status}).`);
       const blob = await resp.blob();
-      if (await this._uploadFile(new File([blob], name, { type: blob.type }))) this._privateDone = path;
+      const copy = await this._uploadFile(new File([blob], name, { type: blob.type }));
+      if (copy) this._privateDone = { path, copy, removed: false };
     } catch (err) {
       this._loadError = err instanceof Error ? err.message : String(err);
     } finally {
@@ -343,12 +346,35 @@ export class ChromaCalHouseView extends LitElement {
     }
   }
 
-  /** Upload one file and switch to it. Returns true if it worked. */
-  private async _uploadFile(file: File): Promise<boolean> {
-    if (!this.hass?.fetchWithAuth) return false;
+  /**
+   * Delete the public www/ original after Make it private. The server only
+   * does this for a file byte-for-byte the same as the private copy.
+   */
+  private async _removeWwwOriginal(): Promise<void> {
+    const done = this._privateDone;
+    if (!done || !this.hass?.fetchWithAuth) return;
+    const name = done.path.slice("/local/".length);
+    if (!confirm(`Delete ${name} from your www folder? ChromaCal keeps using its private copy.`)) return;
+    const resp = await this.hass.fetchWithAuth(REMOVE_WWW_ORIGINAL_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path: done.path, copy: done.copy }),
+    });
+    if (!resp.ok && resp.status !== 404) {
+      const text = (await resp.text()).trim();
+      this._loadError = text && text.length < 200 ? text : `Could not remove ${name} (${resp.status}).`;
+      return;
+    }
+    this._privateDone = { ...done, removed: true };
+    await this._refreshFiles();
+  }
+
+  /** Upload one file and switch to it. Returns its stored name, or null. */
+  private async _uploadFile(file: File): Promise<string | null> {
+    if (!this.hass?.fetchWithAuth) return null;
     if (this._files?.maxBytes && file.size > this._files.maxBytes) {
       this._loadError = `That file is ${(file.size / 1048576).toFixed(1)} MB. The limit is ${Math.round(this._files.maxBytes / 1048576)} MB.`;
-      return false;
+      return null;
     }
     this._uploading = true;
     this._loadError = null;
@@ -364,10 +390,10 @@ export class ChromaCalHouseView extends LitElement {
       await this._refreshFiles();
       this._pathInput = saved.url;
       this._setHouseView(saved.kind, saved.url);
-      return true;
+      return saved.name ?? saved.url.split("/").pop() ?? null;
     } catch (err) {
       this._loadError = err instanceof Error ? err.message : String(err);
-      return false;
+      return null;
     } finally {
       this._uploading = false;
     }
@@ -1393,11 +1419,25 @@ export class ChromaCalHouseView extends LitElement {
    */
   private _renderPublicWarning(current: string) {
     if (this._privateDone && this._isUpload(current)) {
-      const old = this._privateDone.slice("/local/".length);
+      const old = this._privateDone.path.slice("/local/".length);
+      const close = html`<button class="hv-notice-x" aria-label="Dismiss" @click=${() => (this._privateDone = null)}>
+        ✕
+      </button>`;
+      if (this._privateDone.removed) {
+        return html`<div class="hv-notice hv-notice-ok" role="status">
+          <div>✅ All set: <b>${old}</b> is gone from your www folder, and only signed-in people can see your house now.</div>
+          ${close}
+        </div>`;
+      }
       return html`<div class="hv-notice hv-notice-ok" role="status">
-        ✅ Now using a private copy. To finish, delete <b>${old}</b> from your HA <code>config/www</code> folder (with
-        the File editor or Samba add-on) — until then, the original can still be opened without signing in.
-        <button class="hv-notice-x" aria-label="Dismiss" @click=${() => (this._privateDone = null)}>✕</button>
+        <div>
+          ✅ Now using a private copy. One more step: the original <b>${old}</b> is still in your <code>www</code>
+          folder, where anyone can open it. Remove it here, or delete it yourself with the File editor or Samba add-on.
+        </div>
+        <button class="control-btn control-btn-primary" @click=${() => this._removeWwwOriginal()}>
+          Remove the public copy
+        </button>
+        ${close}
       </div>`;
     }
     if (!current.startsWith("/local/")) return nothing;
@@ -1468,7 +1508,7 @@ export class ChromaCalHouseView extends LitElement {
             privately in Home Assistant, so only people signed in to your HA can see it. <b>Please don't use your <code>www</code> folder for
             this:</b> Home Assistant lets anyone who can reach your HA address open files there without
             signing in, so a picture or model of your home is public. If you already have one there,
-            pick it and press <b>Make it private</b>, then delete the original from <code>www</code>.
+            pick it and press <b>Make it private</b>, then <b>Remove the public copy</b>.
           </p>
 
           <h4>3. Place your lights</h4>

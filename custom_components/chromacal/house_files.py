@@ -6,6 +6,10 @@ at /local/ with no login). They are only reachable through the views
 below, which require a signed-in HA user -- so a photo or 3D model of
 someone's house isn't readable by anyone who can reach their HA address.
 
+The one thing done outside that folder: after "Make it private", the
+public www/ original can be deleted, but only if it is byte-for-byte the
+private copy (RemoveWwwOriginalView).
+
 Only plain image files and self-contained .glb models are accepted, each
 checked by its first bytes, not just its name. No SVG (it can carry
 script) and no .gltf (it points at side files these views won't serve).
@@ -13,6 +17,7 @@ script) and no .gltf (it points at side files these views won't serve).
 
 from __future__ import annotations
 
+import filecmp
 import os
 import shutil
 from pathlib import Path
@@ -29,6 +34,9 @@ from homeassistant.core import HomeAssistant
 from .const import DOMAIN
 
 HOUSE_FILES_URL = "/api/chromacal/house_files"
+# Deletes the public www/ original once a private copy exists ("Make it
+# private"). See RemoveWwwOriginalView for everything it refuses.
+REMOVE_WWW_ORIGINAL_URL = "/api/chromacal/house_files_remove_www_original"
 HOUSE_FILES_DIR = ("chromacal", "house_view")
 
 MAX_UPLOAD_BYTES = 50 * 1024 * 1024
@@ -165,6 +173,35 @@ def _list_www(www: Path) -> list[dict[str, Any]]:
     return found
 
 
+def _remove_www_original(www: Path, local_path: str, copy: Path) -> int:
+    """Delete www/<file> only if it's a plain picture/model file inside www/
+    (no symlink anywhere on the way) and byte-for-byte the same as the
+    private copy. Returns an HTTP status."""
+    if not local_path.startswith("/local/"):
+        return 400
+    rel = unquote(local_path[len("/local/") :])
+    parts = rel.split("/")
+    if (
+        not _WWW_SAFE.match(rel)
+        or any(part in ("", ".", "..") or part.startswith(".") for part in parts)
+        or Path(rel).suffix.lower() not in _WWW_EXTENSIONS
+    ):
+        return 400
+    target = www.joinpath(*parts)
+    www_real = os.path.realpath(www)
+    target_real = os.path.realpath(target)
+    if os.path.commonpath([www_real, target_real]) != www_real or target_real != os.path.join(
+        www_real, *parts
+    ):
+        return 400  # outside www/, or reached through a symlink
+    if not os.path.isfile(target_real) or not copy.is_file():
+        return 404
+    if not filecmp.cmp(target_real, copy, shallow=False):
+        return 409  # not the same file: never delete something that isn't safely copied
+    os.unlink(target_real)
+    return 200
+
+
 def _require_admin(request: web.Request) -> None:
     user = request.get(KEY_HASS_USER)
     if user is None or not user.is_admin:
@@ -296,10 +333,46 @@ class HouseFileView(HomeAssistantView):
         return self.json({"deleted": filename})
 
 
+class RemoveWwwOriginalView(HomeAssistantView):
+    """POST {"path": "/local/...", "copy": "<uploaded name>"}: after "Make it
+    private", delete the public original from www/. Admin only, and only a
+    file that is exactly the same as the private copy -- this can't remove
+    anything that isn't already safely stored, or anything outside www/."""
+
+    url = REMOVE_WWW_ORIGINAL_URL
+    name = "api:chromacal:house_files_remove_www_original"
+    requires_auth = True
+
+    async def post(self, request: web.Request) -> web.Response:
+        _require_admin(request)
+        hass: HomeAssistant = request.app[KEY_HASS]
+        try:
+            body = await request.json()
+        except ValueError as err:
+            raise web.HTTPBadRequest(text="Expected JSON.") from err
+        path = body.get("path") if isinstance(body, dict) else None
+        copy = body.get("copy") if isinstance(body, dict) else None
+        if not isinstance(path, str) or not isinstance(copy, str) or not is_stored_name(copy):
+            raise web.HTTPBadRequest(text="Expected the www path and the private copy's name.")
+        status = await hass.async_add_executor_job(
+            _remove_www_original, Path(hass.config.path("www")), path, files_dir(hass) / copy
+        )
+        if status == 409:
+            raise web.HTTPConflict(
+                text="The file in www isn't the same as the private copy, so it was left alone."
+            )
+        if status == 404:
+            raise web.HTTPNotFound(text="That file isn't in your www folder anymore.")
+        if status != 200:
+            raise web.HTTPBadRequest(text="ChromaCal can only remove a picture or model inside www.")
+        return self.json({"deleted": path})
+
+
 def async_register_house_file_views(hass: HomeAssistant) -> None:
     """Register the views once per HA run (HTTP views can't be removed)."""
     if hass.data.get(_DATA_REGISTERED):
         return
     hass.http.register_view(HouseFilesView())
     hass.http.register_view(HouseFileView())
+    hass.http.register_view(RemoveWwwOriginalView())
     hass.data[_DATA_REGISTERED] = True
