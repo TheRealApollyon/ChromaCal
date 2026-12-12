@@ -663,3 +663,69 @@ async def test_stopping_force_white_in_the_daytime_turns_the_light_back_off(hass
 
     assert coordinator.override_for(LIGHT_ENTITY) is None
     assert len(turn_off_calls) == 1
+
+
+# ── Turn Off Now outranks the light's own Quick Controls ───────────────────
+
+
+async def test_turn_off_now_ends_a_running_test_tonight(hass, freezer):
+    """Found on a real install: Turn Off Now turned the light off but the
+    card still showed Stop Test, and the loop could relight it."""
+    freezer.move_to("2026-07-04 21:00:00-05:00")
+    await hass.config.async_set_time_zone("America/Chicago")
+    turn_on_calls = async_mock_service(hass, "light", "turn_on")
+    turn_off_calls = async_mock_service(hass, "light", "turn_off")
+
+    entry = await _setup_entry(hass, "test_turn_off_now_ends_test")
+    coordinator = entry.runtime_data
+    await _establish_schedule(hass, coordinator)
+
+    await coordinator.async_toggle_test_tonight(LIGHT_ENTITY)
+    await hass.async_block_till_done()
+    turn_on_calls.clear()
+
+    await coordinator.async_turn_off_now(LIGHT_ENTITY)
+    await hass.async_block_till_done()
+
+    assert LIGHT_ENTITY not in coordinator._test_tonight_unsub
+    assert coordinator.override_for(LIGHT_ENTITY) is None
+    assert len(turn_off_calls) == 1
+    assert turn_on_calls == []  # not turned straight back on by the schedule
+
+
+async def test_turn_off_now_ends_force_white_and_color_override(hass, freezer):
+    freezer.move_to("2026-07-04 21:00:00-05:00")
+    await hass.config.async_set_time_zone("America/Chicago")
+    async_mock_service(hass, "light", "turn_on")
+    async_mock_service(hass, "light", "turn_off")
+
+    entry = await _setup_entry(hass, "test_turn_off_now_ends_overrides")
+    coordinator = entry.runtime_data
+    await _establish_schedule(hass, coordinator)
+
+    await coordinator.async_fire_force_white(LIGHT_ENTITY, 2700, 0)
+    await hass.async_block_till_done()
+    await coordinator.async_turn_off_now(LIGHT_ENTITY)
+    await hass.async_block_till_done()
+    assert coordinator.override_for(LIGHT_ENTITY) is None
+
+    await coordinator.async_fire_color_override(LIGHT_ENTITY, "#00FF00", 0)
+    await hass.async_block_till_done()
+    await coordinator.async_turn_off_now(LIGHT_ENTITY)
+    await hass.async_block_till_done()
+    assert coordinator.override_for(LIGHT_ENTITY) is None
+
+
+async def test_turn_off_now_leaves_a_house_wide_salute_alone(hass, freezer):
+    freezer.move_to("2026-07-04 21:00:00-05:00")
+    await hass.config.async_set_time_zone("America/Chicago")
+    async_mock_service(hass, "light", "turn_off")
+
+    entry = await _setup_entry(hass, "test_turn_off_now_salute")
+    coordinator = entry.runtime_data
+    salute_override = ManualOverride(source="salute")
+    coordinator._manual_override[LIGHT_ENTITY] = salute_override
+
+    await coordinator.async_turn_off_now(LIGHT_ENTITY)
+    await hass.async_block_till_done()
+    assert coordinator.override_for(LIGHT_ENTITY) is salute_override

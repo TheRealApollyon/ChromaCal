@@ -1832,6 +1832,27 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
         light = self.light_config_for(light_entity)
         if light is None:
             return
+        # Turn Off Now outranks this light's own Quick Controls: it ends a
+        # running Test Tonight's Color, Force White or Color Override
+        # first, so the card no longer shows them as active (and a running
+        # test can't relight the bulb on its next step). The schedule is
+        # deliberately not re-fired here -- that would turn it straight
+        # back on. Salute and Emergency Mode are house-wide and keep their
+        # own stop controls.
+        unsub = self._test_tonight_unsub.pop(light_entity, None)
+        if unsub is not None:
+            unsub()
+        override = self._manual_override.get(light_entity)
+        if override is not None and override.source in (
+            _OVERRIDE_SOURCE_TEST_TONIGHT,
+            _OVERRIDE_SOURCE_FORCE_WHITE,
+            _OVERRIDE_SOURCE_COLOR_OVERRIDE,
+        ):
+            self._clear_override_if_current(light_entity, override)
+            self._overridden_since_fire.discard(light_entity)
+            self._cancel_pending_verify(light_entity)
+            self._verify_state.pop(light_entity, None)
+            self.async_update_listeners()
         command = FireCommand("light", "turn_off", {"transition": 5})
         await self._call_fire_command(light_entity, light, "turn_off_now", command)
 
