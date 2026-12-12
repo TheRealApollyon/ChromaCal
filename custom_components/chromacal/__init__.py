@@ -101,6 +101,7 @@ from .scheduling.models import (
     CUSTOM_EVENT_TYPES,
 )
 from .frontend import async_register_frontend, async_unregister_frontend
+from .house_files import async_register_house_file_views
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -539,6 +540,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ChromaCalConfigEntry) ->
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     await async_register_frontend(hass)
+    async_register_house_file_views(hass)
 
     return True
 

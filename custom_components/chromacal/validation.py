@@ -13,6 +13,8 @@ import re
 # which HA exposes at /local/. No other origin, no scheme, no traversal.
 HOUSE_VIEW_PATH_PREFIX = "/local/"
 _HOUSE_VIEW_PATH = re.compile(r"^/local/[A-Za-z0-9._~/ %()+-]+$")
+# Or a file uploaded through ChromaCal (kept private, see house_files.py).
+_HOUSE_VIEW_UPLOAD_PATH = re.compile(r"^/api/chromacal/house_files/[a-z0-9][a-z0-9._-]{0,79}$")
 
 # Verify Off may only notify through the notify domain, never an arbitrary
 # domain.service (e.g. lock.unlock or script.anything).
@@ -25,9 +27,12 @@ MAX_HOUSE_MARKERS = 100
 
 
 def is_safe_house_view_path(path: str) -> bool:
-    """True for "" (clears the view) or a plain /local/... path."""
+    """True for "" (clears the view), a plain /local/... path, or a file
+    uploaded through ChromaCal (/api/chromacal/house_files/<name>)."""
     if path == "":
         return True
+    if _HOUSE_VIEW_UPLOAD_PATH.match(path):
+        return ".." not in path
     if not _HOUSE_VIEW_PATH.match(path):
         return False
     segments = path.split("/")

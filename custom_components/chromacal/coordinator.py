@@ -771,8 +771,9 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
         path = path.strip()
         if not is_safe_house_view_path(path):
             raise ServiceValidationError(
-                "House View files must be in your HA /config/www/ folder, "
-                "entered as a /local/... path (for example /local/house.png)."
+                "House View files must be uploaded through ChromaCal, or be in "
+                "your HA /config/www/ folder as a /local/... path "
+                "(for example /local/house.png)."
             )
         self.house_view_mode = mode
         self.house_view_path = path

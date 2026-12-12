@@ -1,0 +1,272 @@
+"""House View files: private upload, listing and serving.
+
+Files uploaded here live in <config>/chromacal/house_view/, which Home
+Assistant never serves on its own (unlike <config>/www/, which is public
+at /local/ with no login). They are only reachable through the views
+below, which require a signed-in HA user -- so a photo or 3D model of
+someone's house isn't readable by anyone who can reach their HA address.
+
+Only plain image files and self-contained .glb models are accepted, each
+checked by its first bytes, not just its name. No SVG (it can carry
+script) and no .gltf (it points at side files these views won't serve).
+"""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+import re
+from typing import Any
+from urllib.parse import unquote
+import uuid
+
+from aiohttp import web
+
+from homeassistant.components.http import KEY_HASS, KEY_HASS_USER, HomeAssistantView
+from homeassistant.core import HomeAssistant
+
+from .const import DOMAIN
+
+HOUSE_FILES_URL = "/api/chromacal/house_files"
+HOUSE_FILES_DIR = ("chromacal", "house_view")
+
+MAX_UPLOAD_BYTES = 50 * 1024 * 1024
+MAX_STORED_FILES = 50
+MAX_NAME_LENGTH = 80
+_CHUNK = 64 * 1024
+
+# Extension -> (kind, content type). Magic bytes are checked separately.
+_ALLOWED: dict[str, tuple[str, str]] = {
+    ".png": ("2d", "image/png"),
+    ".jpg": ("2d", "image/jpeg"),
+    ".jpeg": ("2d", "image/jpeg"),
+    ".webp": ("2d", "image/webp"),
+    ".gif": ("2d", "image/gif"),
+    ".glb": ("3d", "model/gltf-binary"),
+}
+
+# What the www/ listing offers (already public, so .svg/.gltf are fine to
+# point at -- HA serves them there regardless of ChromaCal).
+_WWW_EXTENSIONS = {
+    ".png": "2d", ".jpg": "2d", ".jpeg": "2d", ".webp": "2d", ".gif": "2d", ".svg": "2d",
+    ".glb": "3d", ".gltf": "3d",
+}
+_WWW_MAX_DEPTH = 4
+_WWW_MAX_ENTRIES = 300
+# Same character rule as validation.is_safe_house_view_path's /local/ check.
+_WWW_SAFE = re.compile(r"^[A-Za-z0-9._~/ %()+-]+$")
+
+# A stored name: what safe_file_name() produces.
+_STORED_NAME = re.compile(r"^[a-z0-9][a-z0-9._-]{0,%d}$" % (MAX_NAME_LENGTH - 1))
+
+_DATA_REGISTERED = f"{DOMAIN}_house_files_registered"
+
+
+def files_dir(hass: HomeAssistant) -> Path:
+    return Path(hass.config.path(*HOUSE_FILES_DIR))
+
+
+def file_url(name: str) -> str:
+    return f"{HOUSE_FILES_URL}/{name}"
+
+
+def safe_file_name(raw: str) -> str | None:
+    """A stored-file name from an uploaded file's name, or None if its type
+    isn't allowed. Lower-case, only [a-z0-9._-], no leading dot, capped."""
+    base = unquote(raw).replace("\\", "/").rsplit("/", 1)[-1].strip().lower()
+    stem, dot, ext = base.rpartition(".")
+    if not dot or f".{ext}" not in _ALLOWED:
+        return None
+    stem = re.sub(r"[^a-z0-9._-]+", "-", stem).strip("-._") or "house"
+    stem = stem[: MAX_NAME_LENGTH - len(ext) - 1]
+    return f"{stem}.{ext}"
+
+
+def is_stored_name(name: str) -> bool:
+    return (
+        bool(_STORED_NAME.match(name))
+        and ".." not in name
+        and Path(name).suffix in _ALLOWED
+    )
+
+
+def _matches_type(name: str, head: bytes) -> bool:
+    """True if the file's first bytes are really the type its name says."""
+    ext = Path(name).suffix
+    if ext == ".png":
+        return head.startswith(b"\x89PNG\r\n\x1a\n")
+    if ext in (".jpg", ".jpeg"):
+        return head.startswith(b"\xff\xd8\xff")
+    if ext == ".gif":
+        return head.startswith((b"GIF87a", b"GIF89a"))
+    if ext == ".webp":
+        return head[:4] == b"RIFF" and head[8:12] == b"WEBP"
+    if ext == ".glb":
+        return head.startswith(b"glTF")
+    return False
+
+
+def _list_stored(folder: Path) -> list[dict[str, Any]]:
+    if not folder.is_dir():
+        return []
+    files = []
+    for entry in sorted(folder.iterdir()):
+        if entry.is_file() and is_stored_name(entry.name):
+            files.append(
+                {
+                    "name": entry.name,
+                    "url": file_url(entry.name),
+                    "kind": _ALLOWED[entry.suffix][0],
+                    "size": entry.stat().st_size,
+                }
+            )
+    return files
+
+
+def _list_www(www: Path) -> list[dict[str, Any]]:
+    if not www.is_dir():
+        return []
+    found: list[dict[str, Any]] = []
+    root_depth = len(www.parts)
+    for current, dirs, names in os.walk(www, followlinks=False):
+        depth = len(Path(current).parts) - root_depth
+        if depth >= _WWW_MAX_DEPTH:
+            dirs[:] = []
+        dirs[:] = sorted(d for d in dirs if not d.startswith("."))
+        for name in sorted(names):
+            kind = _WWW_EXTENSIONS.get(Path(name).suffix.lower())
+            if kind is None or name.startswith("."):
+                continue
+            rel = (Path(current) / name).relative_to(www).as_posix()
+            if not _WWW_SAFE.match(rel):
+                continue
+            found.append({"url": f"/local/{rel}", "kind": kind})
+            if len(found) >= _WWW_MAX_ENTRIES:
+                return found
+    return found
+
+
+def _require_admin(request: web.Request) -> None:
+    user = request.get(KEY_HASS_USER)
+    if user is None or not user.is_admin:
+        raise web.HTTPForbidden(text="Only an admin can manage House View files.")
+
+
+class HouseFilesView(HomeAssistantView):
+    """GET: list uploaded files and www/ files. POST: upload a file."""
+
+    url = HOUSE_FILES_URL
+    name = "api:chromacal:house_files"
+    requires_auth = True
+
+    async def get(self, request: web.Request) -> web.Response:
+        _require_admin(request)
+        hass: HomeAssistant = request.app[KEY_HASS]
+        uploaded = await hass.async_add_executor_job(_list_stored, files_dir(hass))
+        www = await hass.async_add_executor_job(_list_www, Path(hass.config.path("www")))
+        return self.json({"uploaded": uploaded, "www": www, "max_bytes": MAX_UPLOAD_BYTES})
+
+    async def post(self, request: web.Request) -> web.Response:
+        _require_admin(request)
+        hass: HomeAssistant = request.app[KEY_HASS]
+        folder = files_dir(hass)
+
+        try:
+            reader = await request.multipart()
+            field = await reader.next()
+        except (ValueError, AssertionError) as err:
+            raise web.HTTPBadRequest(text="Expected a file upload.") from err
+        while field is not None and getattr(field, "name", None) != "file":
+            field = await reader.next()
+        if field is None or not getattr(field, "filename", None):
+            raise web.HTTPBadRequest(text="Expected a file upload.")
+
+        name = safe_file_name(field.filename)
+        if name is None:
+            raise web.HTTPBadRequest(
+                text="Upload a .png, .jpg, .webp or .gif picture, or a .glb 3D model."
+            )
+
+        existing = await hass.async_add_executor_job(_list_stored, folder)
+        if len(existing) >= MAX_STORED_FILES and name not in {f["name"] for f in existing}:
+            raise web.HTTPBadRequest(
+                text=f"There are already {MAX_STORED_FILES} House View files. Delete some first."
+            )
+
+        await hass.async_add_executor_job(lambda: folder.mkdir(parents=True, exist_ok=True))
+        temp = folder / f".upload-{uuid.uuid4().hex}"
+        handle = await hass.async_add_executor_job(temp.open, "wb")
+        size = 0
+        head = b""
+        try:
+            while chunk := await field.read_chunk(_CHUNK):
+                size += len(chunk)
+                if size > MAX_UPLOAD_BYTES:
+                    raise web.HTTPRequestEntityTooLarge(
+                        max_size=MAX_UPLOAD_BYTES,
+                        actual_size=size,
+                        text=f"That file is over {MAX_UPLOAD_BYTES // (1024 * 1024)} MB.",
+                    )
+                if len(head) < 16:
+                    head += chunk[: 16 - len(head)]
+                await hass.async_add_executor_job(handle.write, chunk)
+            await hass.async_add_executor_job(handle.close)
+            if not _matches_type(name, head):
+                raise web.HTTPBadRequest(
+                    text="That file's contents don't match its type. Re-export it and try again."
+                )
+            await hass.async_add_executor_job(os.replace, temp, folder / name)
+        except BaseException:
+            await hass.async_add_executor_job(handle.close)
+            await hass.async_add_executor_job(lambda: temp.unlink(missing_ok=True))
+            raise
+
+        kind = _ALLOWED[Path(name).suffix][0]
+        return self.json({"name": name, "url": file_url(name), "kind": kind, "size": size})
+
+
+class HouseFileView(HomeAssistantView):
+    """GET: serve one uploaded file to a signed-in user. DELETE: remove it."""
+
+    url = HOUSE_FILES_URL + "/{filename}"
+    name = "api:chromacal:house_file"
+    requires_auth = True
+
+    def _path(self, request: web.Request, filename: str) -> Path:
+        if not is_stored_name(filename):
+            raise web.HTTPNotFound
+        hass: HomeAssistant = request.app[KEY_HASS]
+        return files_dir(hass) / filename
+
+    async def get(self, request: web.Request, filename: str) -> web.StreamResponse:
+        path = self._path(request, filename)
+        hass: HomeAssistant = request.app[KEY_HASS]
+        if not await hass.async_add_executor_job(path.is_file):
+            raise web.HTTPNotFound
+        return web.FileResponse(
+            path,
+            headers={
+                "Content-Type": _ALLOWED[path.suffix][1],
+                "X-Content-Type-Options": "nosniff",
+                "Cache-Control": "private, no-cache",
+                "Content-Security-Policy": "default-src 'none'; sandbox",
+            },
+        )
+
+    async def delete(self, request: web.Request, filename: str) -> web.Response:
+        _require_admin(request)
+        path = self._path(request, filename)
+        hass: HomeAssistant = request.app[KEY_HASS]
+        if not await hass.async_add_executor_job(path.is_file):
+            raise web.HTTPNotFound
+        await hass.async_add_executor_job(path.unlink)
+        return self.json({"deleted": filename})
+
+
+def async_register_house_file_views(hass: HomeAssistant) -> None:
+    """Register the views once per HA run (HTTP views can't be removed)."""
+    if hass.data.get(_DATA_REGISTERED):
+        return
+    hass.http.register_view(HouseFilesView())
+    hass.http.register_view(HouseFileView())
+    hass.data[_DATA_REGISTERED] = True
