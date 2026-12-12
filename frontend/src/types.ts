@@ -40,6 +40,9 @@ export interface HomeAssistant {
   /** The signed-in HA user. Configuration-changing ChromaCal services are
    * admin-only on the backend, so their controls are hidden for others. */
   user?: { is_admin: boolean };
+  /** fetch() with the signed-in user's token -- for ChromaCal's own
+   * House View file endpoints, which need a logged-in user. */
+  fetchWithAuth?(path: string, init?: RequestInit): Promise<Response>;
   callService(
     domain: string,
     service: string,

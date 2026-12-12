@@ -69,6 +69,17 @@ const MARKER_3D_RADIUS_SHARE = 0.0065;
 /** A part lights up only if it's at most this share of the model's size:
  * a lantern or lamp shade does, a wall or a one-piece model doesn't. */
 const LIT_PART_MAX_SHARE = 0.05;
+/** Files uploaded through ChromaCal: private, served only to signed-in users. */
+const UPLOAD_URL = "/api/chromacal/house_files";
+const UPLOAD_PATH = /^\/api\/chromacal\/house_files\/[a-z0-9][a-z0-9._-]{0,79}$/;
+const UPLOAD_ACCEPT = { "2d": ".png,.jpg,.jpeg,.webp,.gif", "3d": ".glb" } as const;
+
+interface HouseFile {
+  url: string;
+  kind: "2d" | "3d";
+  name?: string;
+  size?: number;
+}
 const WHITE = { r: 1, g: 1, b: 1 } as THREE.Color;
 
 type MarkerPos = { x: number; y: number; z: number | null; part?: string | null };
@@ -122,6 +133,13 @@ export class ChromaCalHouseView extends LitElement {
   private _loaded3dPath: string | null = null; // which path the current 3D scene was built from
   private _modelScale = 10; // the loaded model's largest dimension
   private _drag3dId: string | null = null;
+  /** Files to pick from (admins only): uploaded (private) and in www/ (public). */
+  @state() private _files: { uploaded: HouseFile[]; www: HouseFile[]; maxBytes: number } | null = null;
+  @state() private _uploading = false;
+  @state() private _helpOpen = false;
+  /** A private file loaded as a blob: URL, and which path it's for. */
+  @state() private _blobSrc: { path: string; url: string } | null = null;
+  private _blobLoading: string | null = null;
   /** The row the pointer is over, and the marker last clicked in the view. */
   @state() private _hoverId: string | null = null;
   @state() private _pickedId: string | null = null;
@@ -139,6 +157,8 @@ export class ChromaCalHouseView extends LitElement {
   disconnectedCallback(): void {
     super.disconnectedCallback();
     this._disposeScene();
+    if (this._blobSrc) URL.revokeObjectURL(this._blobSrc.url);
+    this._blobSrc = null;
   }
 
   protected willUpdate(changed: PropertyValues<this>): void {
@@ -184,11 +204,17 @@ export class ChromaCalHouseView extends LitElement {
    * House View never loads content from another origin. */
   private get _path(): string {
     const path = this.model?.path ?? "";
+    if (UPLOAD_PATH.test(path)) return path;
     const ok = path.startsWith("/local/") && !path.split("/").includes("..") && !path.includes("//");
     return ok ? path : "";
   }
 
+  protected firstUpdated(): void {
+    this._refreshFiles();
+  }
+
   protected updated(changed: PropertyValues<this>): void {
+    if (this.model?.mode === "2d") this._ensureImageSource();
     if (this.model?.mode === "3d" && this._path) {
       if (this._loaded3dPath !== this._path) {
         this._loadModel(this._path);
@@ -203,6 +229,102 @@ export class ChromaCalHouseView extends LitElement {
 
   private _callService(service: string, data: Record<string, unknown>): void {
     this.hass.callService(DOMAIN, service, data);
+  }
+
+  // ── Files: private uploads and the www/ list ───────────────────
+  // An uploaded file needs the user's login to fetch, which an <img> or
+  // the 3D loader can't send, so it's fetched here and shown from a
+  // short-lived blob: URL that never leaves this browser tab.
+
+  private _isUpload(path: string): boolean {
+    return UPLOAD_PATH.test(path);
+  }
+
+  /** A URL the browser can load for this path (a blob: URL for an upload). */
+  private async _sourceUrl(path: string): Promise<string> {
+    if (!this._isUpload(path)) return path;
+    if (this._blobSrc?.path === path) return this._blobSrc.url;
+    if (!this.hass?.fetchWithAuth) throw new Error("This Home Assistant version can't load uploaded files.");
+    const resp = await this.hass.fetchWithAuth(path);
+    if (!resp.ok) throw new Error(resp.status === 404 ? "That uploaded file no longer exists." : `Could not load the file (${resp.status}).`);
+    const url = URL.createObjectURL(await resp.blob());
+    if (this._blobSrc) URL.revokeObjectURL(this._blobSrc.url);
+    this._blobSrc = { path, url };
+    return url;
+  }
+
+  /** 2D: fetch an uploaded picture once, then the <img> shows it. */
+  private _ensureImageSource(): void {
+    const path = this._path;
+    if (!path || !this._isUpload(path) || this._blobSrc?.path === path || this._blobLoading === path) return;
+    this._blobLoading = path;
+    this._sourceUrl(path)
+      .then(() => (this._loadError = null))
+      .catch((e) => (this._loadError = e instanceof Error ? e.message : String(e)))
+      .finally(() => (this._blobLoading = null));
+  }
+
+  private async _refreshFiles(): Promise<void> {
+    if (!this._canEdit || !this.hass?.fetchWithAuth) return;
+    try {
+      const resp = await this.hass.fetchWithAuth(UPLOAD_URL);
+      if (!resp.ok) return;
+      const body = await resp.json();
+      this._files = { uploaded: body.uploaded ?? [], www: body.www ?? [], maxBytes: body.max_bytes ?? 0 };
+    } catch {
+      // The list is a convenience; typing a path still works without it.
+    }
+  }
+
+  private async _upload(e: Event): Promise<void> {
+    const input = e.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = ""; // so picking the same file again still triggers
+    if (!file || !this.hass?.fetchWithAuth) return;
+    if (this._files?.maxBytes && file.size > this._files.maxBytes) {
+      this._loadError = `That file is ${(file.size / 1048576).toFixed(1)} MB. The limit is ${Math.round(this._files.maxBytes / 1048576)} MB.`;
+      return;
+    }
+    this._uploading = true;
+    this._loadError = null;
+    try {
+      const form = new FormData();
+      form.append("file", file, file.name);
+      const resp = await this.hass.fetchWithAuth(UPLOAD_URL, { method: "POST", body: form });
+      if (!resp.ok) {
+        const text = (await resp.text()).trim();
+        throw new Error(text && text.length < 200 ? text : `Upload failed (${resp.status}).`);
+      }
+      const saved = (await resp.json()) as HouseFile;
+      await this._refreshFiles();
+      this._pathInput = saved.url;
+      this._setHouseView(saved.kind, saved.url);
+    } catch (err) {
+      this._loadError = err instanceof Error ? err.message : String(err);
+    } finally {
+      this._uploading = false;
+    }
+  }
+
+  private async _deleteUpload(path: string): Promise<void> {
+    if (!this._isUpload(path) || !this.hass?.fetchWithAuth) return;
+    const name = path.split("/").pop();
+    if (!confirm(`Delete ${name}? Its markers stay, but the picture/model is gone for good.`)) return;
+    const resp = await this.hass.fetchWithAuth(path, { method: "DELETE" });
+    if (!resp.ok && resp.status !== 404) {
+      this._loadError = `Could not delete ${name} (${resp.status}).`;
+      return;
+    }
+    await this._refreshFiles();
+    if (this.model.path === path) this._setHouseView(this.model.mode, "");
+  }
+
+  private _onPick(e: Event): void {
+    const value = (e.target as HTMLSelectElement).value;
+    if (!value) return;
+    this._pathInput = value;
+    const kind = [...(this._files?.uploaded ?? []), ...(this._files?.www ?? [])].find((f) => f.url === value)?.kind;
+    this._setHouseView(kind ?? this.model.mode, value);
   }
 
   private _setHouseView(mode: "2d" | "3d", path: string): void {
@@ -424,7 +546,9 @@ export class ChromaCalHouseView extends LitElement {
   }
 
   private _onImageError(): void {
-    this._loadError = `Could not load ${this.model.path} -- check the path and that the file is in your HA /www/ folder.`;
+    this._loadError = this._isUpload(this.model.path)
+      ? `Could not show ${this.model.path.split("/").pop()} -- try uploading it again.`
+      : `Could not load ${this.model.path} -- check the path and that the file is in your HA /www/ folder.`;
   }
 
   private _onImageLoad(): void {
@@ -557,11 +681,12 @@ export class ChromaCalHouseView extends LitElement {
     this._renderer.setSize(w, h);
   }
 
-  private _loadGltf(path: string): Promise<void> {
+  private async _loadGltf(path: string): Promise<void> {
+    const url = await this._sourceUrl(path);
     return new Promise((resolve, reject) => {
       const loader = new this._GLTFLoaderCtor!();
       loader.load(
-        path,
+        url,
         (gltf) => {
           const THREE = this._threeMod!;
           if (this._model3d) this._scene?.remove(this._model3d);
@@ -1019,10 +1144,11 @@ export class ChromaCalHouseView extends LitElement {
           <div id="viewer-3d-host"></div>
           ${!this._path
             ? html`<div class="hv-placeholder">
-                No file loaded yet.<br />
-                <code>.glb</code> or <code>.gltf</code> -- exports from Blender, Sweet Home 3D, or
-                floor3d-card.<br /><br />
-                Enter a path below (relative to your HA <code>/www/</code> folder) and click Load.
+                No 3D model loaded yet.<br />
+                Upload a <code>.glb</code> model of your house above.<br /><br />
+                <button class="hv-link" @click=${() => (this._helpOpen = true)}>
+                  New to this? See how to get your house in
+                </button>
               </div>`
             : nothing}
           ${this._loading ? html`<div class="hv-loading">LOADING&hellip;</div>` : nothing}
@@ -1034,14 +1160,18 @@ export class ChromaCalHouseView extends LitElement {
       <div class="hv-viewer">
         ${!this._path
           ? html`<div class="hv-placeholder">
-              No file loaded yet.<br />
-              Any image -- <code>.png</code> <code>.jpg</code> <code>.svg</code> -- a floor plan, a
-              photo of your house, anything.<br /><br />
-              Enter a path below (relative to your HA <code>/www/</code> folder) and click Load.
+              No picture loaded yet.<br />
+              Upload a photo of your house or a floor plan above -- any <code>.png</code>,
+              <code>.jpg</code> or <code>.webp</code>.<br /><br />
+              <button class="hv-link" @click=${() => (this._helpOpen = true)}>
+                New to this? See how to get your house in
+              </button>
             </div>`
+          : this._isUpload(this._path) && this._blobSrc?.path !== this._path
+          ? html`<div class="hv-placeholder">Loading&hellip;</div>`
           : html`
               <img
-                src=${this._path}
+                src=${this._isUpload(this._path) ? this._blobSrc!.url : this._path}
                 alt="House"
                 @click=${this._onImageClick}
                 @load=${this._onImageLoad}
@@ -1088,39 +1218,147 @@ export class ChromaCalHouseView extends LitElement {
           </p>`
         : nothing}
       ${this._renderMarkerList()}
+      ${this._renderHelp()}
     `;
   }
 
   private _renderSetupControls() {
+    const mode = this.model.mode;
+    const uploaded = (this._files?.uploaded ?? []).filter((f) => f.kind === mode);
+    const www = (this._files?.www ?? []).filter((f) => f.kind === mode);
+    const current = this.model.path;
+    const known = [...uploaded, ...www].some((f) => f.url === current);
     return html`
       <div class="hv-controls">
         <div class="hv-mode-toggle">
           <button
-            class="hv-mode-btn ${this.model.mode === "2d" ? "active" : ""}"
+            class="hv-mode-btn ${mode === "2d" ? "active" : ""}"
             @click=${() => this._setHouseView("2d", this._path)}
           >
-            🖼️ 2D Image
+            🖼️ 2D Picture
           </button>
           <button
-            class="hv-mode-btn ${this.model.mode === "3d" ? "active" : ""}"
+            class="hv-mode-btn ${mode === "3d" ? "active" : ""}"
             @click=${() => this._setHouseView("3d", this._path)}
           >
             📦 3D Model
           </button>
         </div>
-        <input
-          type="text"
-          class="hv-path-input"
-          .value=${this._pathInput}
-          @input=${(e: Event) => (this._pathInput = (e.target as HTMLInputElement).value)}
-          placeholder="/local/myhouse.png or /local/myhouse.glb"
-        />
-        <button
-          class="control-btn control-btn-primary"
-          @click=${() => this._setHouseView(this.model.mode, this._pathInput.trim())}
+        <select class="hv-file-select" @change=${this._onPick} aria-label="Choose a file">
+          <option value="" ?selected=${!current || !known}>
+            ${current && !known ? current.split("/").pop() : mode === "2d" ? "Choose a picture…" : "Choose a model…"}
+          </option>
+          ${uploaded.length
+            ? html`<optgroup label="Uploaded to ChromaCal (private)">
+                ${uploaded.map((f) => html`<option value=${f.url} ?selected=${f.url === current}>${f.name}</option>`)}
+              </optgroup>`
+            : nothing}
+          ${www.length
+            ? html`<optgroup label="In your www folder (public)">
+                ${www.map((f) => html`<option value=${f.url} ?selected=${f.url === current}>${f.url.slice(7)}</option>`)}
+              </optgroup>`
+            : nothing}
+        </select>
+        <label class="control-btn control-btn-primary hv-upload ${this._uploading ? "busy" : ""}">
+          ${this._uploading ? "Uploading…" : "Upload"}
+          <input
+            type="file"
+            accept=${UPLOAD_ACCEPT[mode]}
+            ?disabled=${this._uploading}
+            @change=${this._upload}
+          />
+        </label>
+        ${this._isUpload(current)
+          ? html`<button class="control-btn" title="Delete this uploaded file" @click=${() => this._deleteUpload(current)}>
+              Delete file
+            </button>`
+          : nothing}
+        <button class="control-btn" @click=${() => (this._helpOpen = true)}>Help</button>
+      </div>
+      <details class="hv-typed-path">
+        <summary>Or type a path</summary>
+        <div class="hv-typed-row">
+          <input
+            type="text"
+            class="hv-path-input"
+            .value=${this._pathInput}
+            @input=${(e: Event) => (this._pathInput = (e.target as HTMLInputElement).value)}
+            placeholder="/local/myhouse.png or /local/myhouse.glb"
+          />
+          <button class="control-btn" @click=${() => this._setHouseView(mode, this._pathInput.trim())}>Load</button>
+        </div>
+      </details>
+    `;
+  }
+
+  /** A step-by-step guide, in the panel where people need it, not just the README. */
+  private _renderHelp() {
+    if (!this._helpOpen) return nothing;
+    return html`
+      <div class="hv-help-backdrop" @click=${() => (this._helpOpen = false)}>
+        <div
+          class="hv-help"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Getting your house into ChromaCal"
+          @click=${(e: Event) => e.stopPropagation()}
         >
-          Load
-        </button>
+          <div class="hv-help-head">
+            <h3>Getting your house into ChromaCal</h3>
+            <button class="control-btn" @click=${() => (this._helpOpen = false)}>Close</button>
+          </div>
+
+          <h4>1. Pick 2D or 3D</h4>
+          <p>
+            <b>2D Picture</b> is the quick way: a photo of the front of your house (take it at dusk or in
+            daylight, straight on), a screenshot from a floor plan app, or even a drawing. Any
+            <code>.png</code>, <code>.jpg</code> or <code>.webp</code>.
+          </p>
+          <p>
+            <b>3D Model</b> lets you spin the house around. You need a <code>.glb</code> file. Free ways to
+            make one:
+          </p>
+          <ul>
+            <li>
+              <b>Sweet Home 3D</b> (free, easy): draw the house, add lamps and lights from its furniture
+              catalog, then <i>3D view → Export to OBJ format</i>. Open that OBJ in <b>Blender</b> (free)
+              with <i>File → Import → Wavefront (.obj)</i>, then <i>File → Export → glTF 2.0</i> and pick
+              <i>glTF Binary (.glb)</i>.
+            </li>
+            <li><b>Blender, SketchUp, Home Designer</b>: export as glTF Binary <code>.glb</code>.</li>
+            <li>
+              <b>Phone 3D scans</b> (Polycam and similar) work too, but a scan is one solid piece, so lights
+              show as dots instead of the fixture glowing.
+            </li>
+          </ul>
+
+          <h4>2. Upload it</h4>
+          <p>
+            Click <b>Upload</b> and pick the file (up to ${Math.round((this._files?.maxBytes || 52428800) / 1048576)} MB). It's saved
+            privately in Home Assistant, so only people signed in to your HA can see it. Files you
+            already have in your <code>www</code> folder show up in the list too, but anything in
+            <code>www</code> is public to anyone who can reach your HA address.
+          </p>
+
+          <h4>3. Place your lights</h4>
+          <ul>
+            <li>Click (or tap) where a light is to drop a marker, then pick which light it is below.</li>
+            <li>
+              In 3D, click right on a lantern, lamp shade or path light and the fixture itself glows with
+              the light's color. Walls and windows get a dot instead.
+            </li>
+            <li>Drag a marker to move it. Size changes how big it is; <b>Use for all</b> copies that size to every marker.</li>
+            <li><b>Duplicate</b> adds another marker like this one beside it -- handy for a row of path lights.</li>
+            <li>Point at a row to make its marker flash, or click a marker to jump to its row.</li>
+          </ul>
+
+          <h4>Tips</h4>
+          <ul>
+            <li>Drag to spin the 3D view, scroll or pinch to zoom, right-drag to pan. It remembers where you left it.</li>
+            <li>A group (like "Outside Front Lights") can be one marker, or put a marker on each bulb in it.</li>
+            <li>Big model? Fewer details and smaller textures load faster, especially on a phone.</li>
+          </ul>
+        </div>
       </div>
     `;
   }
@@ -1128,6 +1366,119 @@ export class ChromaCalHouseView extends LitElement {
   static styles = css`
     :host {
       display: block;
+      container-type: inline-size;
+    }
+
+    .hv-file-select {
+      flex: 1 1 140px;
+      min-width: 0;
+      padding: 8px 10px;
+      border-radius: var(--cc-radius, 8px);
+      border: 1px solid var(--cc-border);
+      background: var(--cc-s2);
+      color: var(--cc-text);
+    }
+
+    .hv-upload {
+      position: relative;
+      overflow: hidden;
+      cursor: pointer;
+    }
+
+    .hv-upload input {
+      position: absolute;
+      inset: 0;
+      opacity: 0;
+      cursor: pointer;
+    }
+
+    .hv-upload.busy {
+      opacity: 0.6;
+      cursor: progress;
+    }
+
+    .hv-typed-path {
+      margin: -4px 0 12px;
+      font-size: 12px;
+      color: var(--cc-muted);
+    }
+
+    .hv-typed-path summary {
+      cursor: pointer;
+    }
+
+    .hv-typed-row {
+      display: flex;
+      gap: 8px;
+      margin-top: 8px;
+    }
+
+    .hv-link {
+      background: none;
+      border: none;
+      padding: 0;
+      color: var(--cc-accent);
+      font: inherit;
+      text-decoration: underline;
+      cursor: pointer;
+    }
+
+    .hv-help-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 20;
+      background: rgba(0, 0, 0, 0.55);
+      display: flex;
+      align-items: flex-start;
+      justify-content: center;
+      padding: 24px 12px;
+      overflow-y: auto;
+    }
+
+    .hv-help {
+      background: var(--cc-s1, #1e1e1e);
+      color: var(--cc-text);
+      border: 1px solid var(--cc-border);
+      border-radius: var(--cc-radius, 8px);
+      max-width: 620px;
+      width: 100%;
+      padding: 16px 20px 20px;
+      font-size: 14px;
+      line-height: 1.5;
+      box-sizing: border-box;
+    }
+
+    .hv-help-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .hv-help h3 {
+      margin: 0;
+      font-size: 17px;
+    }
+
+    .hv-help h4 {
+      margin: 16px 0 4px;
+      font-size: 14px;
+      color: var(--cc-accent);
+    }
+
+    .hv-help p,
+    .hv-help ul {
+      margin: 4px 0;
+    }
+
+    .hv-help ul {
+      padding-left: 20px;
+    }
+
+    .hv-help li {
+      margin: 3px 0;
+    }
+
     }
 
     .hv-controls {
@@ -1364,6 +1715,44 @@ export class ChromaCalHouseView extends LitElement {
       color: var(--cc-s1);
       border-color: var(--cc-accent);
     }
+
+    /* Phone-width: a marker row is two tight lines (light on top; size and
+       buttons below) instead of three loose ones. */
+    @container (max-width: 560px) {
+      .hv-marker-item {
+        gap: 6px;
+        padding: 6px 0;
+        border-bottom: 1px solid var(--cc-border);
+      }
+
+      .hv-marker-item select {
+        flex: 1 1 calc(100% - 60px);
+      }
+
+      .hv-size > span {
+        display: none;
+      }
+
+      .hv-size input[type="range"] {
+        width: 64px;
+      }
+
+      .hv-size-num {
+        width: 48px;
+      }
+
+      .hv-marker-item .control-btn {
+        padding: 5px 8px;
+        font-size: 12px;
+      }
+
+      .hv-mode-btn {
+        flex: 1;
+      }
+
+      .hv-mode-toggle {
+        flex: 1 1 100%;
+      }
   `;
 }
 

@@ -61,7 +61,20 @@ Every light has one-tap controls in the panel:
 
 ### House View
 
-Optionally load a floor plan or photo (2D) or a `.glb`/`.gltf` model (3D) of your house, drop markers on it, and assign each marker to a light. The markers glow in that light's live color.
+Optionally add a photo or floor plan (2D) or a 3D model of your house, drop markers on it, and assign each marker to a light. The markers glow in that light's live color, and in 3D, a marker placed on a lantern or lamp shade makes the fixture itself glow. Drag markers to move them, size them, duplicate them, and point at a row to find its marker. The **Help** button in House View walks through all of this.
+
+#### Getting your house into ChromaCal
+
+1. **Pick 2D or 3D.**
+   - **2D Picture** is the quick way: a straight-on photo of the front of your house, a screenshot from a floor plan app, or a drawing. Any `.png`, `.jpg`, `.webp` or `.gif`.
+   - **3D Model** lets you spin the house around. You need a `.glb` file:
+     - **Sweet Home 3D** (free): draw the house, add lights and lamps from its furniture catalog, then *3D view → Export to OBJ format*. Open the OBJ in **Blender** (free) with *File → Import → Wavefront (.obj)*, then *File → Export → glTF 2.0* and choose *glTF Binary (.glb)*.
+     - **Blender, SketchUp, Home Designer** and similar: export as glTF Binary `.glb`.
+     - **Phone 3D scans** (Polycam and similar) work too, but a scan is one solid piece, so lights show as dots instead of the fixture glowing.
+2. **Upload it.** In House View, click **Upload** and pick the file (up to 50 MB). Files already in your `config/www/` folder also show up in the list.
+3. **Place your lights.** Click where each light is, then pick the light below. In 3D, click right on a lantern, lamp shade or path light so the fixture glows.
+
+No naming or labeling is needed in the model: ChromaCal lights up whatever small part you click (a lantern, a shade), and gives larger parts like walls and windows a dot instead.
 
 ### Dashboard card
 
@@ -143,7 +156,8 @@ v2 replaces the single HTML file, the Blueprint and the access token entirely. T
 
 - ChromaCal runs entirely inside your Home Assistant. It makes no internet connections, has no cloud service, and collects no analytics.
 - It needs no access token, and stores its settings in Home Assistant like any other integration.
-- **House View files:** anything in HA's `config/www/` folder is served at `/local/` **without a login**, so anyone who can reach your HA address and guesses the file name can view it. That's how Home Assistant works for every `www` file, not something ChromaCal adds. Think about that before uploading a photo or floor plan of your home, especially if your HA is reachable from the internet.
+- **House View files:** pictures and models you **upload** in House View are stored privately in `config/chromacal/house_view/` and are only shown to people signed in to your Home Assistant. Only an administrator can upload, list or delete them, and only real `.png`/`.jpg`/`.webp`/`.gif` pictures and `.glb` models are accepted (checked by their contents, not just the name). They're included in your normal HA backups.
+- Files you put in HA's `config/www/` folder yourself are different: Home Assistant serves everything there at `/local/` **without a login**, so anyone who can reach your HA address and guesses the file name can view it. If your HA is reachable from the internet, use **Upload** for photos or models of your home instead of `www`.
 
 Found a security problem? Please report it privately; see [SECURITY.md](SECURITY.md).
 
