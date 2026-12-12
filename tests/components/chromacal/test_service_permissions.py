@@ -33,6 +33,7 @@ ADMIN_CALLS = {
     "assign_house_marker": {"marker_id": "m1", "light_entity": LIGHT_ENTITY},
     "remove_house_marker": {"marker_id": "m1"},
     "update_house_marker": {"marker_id": "m1", "size": 1.5},
+    "set_house_marker_sizes": {"mode": "2d", "size": 1.5},
     "create_custom_event": GAME_NIGHT,
     "update_custom_event": {"event_id": "abc", "name": "Renamed"},
     "delete_custom_event": {"event_id": "abc"},

@@ -858,6 +858,17 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
         self._persist_house_view()
         await self.async_refresh()  # same reasoning as async_set_permanent_skip above
 
+    async def async_set_house_marker_sizes(self, mode: str, size: float) -> None:
+        """Give every marker placed in one mode (2D or 3D) the same size --
+        the panel's "Use for all", so lining up a row of lights doesn't
+        mean sizing each marker by hand. One save, not one per marker."""
+        self.house_view_markers = [
+            {**marker, "size": size} if marker["mode"] == mode else marker
+            for marker in self.house_view_markers
+        ]
+        self._persist_house_view()
+        await self.async_refresh()  # same reasoning as async_set_permanent_skip above
+
     async def async_remove_house_marker(self, marker_id: str) -> None:
         """Matches v1's removeMarker()."""
         self.house_view_markers = [

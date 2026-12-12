@@ -120,6 +120,23 @@ update_house_marker:
           max: 4
           step: 0.05
 
+set_house_marker_sizes:
+  fields:
+    mode:
+      required: true
+      selector:
+        select:
+          options:
+            - "2d"
+            - "3d"
+    size:
+      required: true
+      selector:
+        number:
+          min: 0.25
+          max: 4
+          step: 0.05
+
 force_white:
   fields:
     light_entity:

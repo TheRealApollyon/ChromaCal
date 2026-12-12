@@ -280,6 +280,8 @@ SERVICE_ASSIGN_HOUSE_MARKER = "assign_house_marker"
 SERVICE_REMOVE_HOUSE_MARKER = "remove_house_marker"
 # Moves a placed marker and/or changes its size.
 SERVICE_UPDATE_HOUSE_MARKER = "update_house_marker"
+# Gives every marker in one mode (2D or 3D) the same size.
+SERVICE_SET_HOUSE_MARKER_SIZES = "set_house_marker_sizes"
 
 ATTR_MODE = "mode"
 ATTR_PATH = "path"

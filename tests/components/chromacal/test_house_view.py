@@ -32,6 +32,7 @@ from custom_components.chromacal.const import (
     SERVICE_ADD_HOUSE_MARKER,
     SERVICE_ASSIGN_HOUSE_MARKER,
     SERVICE_REMOVE_HOUSE_MARKER,
+    SERVICE_SET_HOUSE_MARKER_SIZES,
     SERVICE_SET_HOUSE_VIEW,
     SERVICE_UPDATE_HOUSE_MARKER,
 )
@@ -326,3 +327,20 @@ async def test_update_marker_rejects_out_of_range_size(hass, size):
             DOMAIN, SERVICE_UPDATE_HOUSE_MARKER, {ATTR_MARKER_ID: marker_id, ATTR_SIZE: size}, blocking=True
         )
     assert "size" not in coordinator.house_view_markers[0]
+
+
+async def test_set_marker_sizes_changes_only_that_modes_markers(hass):
+    entry = await _setup_entry(hass, "test_house_view_set_sizes")
+    coordinator = entry.runtime_data
+    await coordinator.async_add_house_marker("2d", 0.1, 0.1, None)
+    await coordinator.async_add_house_marker("2d", 0.2, 0.2, None)
+    await coordinator.async_add_house_marker("3d", 1.0, 1.0, 1.0)
+
+    await hass.services.async_call(
+        DOMAIN, SERVICE_SET_HOUSE_MARKER_SIZES, {ATTR_MODE: "2d", ATTR_SIZE: 0.6}, blocking=True
+    )
+
+    sizes = [(m["mode"], m.get("size")) for m in coordinator.house_view_markers]
+    assert sizes == [("2d", 0.6), ("2d", 0.6), ("3d", None)]
+    live_entry = hass.config_entries.async_get_entry(entry.entry_id)
+    assert [m.get("size") for m in live_entry.options[CONF_HOUSE_VIEW_MARKERS]] == [0.6, 0.6, None]
