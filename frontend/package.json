@@ -10,10 +10,10 @@
   },
   "dependencies": {
     "lit": "^3.2.1",
-    "three": "^0.185.1"
+    "three": "^0.187.0"
   },
   "devDependencies": {
-    "@types/three": "^0.185.4",
+    "@types/three": "^0.187.0",
     "esbuild": "^0.28.0",
     "typescript": "^7.0.2"
   }
