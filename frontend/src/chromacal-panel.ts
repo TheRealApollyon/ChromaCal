@@ -156,6 +156,7 @@ export class ChromaCalPanel extends LitElement {
   @state() private _manageSkipsOpen = false;
   @state() private _controlsOpen = false;
   @state() private _houseViewOpen = false;
+  @state() private _houseViewLoadFailed = false;
 
   /** Color Override modal state -- null means closed. This is the
    * Upcoming Events 🎨 button's modal (persists against an EVENT by
@@ -269,7 +270,14 @@ export class ChromaCalPanel extends LitElement {
   private _onHouseViewToggle(e: Event): void {
     const open = (e.target as HTMLDetailsElement).open;
     this._houseViewOpen = open;
-    if (open) void import("./house-view.js");
+    if (!open) return;
+    // After an update, a tab that still holds the previous panel code asks
+    // for the previous House View file, which the update removed. Say so
+    // instead of leaving the section silently empty.
+    import("./house-view.js").then(
+      () => (this._houseViewLoadFailed = false),
+      () => (this._houseViewLoadFailed = true),
+    );
   }
 
   private _setTonightPick(eventName: string): void {
@@ -455,7 +463,13 @@ export class ChromaCalPanel extends LitElement {
               @toggle=${this._onHouseViewToggle}
             >
               <summary>House View</summary>
-              ${this._houseViewOpen
+              ${this._houseViewOpen && this._houseViewLoadFailed
+                ? html`<p class="house-view-reload">
+                    ChromaCal was updated since this page loaded. Reload the page (Ctrl+Shift+R) to
+                    open House View.
+                  </p>`
+                : nothing}
+              ${this._houseViewOpen && !this._houseViewLoadFailed
                 ? html`<chromacal-house-view
                     .hass=${this.hass}
                     .model=${model.houseView}
@@ -2162,6 +2176,12 @@ export class ChromaCalPanel extends LitElement {
 
       .tl-mark.now .tl-mark-line {
         background: var(--cc-accent);
+      }
+
+      .house-view-reload {
+        margin: 12px 0 4px;
+        color: var(--cc-muted);
+        font-size: 13px;
       }
 
       .tl-mark.now .tl-mark-lbl {
