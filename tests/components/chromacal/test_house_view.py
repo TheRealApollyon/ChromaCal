@@ -21,6 +21,7 @@ from custom_components.chromacal.const import (
     ATTR_MARKER_ID,
     ATTR_MODE,
     ATTR_PATH,
+    ATTR_SIZE,
     ATTR_X,
     ATTR_Y,
     ATTR_Z,
@@ -32,6 +33,7 @@ from custom_components.chromacal.const import (
     SERVICE_ASSIGN_HOUSE_MARKER,
     SERVICE_REMOVE_HOUSE_MARKER,
     SERVICE_SET_HOUSE_VIEW,
+    SERVICE_UPDATE_HOUSE_MARKER,
 )
 
 LIGHT_ENTITY = "light.front_porch"
@@ -269,3 +271,58 @@ async def test_house_view_sensor_exposes_config_to_the_panel(hass):
             "light_entity": LIGHT_ENTITY,
         }
     ]
+
+
+# ── Moving and resizing a placed marker ────────────────────────────────────
+
+
+async def test_update_marker_moves_and_resizes_only_what_is_given(hass):
+    entry = await _setup_entry(hass, "test_house_view_update_marker")
+    coordinator = entry.runtime_data
+    await coordinator.async_add_house_marker("3d", 1.0, 2.0, 3.0)
+    marker_id = coordinator.house_view_markers[0]["id"]
+    await coordinator.async_assign_house_marker(marker_id, LIGHT_ENTITY)
+
+    await hass.services.async_call(
+        DOMAIN,
+        SERVICE_UPDATE_HOUSE_MARKER,
+        {ATTR_MARKER_ID: marker_id, ATTR_X: 1.5, ATTR_Y: 2.5, ATTR_Z: 3.5},
+        blocking=True,
+    )
+    marker = coordinator.house_view_markers[0]
+    assert (marker["x"], marker["y"], marker["z"]) == (1.5, 2.5, 3.5)
+    assert marker["light_entity"] == LIGHT_ENTITY  # untouched
+
+    await hass.services.async_call(
+        DOMAIN, SERVICE_UPDATE_HOUSE_MARKER, {ATTR_MARKER_ID: marker_id, ATTR_SIZE: 0.5}, blocking=True
+    )
+    marker = coordinator.house_view_markers[0]
+    assert marker["size"] == 0.5
+    assert marker["x"] == 1.5  # untouched
+
+    live_entry = hass.config_entries.async_get_entry(entry.entry_id)
+    assert live_entry.options[CONF_HOUSE_VIEW_MARKERS][0]["size"] == 0.5
+
+
+async def test_update_unknown_marker_is_a_silent_no_op(hass):
+    entry = await _setup_entry(hass, "test_house_view_update_unknown")
+    coordinator = entry.runtime_data
+    await coordinator.async_add_house_marker("2d", 0.25, 0.5, None)
+    before = list(coordinator.house_view_markers)
+
+    await coordinator.async_update_house_marker("no-such-marker", {"x": 0.9})
+    assert coordinator.house_view_markers == before
+
+
+@pytest.mark.parametrize("size", [0.1, 5, -1])
+async def test_update_marker_rejects_out_of_range_size(hass, size):
+    entry = await _setup_entry(hass, f"test_house_view_update_size_{size}")
+    coordinator = entry.runtime_data
+    await coordinator.async_add_house_marker("2d", 0.25, 0.5, None)
+    marker_id = coordinator.house_view_markers[0]["id"]
+
+    with pytest.raises(vol.Invalid):
+        await hass.services.async_call(
+            DOMAIN, SERVICE_UPDATE_HOUSE_MARKER, {ATTR_MARKER_ID: marker_id, ATTR_SIZE: size}, blocking=True
+        )
+    assert "size" not in coordinator.house_view_markers[0]

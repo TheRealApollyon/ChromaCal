@@ -278,6 +278,8 @@ SERVICE_SET_HOUSE_VIEW = "set_house_view"
 SERVICE_ADD_HOUSE_MARKER = "add_house_marker"
 SERVICE_ASSIGN_HOUSE_MARKER = "assign_house_marker"
 SERVICE_REMOVE_HOUSE_MARKER = "remove_house_marker"
+# Moves a placed marker and/or changes its size.
+SERVICE_UPDATE_HOUSE_MARKER = "update_house_marker"
 
 ATTR_MODE = "mode"
 ATTR_PATH = "path"
@@ -286,6 +288,12 @@ ATTR_Y = "y"
 ATTR_Z = "z"
 ATTR_MARKER_ID = "marker_id"
 ATTR_LIGHT_ENTITY = "light_entity"
+ATTR_SIZE = "size"
+# A marker's size is a multiplier of the default dot (1.0), which is
+# itself scaled to the picture or model, so the same setting looks the
+# same on any house file.
+MARKER_SIZE_MIN = 0.25
+MARKER_SIZE_MAX = 4.0
 
 DEFAULT_START_TIME = "19:00"
 DEFAULT_END_TIME = "23:00"

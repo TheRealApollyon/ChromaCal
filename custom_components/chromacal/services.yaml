@@ -85,6 +85,41 @@ remove_house_marker:
       selector:
         text:
 
+update_house_marker:
+  fields:
+    marker_id:
+      required: true
+      selector:
+        text:
+    x:
+      required: false
+      selector:
+        number:
+          min: -1000000
+          max: 1000000
+          step: any
+    y:
+      required: false
+      selector:
+        number:
+          min: -1000000
+          max: 1000000
+          step: any
+    z:
+      required: false
+      selector:
+        number:
+          min: -1000000
+          max: 1000000
+          step: any
+    size:
+      required: false
+      selector:
+        number:
+          min: 0.25
+          max: 4
+          step: 0.05
+
 force_white:
   fields:
     light_entity:

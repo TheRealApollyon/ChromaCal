@@ -842,6 +842,22 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
         self._persist_house_view()
         await self.async_refresh()  # same reasoning as async_set_permanent_skip above
 
+    async def async_update_house_marker(self, marker_id: str, changes: dict[str, float]) -> None:
+        """Move a placed marker (x/y, plus z in 3D) and/or change its size,
+        so a marker dropped slightly off can be dragged into place instead
+        of removed and re-placed. Only the keys given change. A no-op for
+        an unknown marker_id, like assign. Builds new dicts for the same
+        reason as async_assign_house_marker."""
+        allowed = {key: value for key, value in changes.items() if key in ("x", "y", "z", "size")}
+        if not allowed:
+            return
+        self.house_view_markers = [
+            {**marker, **allowed} if marker["id"] == marker_id else marker
+            for marker in self.house_view_markers
+        ]
+        self._persist_house_view()
+        await self.async_refresh()  # same reasoning as async_set_permanent_skip above
+
     async def async_remove_house_marker(self, marker_id: str) -> None:
         """Matches v1's removeMarker()."""
         self.house_view_markers = [

@@ -50,6 +50,9 @@ from .const import (
     ATTR_LIGHT_ENTITY,
     ATTR_LIGHTS,
     ATTR_MARKER_ID,
+    ATTR_SIZE,
+    MARKER_SIZE_MAX,
+    MARKER_SIZE_MIN,
     ATTR_MODE,
     ATTR_NAME,
     ATTR_OVERRIDE_FILL,
@@ -80,6 +83,7 @@ from .const import (
     SERVICE_FORCE_WHITE,
     SERVICE_MOVE_LIGHT,
     SERVICE_REMOVE_HOUSE_MARKER,
+    SERVICE_UPDATE_HOUSE_MARKER,
     SERVICE_RESET_COLOR_OVERRIDE,
     SERVICE_RESUME_LIGHT,
     SERVICE_SET_COLOR_OVERRIDE,
@@ -199,6 +203,18 @@ ASSIGN_HOUSE_MARKER_SCHEMA = vol.Schema(
 
 REMOVE_HOUSE_MARKER_SCHEMA = vol.Schema({vol.Required(ATTR_MARKER_ID): _ID})
 
+UPDATE_HOUSE_MARKER_SCHEMA = vol.Schema(
+    {
+        vol.Required(ATTR_MARKER_ID): _ID,
+        vol.Optional(ATTR_X): _COORD,
+        vol.Optional(ATTR_Y): _COORD,
+        vol.Optional(ATTR_Z): _COORD,
+        vol.Optional(ATTR_SIZE): vol.All(
+            vol.Coerce(float), vol.Range(min=MARKER_SIZE_MIN, max=MARKER_SIZE_MAX)
+        ),
+    }
+)
+
 # Custom Events -- shape-only validation here; everything that needs the
 # merged event or the coordinator (real dates, names, lights, time order)
 # happens in coordinator._validated_custom_event.
@@ -265,6 +281,7 @@ ADMIN_SERVICES = frozenset(
         SERVICE_ADD_HOUSE_MARKER,
         SERVICE_ASSIGN_HOUSE_MARKER,
         SERVICE_REMOVE_HOUSE_MARKER,
+        SERVICE_UPDATE_HOUSE_MARKER,
         SERVICE_CREATE_CUSTOM_EVENT,
         SERVICE_UPDATE_CUSTOM_EVENT,
         SERVICE_DELETE_CUSTOM_EVENT,
@@ -423,6 +440,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ChromaCalConfigEntry) ->
     async def _async_remove_house_marker(call: ServiceCall) -> None:
         await coordinator.async_remove_house_marker(call.data[ATTR_MARKER_ID])
 
+    async def _async_update_house_marker(call: ServiceCall) -> None:
+        await coordinator.async_update_house_marker(
+            call.data[ATTR_MARKER_ID],
+            {key: call.data[key] for key in (ATTR_X, ATTR_Y, ATTR_Z, ATTR_SIZE) if key in call.data},
+        )
+
     async def _async_force_white(call: ServiceCall) -> None:
         await coordinator.async_fire_force_white(
             call.data[ATTR_LIGHT_ENTITY],
@@ -476,6 +499,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ChromaCalConfigEntry) ->
         (SERVICE_ADD_HOUSE_MARKER, ADD_HOUSE_MARKER_SCHEMA, _async_add_house_marker),
         (SERVICE_ASSIGN_HOUSE_MARKER, ASSIGN_HOUSE_MARKER_SCHEMA, _async_assign_house_marker),
         (SERVICE_REMOVE_HOUSE_MARKER, REMOVE_HOUSE_MARKER_SCHEMA, _async_remove_house_marker),
+        (SERVICE_UPDATE_HOUSE_MARKER, UPDATE_HOUSE_MARKER_SCHEMA, _async_update_house_marker),
         (SERVICE_FORCE_WHITE, FORCE_WHITE_SCHEMA, _async_force_white),
         (SERVICE_FIRE_COLOR_OVERRIDE, FIRE_COLOR_OVERRIDE_SCHEMA, _async_fire_color_override),
         (SERVICE_RESUME_LIGHT, RESUME_LIGHT_SCHEMA, _async_resume_light),
@@ -508,6 +532,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ChromaCalConfigEntry) -
             SERVICE_ADD_HOUSE_MARKER,
             SERVICE_ASSIGN_HOUSE_MARKER,
             SERVICE_REMOVE_HOUSE_MARKER,
+            SERVICE_UPDATE_HOUSE_MARKER,
             SERVICE_FORCE_WHITE,
             SERVICE_FIRE_COLOR_OVERRIDE,
             SERVICE_RESUME_LIGHT,
