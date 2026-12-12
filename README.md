@@ -71,7 +71,7 @@ Optionally add a photo or floor plan (2D) or a 3D model of your house, drop mark
      - **Sweet Home 3D** (free): draw the house, add lights and lamps from its furniture catalog, then *3D view → Export to OBJ format*. Open the OBJ in **Blender** (free) with *File → Import → Wavefront (.obj)*, then *File → Export → glTF 2.0* and choose *glTF Binary (.glb)*.
      - **Blender, SketchUp, Home Designer** and similar: export as glTF Binary `.glb`.
      - **Phone 3D scans** (Polycam and similar) work too, but a scan is one solid piece, so lights show as dots instead of the fixture glowing.
-2. **Upload it.** In House View, click **Upload** and pick the file (up to 50 MB each, 250 MB for all uploads together). Pictures and models sitting directly in your `config/www/` folder (or in a `config/www/chromacal/` folder) also show up in the list; anything else there can be typed in under **Or type a path**.
+2. **Upload it.** In House View, click **Upload** and pick the file (up to 50 MB each, 250 MB for all uploads together). Please don't put it in `config/www/`: Home Assistant serves that folder to anyone who can reach your HA address, **without a login**. If you already have a picture or model there, House View shows a warning with a **Make it private** button that copies it into private storage; then delete the original from `www`.
 3. **Place your lights.** Click where each light is, then pick the light below. In 3D, click right on a lantern, lamp shade or path light so the fixture glows.
 
 No naming or labeling is needed in the model: ChromaCal lights up whatever small part you click (a lantern, a shade), and gives larger parts like walls and windows a dot instead.

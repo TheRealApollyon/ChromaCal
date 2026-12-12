@@ -139,6 +139,8 @@ export class ChromaCalHouseView extends LitElement {
   @state() private _files: { uploaded: HouseFile[]; www: HouseFile[]; maxBytes: number } | null = null;
   @state() private _uploading = false;
   @state() private _helpOpen = false;
+  /** The www/ path just copied into private storage (for the "now delete it" note). */
+  @state() private _privateDone: string | null = null;
   /** This browser's own choice of view; null = follow the saved default. */
   @state() private _localMode: "2d" | "3d" | null = null;
   /** A private file loaded as a blob: URL, and which path it's for. */
@@ -308,10 +310,45 @@ export class ChromaCalHouseView extends LitElement {
     const input = e.target as HTMLInputElement;
     const file = input.files?.[0];
     input.value = ""; // so picking the same file again still triggers
-    if (!file || !this.hass?.fetchWithAuth) return;
+    if (file) await this._uploadFile(file);
+  }
+
+  /**
+   * Copy the www/ file in use into private storage and switch to the copy.
+   * It goes through the same upload checks as any other file, so this adds
+   * no new way in; the original stays where it is (ChromaCal never deletes
+   * files outside its own folder), so the person is told to remove it.
+   */
+  private async _makePrivate(path: string): Promise<void> {
+    if (!path.startsWith("/local/")) return;
+    const name = decodeURIComponent(path.split("/").pop() ?? "");
+    this._privateDone = null;
+    if (/\.(svg|gltf)$/i.test(name)) {
+      this._loadError =
+        name.toLowerCase().endsWith(".svg")
+          ? "SVG pictures can't be stored privately. Save it as a PNG or JPG, then use Upload."
+          : ".gltf models can't be stored privately. Export it as a single .glb file, then use Upload.";
+      return;
+    }
+    this._uploading = true;
+    try {
+      const resp = await fetch(path, { cache: "no-store" });
+      if (!resp.ok) throw new Error(`Could not read ${name} (${resp.status}).`);
+      const blob = await resp.blob();
+      if (await this._uploadFile(new File([blob], name, { type: blob.type }))) this._privateDone = path;
+    } catch (err) {
+      this._loadError = err instanceof Error ? err.message : String(err);
+    } finally {
+      this._uploading = false;
+    }
+  }
+
+  /** Upload one file and switch to it. Returns true if it worked. */
+  private async _uploadFile(file: File): Promise<boolean> {
+    if (!this.hass?.fetchWithAuth) return false;
     if (this._files?.maxBytes && file.size > this._files.maxBytes) {
       this._loadError = `That file is ${(file.size / 1048576).toFixed(1)} MB. The limit is ${Math.round(this._files.maxBytes / 1048576)} MB.`;
-      return;
+      return false;
     }
     this._uploading = true;
     this._loadError = null;
@@ -327,8 +364,10 @@ export class ChromaCalHouseView extends LitElement {
       await this._refreshFiles();
       this._pathInput = saved.url;
       this._setHouseView(saved.kind, saved.url);
+      return true;
     } catch (err) {
       this._loadError = err instanceof Error ? err.message : String(err);
+      return false;
     } finally {
       this._uploading = false;
     }
@@ -1309,7 +1348,7 @@ export class ChromaCalHouseView extends LitElement {
               </optgroup>`
             : nothing}
           ${www.length
-            ? html`<optgroup label="In your www folder (public)">
+            ? html`<optgroup label="In your www folder (public, not recommended)">
                 ${www.map((f) => html`<option value=${f.url} ?selected=${f.url === current}>${f.url.slice(7)}</option>`)}
               </optgroup>`
             : nothing}
@@ -1330,6 +1369,7 @@ export class ChromaCalHouseView extends LitElement {
           : nothing}
         <button class="control-btn" @click=${() => (this._helpOpen = true)}>Help</button>
       </div>
+      ${this._renderPublicWarning(current)}
       <details class="hv-typed-path">
         <summary>Or type a path</summary>
         <div class="hv-typed-row">
@@ -1344,6 +1384,41 @@ export class ChromaCalHouseView extends LitElement {
         </div>
       </details>
     `;
+  }
+
+  /**
+   * www/ files are served by HA with no sign-in. Say so plainly, and offer
+   * the fix in one tap, rather than leave a picture of someone's home open
+   * to anyone who can reach their HA address.
+   */
+  private _renderPublicWarning(current: string) {
+    if (this._privateDone && this._isUpload(current)) {
+      const old = this._privateDone.slice("/local/".length);
+      return html`<div class="hv-notice hv-notice-ok" role="status">
+        ✅ Now using a private copy. To finish, delete <b>${old}</b> from your HA <code>config/www</code> folder (with
+        the File editor or Samba add-on) — until then, the original can still be opened without signing in.
+        <button class="hv-notice-x" aria-label="Dismiss" @click=${() => (this._privateDone = null)}>✕</button>
+      </div>`;
+    }
+    if (!current.startsWith("/local/")) return nothing;
+    const canFix = Boolean(this._files && this.hass?.fetchWithAuth);
+    return html`<div class="hv-notice hv-notice-warn" role="alert">
+      <div>
+        ⚠️ <b>This file is public.</b> It's in your <code>www</code> folder, and Home Assistant lets anyone who can
+        reach your HA address open <code>www</code> files without signing in. If your HA is reachable from the
+        internet, so is this ${this._mode === "3d" ? "model" : "picture"} of your home.
+        ${canFix ? html`<b>Make it private</b> to keep a copy only signed-in people can see.` : "Ask an admin to upload it to ChromaCal instead."}
+      </div>
+      ${canFix
+        ? html`<button
+            class="control-btn control-btn-primary"
+            ?disabled=${this._uploading}
+            @click=${() => this._makePrivate(current)}
+          >
+            ${this._uploading ? "Copying…" : "Make it private"}
+          </button>`
+        : nothing}
+    </div>`;
   }
 
   /** A step-by-step guide, in the panel where people need it, not just the README. */
@@ -1390,10 +1465,10 @@ export class ChromaCalHouseView extends LitElement {
           <h4>2. Upload it</h4>
           <p>
             Click <b>Upload</b> and pick the file (up to ${Math.round((this._files?.maxBytes || 52428800) / 1048576)} MB). It's saved
-            privately in Home Assistant, so only people signed in to your HA can see it. Pictures and
-            models sitting directly in your <code>www</code> folder (or in <code>www/chromacal</code>)
-            show up in the list too, but anything in <code>www</code> is public to anyone who can
-            reach your HA address.
+            privately in Home Assistant, so only people signed in to your HA can see it. <b>Please don't use your <code>www</code> folder for
+            this:</b> Home Assistant lets anyone who can reach your HA address open files there without
+            signing in, so a picture or model of your home is public. If you already have one there,
+            pick it and press <b>Make it private</b>, then delete the original from <code>www</code>.
           </p>
 
           <h4>3. Place your lights</h4>
@@ -1542,6 +1617,42 @@ export class ChromaCalHouseView extends LitElement {
 
     .hv-help li {
       margin: 3px 0;
+    }
+
+    .hv-notice {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      flex-wrap: wrap;
+      padding: 10px 12px;
+      margin: 0 0 12px;
+      border-radius: var(--cc-radius, 8px);
+      font-size: 13px;
+      line-height: 1.45;
+      color: var(--cc-text);
+    }
+
+    .hv-notice > div {
+      flex: 1 1 260px;
+    }
+
+    .hv-notice-warn {
+      border: 1.5px solid #e0a100;
+      background: rgba(224, 161, 0, 0.12);
+    }
+
+    .hv-notice-ok {
+      border: 1.5px solid #2e9e4f;
+      background: rgba(46, 158, 79, 0.12);
+    }
+
+    .hv-notice-x {
+      margin-left: auto;
+      background: none;
+      border: none;
+      color: var(--cc-muted);
+      cursor: pointer;
+      font-size: 14px;
     }
 
     .hv-controls {
