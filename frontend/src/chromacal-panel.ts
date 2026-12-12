@@ -1320,9 +1320,47 @@ export class ChromaCalPanel extends LitElement {
     this.hass.callService("chromacal", "move_light", { light_entity: lightEntity, direction });
   }
 
+  /** Lights the phone layout is showing in full (tapped open). */
+  @state() private _expandedLights: string[] = [];
+
+  /** The dashboard card stays compact rows only; the panel's phone layout
+   * can open a light into its full card. */
+  protected get _canExpandLights(): boolean {
+    return true;
+  }
+
+  private _toggleExpanded(lightEntity: string): void {
+    this._expandedLights = this._expandedLights.includes(lightEntity)
+      ? this._expandedLights.filter((e) => e !== lightEntity)
+      : [...this._expandedLights, lightEntity];
+  }
+
   private _renderLightCard(light: LightCardModel) {
-    if (this.narrow) {
-      return html`<div class="light-card compact">${this._renderCompactContent(light)}</div>`;
+    const expandable = this.narrow && this._canExpandLights;
+    const expanded = expandable && this._expandedLights.includes(light.lightEntity);
+    if (this.narrow && !expanded) {
+      // Force White stays one tap away on a phone and on the dashboard
+      // card -- it's the button you reach for standing in the driveway.
+      return html`<div class="light-card compact" data-light-entity=${light.lightEntity}>
+        ${expandable
+          ? html`<button
+              class="compact-open"
+              title="Show schedule and controls"
+              aria-expanded="false"
+              @click=${() => this._toggleExpanded(light.lightEntity)}
+            >
+              ${this._renderCompactContent(light)}<span class="compact-chevron">▾</span>
+            </button>`
+          : this._renderCompactContent(light)}
+        ${light.forceWhiteEntityId
+          ? html`<button
+              class="force-white-btn"
+              @click=${() => this._pressButton(light.forceWhiteEntityId)}
+            >
+              Force White
+            </button>`
+          : nothing}
+      </div>`;
     }
 
     const nowHour = new Date().getHours() + new Date().getMinutes() / 60;
@@ -1333,6 +1371,15 @@ export class ChromaCalPanel extends LitElement {
 
     return html`
       <div class="light-card" data-light-entity=${light.lightEntity}>
+        ${expanded
+          ? html`<button
+              class="compact-close"
+              aria-expanded="true"
+              @click=${() => this._toggleExpanded(light.lightEntity)}
+            >
+              ▴ Show less
+            </button>`
+          : nothing}
         <div class="card-top">
           ${this._renderOrb(light, "full")}
           <div class="card-info">
@@ -1809,6 +1856,8 @@ export class ChromaCalPanel extends LitElement {
 
       .header-right {
         display: flex;
+        flex-wrap: wrap; /* on a phone, buttons wrap instead of running off screen */
+        justify-content: flex-end;
         align-items: center;
         gap: 10px;
       }
@@ -2023,6 +2072,43 @@ export class ChromaCalPanel extends LitElement {
         align-items: center;
         gap: 12px;
         padding: 10px 14px;
+      }
+
+      .compact-open {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        background: none;
+        border: none;
+        padding: 0;
+        color: inherit;
+        font: inherit;
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .light-card.compact .force-white-btn {
+        align-self: center;
+        padding: 8px 12px; /* thumb-sized */
+      }
+
+      .compact-chevron {
+        margin-left: auto;
+        color: var(--cc-muted);
+        font-size: 14px;
+      }
+
+      .compact-close {
+        display: block;
+        margin: -4px 0 8px auto;
+        background: none;
+        border: none;
+        color: var(--cc-muted);
+        font: inherit;
+        font-size: 12px;
+        cursor: pointer;
       }
 
       .card-top {
@@ -2492,6 +2578,22 @@ export class ChromaCalPanel extends LitElement {
 
       .upcoming-row.today {
         background: var(--cc-s2);
+      }
+
+      /* Phone: the name gets the first line to itself; the category,
+         colors and buttons go on a second line, right-aligned. */
+      .page-grid.narrow .upcoming-row {
+        flex-wrap: wrap;
+        row-gap: 6px;
+      }
+
+      .page-grid.narrow .up-name {
+        flex-basis: calc(100% - 130px);
+        white-space: normal;
+      }
+
+      .page-grid.narrow .up-badge {
+        margin-left: auto;
       }
 
       .upcoming-row.skipped {
@@ -3014,6 +3116,10 @@ export class ChromaCalCard extends ChromaCalPanel {
   // or Lovelace's own config validation for this card would reject any
   // config object at all, including the {} getStubConfig() returns.
   setConfig(_config: ChromaCalCardConfig): void {}
+
+  protected get _canExpandLights(): boolean {
+    return false; // a dashboard card stays one compact row per light
+  }
 
   static getStubConfig(): Partial<ChromaCalCardConfig> {
     return {};
