@@ -535,6 +535,20 @@ export class ChromaCalHouseView extends LitElement {
     return (this.hass?.states[entityId]?.attributes.friendly_name as string | undefined) ?? entityId;
   }
 
+  /** Every other light in Home Assistant, by name, for markers on single
+   * bulbs. Some groups (ZHA's, for one) don't publish their member list,
+   * so their bulbs can only be offered this way. */
+  private _otherLights(): string[] {
+    const shown = new Set<string>();
+    for (const light of this.lights) {
+      shown.add(light.lightEntity);
+      for (const member of this._groupMembers(light.lightEntity)) shown.add(member);
+    }
+    return Object.keys(this.hass?.states ?? {})
+      .filter((id) => id.startsWith("light.") && !shown.has(id))
+      .sort((a, b) => this._friendlyName(a).localeCompare(this._friendlyName(b)));
+  }
+
   /** The bulbs inside a light group (HA lists them in the group's own
    * entity_id attribute), so a marker can show one bulb's live colour
    * instead of the group's. Empty for a single light. */
@@ -571,6 +585,19 @@ export class ChromaCalHouseView extends LitElement {
               </optgroup>
             `;
           })}
+          ${(() => {
+            const others = this._otherLights();
+            if (!others.length) return nothing;
+            return html`
+              <optgroup label="Other lights">
+                ${others.map(
+                  (id) => html`
+                    <option value=${id} ?selected=${marker.lightEntity === id}>${this._friendlyName(id)}</option>
+                  `,
+                )}
+              </optgroup>
+            `;
+          })()}
         </select>
         <button class="control-btn" @click=${() => this._removeMarker(marker.id)}>Remove</button>
     `;
