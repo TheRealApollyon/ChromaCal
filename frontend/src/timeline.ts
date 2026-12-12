@@ -30,16 +30,58 @@ export function hhmmToWindowMinutes(hhmm: string): number {
   return toWindowMinutes(hhmmToMinutes(hhmm));
 }
 
-function windowMinutesToPct(windowMinutes: number): number {
-  return Math.max(0, Math.min(100, ((windowMinutes - WINDOW_START_MIN) / WINDOW_SPAN_MIN) * 100));
+/** The slice of the night the timeline bar shows, in window minutes. */
+export interface TimelineView {
+  startMin: number;
+  spanMin: number;
 }
 
-/** Positions a HH:MM-HH:MM segment inside the fixed night window, wrapping
- * anything before 16:00 to "the next day" so a segment crossing midnight
- * still renders as one continuous span. */
-export function segmentPosition(startTime: string, endTime: string): { leftPct: number; widthPct: number } {
-  const leftPct = windowMinutesToPct(hhmmToWindowMinutes(startTime));
-  const rightPct = windowMinutesToPct(hhmmToWindowMinutes(endTime));
+/** Time left on the bar after Lights Off, and the longest the bar can be. */
+const VIEW_TAIL_MIN = 90;
+const VIEW_MAX_SPAN_MIN = 12 * 60;
+const VIEW_MIN_SPAN_MIN = 30;
+
+/** "Now", in window minutes, but read as today when it's daytime. The
+ * window basis treats anything before 16:00 as tomorrow, which is right
+ * after midnight but wrong at 13:00 (that's before tonight, not after it).
+ * Anything past the end of the night window (08:00) is today's daytime. */
+export function nowViewMinutes(nowHour: number): number {
+  const nowMin = hourToWindowMinutes(nowHour);
+  return nowMin >= WINDOW_START_MIN + WINDOW_SPAN_MIN ? nowMin - 24 * 60 : nowMin;
+}
+
+/** Like v1: the bar starts at now and runs to a little past Lights Off,
+ * so the part of the night that has passed slides off the left edge.
+ * Once Lights Off is behind us there is nothing left to slide through,
+ * so the bar shows tonight as it ran, from the first color to Lights Off. */
+export function timelineView(light: LightCardModel, nowHour: number): TimelineView {
+  const nowMin = nowViewMinutes(nowHour);
+  const endMin = light.scheduleEndTime !== null ? hhmmToWindowMinutes(light.scheduleEndTime) : null;
+
+  if (endMin !== null && nowMin >= endMin && light.segments.length > 0) {
+    const firstMin = Math.min(...light.segments.map((s) => hhmmToWindowMinutes(s.startTime)));
+    return { startMin: firstMin, spanMin: Math.max(endMin - firstMin, VIEW_MIN_SPAN_MIN) };
+  }
+
+  const lastMin = endMin ?? nowMin + VIEW_MAX_SPAN_MIN;
+  const spanMin = Math.min(lastMin + VIEW_TAIL_MIN - nowMin, VIEW_MAX_SPAN_MIN);
+  return { startMin: nowMin, spanMin: Math.max(spanMin, VIEW_MIN_SPAN_MIN) };
+}
+
+function windowMinutesToPct(windowMinutes: number, view: TimelineView): number {
+  return Math.max(0, Math.min(100, ((windowMinutes - view.startMin) / view.spanMin) * 100));
+}
+
+/** Positions a HH:MM-HH:MM segment inside the view, wrapping anything
+ * before 16:00 to "the next day" so a segment crossing midnight still
+ * renders as one continuous span. Anything already passed has zero width. */
+export function segmentPosition(
+  startTime: string,
+  endTime: string,
+  view: TimelineView,
+): { leftPct: number; widthPct: number } {
+  const leftPct = windowMinutesToPct(hhmmToWindowMinutes(startTime), view);
+  const rightPct = windowMinutesToPct(hhmmToWindowMinutes(endTime), view);
   return { leftPct, widthPct: Math.max(0, rightPct - leftPct) };
 }
 
@@ -96,6 +138,9 @@ export interface TimelineMark {
   emphasize: boolean;
   /** Set during collision resolution -- render the tick line only, no label. */
   bare: boolean;
+  /** Labels at the very ends of the bar hang inward instead of centering
+   * on the tick, so they don't spill off the card. */
+  align: "start" | "center" | "end";
 }
 
 /**
@@ -160,8 +205,8 @@ export function warmWhiteSpan(light: LightCardModel): { startTime: string; endTi
   return { startTime: start, endTime: light.scheduleEndTime };
 }
 
-export function buildTimelineMarks(light: LightCardModel, nowHour: number): TimelineMark[] {
-  const nowWindowMin = hourToWindowMinutes(nowHour);
+export function buildTimelineMarks(light: LightCardModel, nowHour: number, view: TimelineView): TimelineMark[] {
+  const nowWindowMin = nowViewMinutes(nowHour);
   const raw: RawMark[] = [];
 
   // Latest-ending, not last-starting: a custom event running past Warm
@@ -207,8 +252,13 @@ export function buildTimelineMarks(light: LightCardModel, nowHour: number): Time
     }
   }
 
+  // Marks that fall outside the view (a passed WARM once the bar has slid
+  // past it, or NOW after Lights Off) are dropped, not piled up at an edge.
+  const viewEndMin = view.startMin + view.spanMin;
+  const visible = raw.filter((mark) => mark.windowMinutes >= view.startMin && mark.windowMinutes <= viewEndMin);
+
   const LABEL_MIN_GAP_PCT = 9;
-  const withPct = raw.map((mark) => ({ ...mark, leftPct: windowMinutesToPct(mark.windowMinutes) }));
+  const withPct = visible.map((mark) => ({ ...mark, leftPct: windowMinutesToPct(mark.windowMinutes, view) }));
   const byPriority = [...withPct].sort((a, b) => a.priority - b.priority || a.windowMinutes - b.windowMinutes);
 
   const acceptedPcts: number[] = [];
@@ -229,5 +279,6 @@ export function buildTimelineMarks(light: LightCardModel, nowHour: number): Time
       leftPct: mark.leftPct,
       emphasize: mark.emphasize,
       bare: bareByMark.get(mark) ?? false,
+      align: mark.leftPct <= 2 ? "start" : mark.leftPct >= 98 ? "end" : "center",
     }));
 }

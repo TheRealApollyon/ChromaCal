@@ -24,6 +24,7 @@ import {
   hhmmToWindowMinutes,
   hourToWindowMinutes,
   segmentPosition,
+  timelineView,
 } from "./timeline";
 
 const THEME_STORAGE_KEY = "chromacal-panel-theme-preset";
@@ -1290,7 +1291,8 @@ export class ChromaCalPanel extends LitElement {
     }
 
     const nowHour = new Date().getHours() + new Date().getMinutes() / 60;
-    const marks = buildTimelineMarks(light, nowHour);
+    const view = timelineView(light, nowHour);
+    const marks = buildTimelineMarks(light, nowHour, view);
     const warmSpan = warmWhiteSpan(light);
     const nowWindowMin = hourToWindowMinutes(nowHour);
 
@@ -1322,7 +1324,7 @@ export class ChromaCalPanel extends LitElement {
               <div class="timeline">
                 ${warmSpan
                   ? (() => {
-                      const { leftPct, widthPct } = segmentPosition(warmSpan.startTime, warmSpan.endTime);
+                      const { leftPct, widthPct } = segmentPosition(warmSpan.startTime, warmSpan.endTime, view);
                       const isCurrent =
                         nowWindowMin >= hhmmToWindowMinutes(warmSpan.startTime) &&
                         nowWindowMin < hhmmToWindowMinutes(warmSpan.endTime);
@@ -1334,7 +1336,7 @@ export class ChromaCalPanel extends LitElement {
                     })()
                   : nothing}
                 ${light.segments.map((segment) => {
-                  const { leftPct, widthPct } = segmentPosition(segment.startTime, segment.endTime);
+                  const { leftPct, widthPct } = segmentPosition(segment.startTime, segment.endTime, view);
                   const isCurrent = segment.name === light.currentEventName;
                   return html`<div
                     class="timeline-seg ${isCurrent ? "current" : ""}"
@@ -1347,7 +1349,7 @@ export class ChromaCalPanel extends LitElement {
               <div class="timeline-marks">
                 ${marks.map(
                   (mark) => html`
-                    <div class="tl-mark" style="left:${mark.leftPct}%">
+                    <div class="tl-mark ${mark.align} ${mark.label === "NOW" ? "now" : ""}" style="left:${mark.leftPct}%">
                       <div class="tl-mark-line"></div>
                       ${!mark.bare
                         ? html`<span class="tl-mark-lbl ${mark.emphasize ? "hl" : ""}"
@@ -2137,6 +2139,33 @@ export class ChromaCalPanel extends LitElement {
         height: 7px;
         background: var(--cc-border);
         margin: 0 auto 4px;
+      }
+
+      /* Labels at the ends of the bar hang inward so they stay on the card. */
+      .tl-mark.start {
+        transform: none;
+        text-align: left;
+      }
+
+      .tl-mark.start .tl-mark-line {
+        margin-left: 0;
+      }
+
+      .tl-mark.end {
+        transform: translateX(-100%);
+        text-align: right;
+      }
+
+      .tl-mark.end .tl-mark-line {
+        margin-right: 0;
+      }
+
+      .tl-mark.now .tl-mark-line {
+        background: var(--cc-accent);
+      }
+
+      .tl-mark.now .tl-mark-lbl {
+        color: var(--cc-accent);
       }
 
       .tl-mark-lbl {
