@@ -14,6 +14,7 @@ script) and no .gltf (it points at side files these views won't serve).
 from __future__ import annotations
 
 import os
+import shutil
 from pathlib import Path
 import re
 from typing import Any
@@ -32,6 +33,11 @@ HOUSE_FILES_DIR = ("chromacal", "house_view")
 
 MAX_UPLOAD_BYTES = 50 * 1024 * 1024
 MAX_STORED_FILES = 50
+# All uploads together, so a Pi's SD card can't be filled by uploading
+# again and again (which would take Home Assistant itself down).
+MAX_TOTAL_BYTES = 250 * 1024 * 1024
+# Never let an upload leave the disk with less than this free.
+MIN_FREE_BYTES = 500 * 1024 * 1024
 MAX_NAME_LENGTH = 80
 _CHUNK = 64 * 1024
 
@@ -192,8 +198,18 @@ class HouseFilesView(HomeAssistantView):
             raise web.HTTPBadRequest(
                 text=f"There are already {MAX_STORED_FILES} House View files. Delete some first."
             )
+        # A re-upload with the same name replaces that file, so it doesn't count.
+        used = sum(f["size"] for f in existing if f["name"] != name)
 
         await hass.async_add_executor_job(lambda: folder.mkdir(parents=True, exist_ok=True))
+        free = (await hass.async_add_executor_job(shutil.disk_usage, folder)).free
+        limit = min(MAX_UPLOAD_BYTES, MAX_TOTAL_BYTES - used, free - MIN_FREE_BYTES)
+        if limit <= 0:
+            raise web.HTTPRequestEntityTooLarge(
+                max_size=0,
+                actual_size=0,
+                text="No room for more House View files. Delete some first.",
+            )
         temp = folder / f".upload-{uuid.uuid4().hex}"
         handle = await hass.async_add_executor_job(temp.open, "wb")
         size = 0
@@ -201,11 +217,15 @@ class HouseFilesView(HomeAssistantView):
         try:
             while chunk := await field.read_chunk(_CHUNK):
                 size += len(chunk)
-                if size > MAX_UPLOAD_BYTES:
+                if size > limit:
                     raise web.HTTPRequestEntityTooLarge(
-                        max_size=MAX_UPLOAD_BYTES,
+                        max_size=limit,
                         actual_size=size,
-                        text=f"That file is over {MAX_UPLOAD_BYTES // (1024 * 1024)} MB.",
+                        text=(
+                            f"That file is over {MAX_UPLOAD_BYTES // (1024 * 1024)} MB."
+                            if limit == MAX_UPLOAD_BYTES
+                            else "Not enough room left for that file. Delete some House View files first."
+                        ),
                     )
                 if len(head) < 16:
                     head += chunk[: 16 - len(head)]

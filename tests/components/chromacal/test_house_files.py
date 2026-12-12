@@ -136,6 +136,31 @@ async def test_rejects_an_oversized_upload_and_leaves_nothing_behind(
     assert [p.name for p in files_dir(hass).iterdir()] == []
 
 
+async def test_all_uploads_together_are_capped(hass, entry, hass_client, monkeypatch):
+    """Uploading again and again can't fill the disk."""
+    monkeypatch.setattr(house_files, "MAX_TOTAL_BYTES", 200)
+    client = await hass_client()
+    assert (await client.post(HOUSE_FILES_URL, data=_form("a.png", PNG + b"\x00" * 60))).status == 200
+    resp = await client.post(HOUSE_FILES_URL, data=_form("b.png", PNG + b"\x00" * 60))
+    assert resp.status == 413
+    assert sorted(p.name for p in files_dir(hass).iterdir()) == ["a.png"]
+    # Replacing a.png with a same-size file is fine: it doesn't add up.
+    assert (await client.post(HOUSE_FILES_URL, data=_form("a.png", PNG + b"\x01" * 60))).status == 200
+
+
+async def test_upload_refused_when_the_disk_is_nearly_full(hass, entry, hass_client, monkeypatch):
+    real = house_files.shutil.disk_usage
+    monkeypatch.setattr(
+        house_files.shutil,
+        "disk_usage",
+        lambda p: real(p)._replace(free=house_files.MIN_FREE_BYTES + 10),
+    )
+    client = await hass_client()
+    resp = await client.post(HOUSE_FILES_URL, data=_form("a.png", PNG))
+    assert resp.status == 413
+    assert [p.name for p in files_dir(hass).iterdir()] == []
+
+
 async def test_path_tricks_never_reach_outside_the_folder(hass, entry, hass_client):
     secret = Path(hass.config.path("secrets.yaml"))
     secret.write_text("password: hunter2")
