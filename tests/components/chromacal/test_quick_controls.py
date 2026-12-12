@@ -572,3 +572,94 @@ async def test_resume_light_leaves_house_wide_overrides_and_idle_lights_alone(ha
     await hass.async_block_till_done()
     assert coordinator.override_for(LIGHT_ENTITY) is salute_override
     assert turn_on_calls == []
+
+
+# ── Ending an override when the schedule has nothing to send ───────────────
+
+
+async def test_stopping_test_tonight_in_the_daytime_turns_the_light_back_off(hass, freezer):
+    """Found on a real install: stopping Test Tonight's Color at 8 AM left
+    the light on in the last test colour, because the schedule sends
+    nothing in the daytime. The light goes back to how it was: off."""
+    freezer.move_to("2026-07-04 08:00:00-05:00")
+    await hass.config.async_set_time_zone("America/Chicago")
+    async_mock_service(hass, "light", "turn_on")
+    turn_off_calls = async_mock_service(hass, "light", "turn_off")
+    hass.states.async_set(LIGHT_ENTITY, "off")
+
+    entry = await _setup_entry(hass, "test_daytime_test_tonight_stop")
+    coordinator = entry.runtime_data
+    await _establish_schedule(hass, coordinator)
+
+    await coordinator.async_toggle_test_tonight(LIGHT_ENTITY)
+    await hass.async_block_till_done()
+    assert LIGHT_ENTITY in coordinator._test_tonight_unsub
+
+    await coordinator.async_toggle_test_tonight(LIGHT_ENTITY)  # press again: stop
+    await hass.async_block_till_done()
+
+    assert LIGHT_ENTITY not in coordinator._test_tonight_unsub
+    assert len(turn_off_calls) == 1
+    assert turn_off_calls[0].data["entity_id"] == LIGHT_ENTITY
+
+
+async def test_ending_a_daytime_color_override_restores_the_previous_color(hass, freezer):
+    freezer.move_to("2026-07-04 08:00:00-05:00")
+    await hass.config.async_set_time_zone("America/Chicago")
+    turn_on_calls = async_mock_service(hass, "light", "turn_on")
+    turn_off_calls = async_mock_service(hass, "light", "turn_off")
+    hass.states.async_set(
+        LIGHT_ENTITY, "on", {"color_mode": "rgb", "rgb_color": (10, 20, 30), "brightness": 128}
+    )
+
+    entry = await _setup_entry(hass, "test_daytime_override_restore")
+    coordinator = entry.runtime_data
+    await _establish_schedule(hass, coordinator)
+
+    await coordinator.async_fire_color_override(LIGHT_ENTITY, "#FF0000", 0)
+    await hass.async_block_till_done()
+    await coordinator.async_resume_light(LIGHT_ENTITY)
+    await hass.async_block_till_done()
+
+    assert turn_off_calls == []
+    assert turn_on_calls[-1].data["rgb_color"] == [10, 20, 30]
+    assert turn_on_calls[-1].data["brightness"] == 128
+
+
+async def test_daytime_catch_up_without_an_override_still_sends_nothing(hass, freezer):
+    freezer.move_to("2026-07-04 08:00:00-05:00")
+    await hass.config.async_set_time_zone("America/Chicago")
+    turn_on_calls = async_mock_service(hass, "light", "turn_on")
+    turn_off_calls = async_mock_service(hass, "light", "turn_off")
+    hass.states.async_set(LIGHT_ENTITY, "on")
+
+    entry = await _setup_entry(hass, "test_daytime_catch_up_noop")
+    coordinator = entry.runtime_data
+    await _establish_schedule(hass, coordinator)
+    turn_on_calls.clear()
+
+    await coordinator.async_force_fire([LIGHT_ENTITY])
+    await hass.async_block_till_done()
+
+    assert turn_on_calls == []
+    assert turn_off_calls == []
+
+
+async def test_stopping_force_white_in_the_daytime_turns_the_light_back_off(hass, freezer):
+    freezer.move_to("2026-07-04 08:00:00-05:00")
+    await hass.config.async_set_time_zone("America/Chicago")
+    async_mock_service(hass, "light", "turn_on")
+    turn_off_calls = async_mock_service(hass, "light", "turn_off")
+    hass.states.async_set(LIGHT_ENTITY, "off")
+
+    entry = await _setup_entry(hass, "test_daytime_force_white_stop")
+    coordinator = entry.runtime_data
+    await _establish_schedule(hass, coordinator)
+
+    await coordinator.async_fire_force_white(LIGHT_ENTITY, 2700, 0)
+    await hass.async_block_till_done()
+    await coordinator.async_resume_light(LIGHT_ENTITY)  # the Stop White button
+    await hass.async_block_till_done()
+
+    assert coordinator.override_for(LIGHT_ENTITY) is None
+    assert len(turn_off_calls) == 1

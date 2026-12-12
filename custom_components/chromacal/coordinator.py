@@ -332,6 +332,9 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
         # happened, not to resume the broadcast -- see
         # async_check_emergency_breadcrumb().
         self._manual_override: dict[str, ManualOverride] = {}
+        # How each light was (off, or on with its colour) just before an
+        # override took it over -- see _remember_pre_override_state().
+        self._pre_override_state: dict[str, FireCommand] = {}
         # Re-entry guard for the Salute sequence -- checked and set
         # synchronously, before any await, so two rapid button presses
         # can't both pass the guard. Same atomicity discipline as the
@@ -971,6 +974,7 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
             return
 
         command = build_fire_command(desired_key, light, segments, now)
+        self._pre_override_state.pop(light_entity, None)  # the schedule owns the light again
 
         # All state mutation happens here, synchronously, before the await
         # below -- not after. None of these statements themselves await, so
@@ -1259,6 +1263,37 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
         private _verify_state dict being reached into directly."""
         return self._verify_state.get(light_entity)
 
+    def _remember_pre_override_state(self, light_entity: str) -> None:
+        """Save how the light is right now, before an override changes it.
+
+        When the override ends, async_force_fire() hands the light back to
+        the schedule. Outside the schedule's active hours (daytime, or the
+        phases left to the user's own sunset automation) the schedule has
+        nothing to send, so without this the light was left on in the
+        override's last colour -- e.g. stopping Test Tonight's Color at 8 AM
+        left the porch lit. The first snapshot is kept when one override
+        replaces another, so it's always the state from before any of them.
+        """
+        if light_entity in self._pre_override_state:
+            return
+        state = self.hass.states.get(light_entity)
+        if state is None:
+            return
+        if state.state == "off":
+            self._pre_override_state[light_entity] = FireCommand("light", "turn_off", {})
+            return
+        if state.state != "on":
+            return  # unavailable/unknown: nothing safe to restore
+        attrs = state.attributes
+        data: dict[str, Any] = {}
+        if attrs.get("brightness") is not None:
+            data["brightness"] = attrs["brightness"]
+        if attrs.get("color_mode") == "color_temp" and attrs.get("color_temp_kelvin"):
+            data["color_temp_kelvin"] = attrs["color_temp_kelvin"]
+        elif attrs.get("rgb_color"):
+            data["rgb_color"] = list(attrs["rgb_color"])
+        self._pre_override_state[light_entity] = FireCommand("light", "turn_on", data)
+
     def override_for(self, light_entity: str) -> ManualOverride | None:
         """This light's current manual override, if any -- read by
         sensor.py so Tonight's Schedule can show when Salute/Force White/
@@ -1408,7 +1443,18 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
                     now, light, light_config, holidays, sunset_hour=sunset_hour
                 )
                 desired_key = get_desired_fire_key(now, light, segments, sunset_hour)
+                # Once no override owns the light, its saved pre-override
+                # state is used (below) or discarded -- the schedule takes over.
+                saved = (
+                    self._pre_override_state.pop(light_entity, None)
+                    if light_entity not in self._manual_override
+                    else None
+                )
                 if desired_key in _NO_FIRE_KEYS:
+                    if saved is not None:
+                        # The schedule has nothing to send right now, so put
+                        # the light back the way it was before the override.
+                        await self._call_fire_command(light_entity, light, "restore", saved)
                     continue
 
                 command = build_fire_command(desired_key, light, segments, now)
@@ -1516,6 +1562,7 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
             if light_data.get(CONF_ENTITY)
         }
         for light_entity in lights_by_entity:
+            self._remember_pre_override_state(light_entity)
             self._manual_override[light_entity] = ManualOverride(source=_OVERRIDE_SOURCE_SALUTE)
 
         _LOGGER.info(
@@ -1583,6 +1630,7 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
             # overwrite -- if Force White owned this light's override,
             # Emergency simply takes over; Force White's own resume timer
             # will no-op later since it checks ownership before clearing.
+            self._remember_pre_override_state(light_entity)
             self._manual_override[light_entity] = ManualOverride(source=_OVERRIDE_SOURCE_EMERGENCY)
 
         # Breadcrumb only -- not resumed from on restart, see
@@ -1701,6 +1749,7 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
                 dt_util.now() + timedelta(minutes=duration_minutes) if duration_minutes > 0 else None
             ),
         )
+        self._remember_pre_override_state(light_entity)
         self._manual_override[light_entity] = override
         # Without this, override_for() has a real value the instant this
         # returns, but the schedule sensor (Tonight's Schedule)
@@ -1754,6 +1803,7 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
             dt_util.now() + timedelta(minutes=duration_minutes) if duration_minutes > 0 else None
         )
         override = ManualOverride(source=_OVERRIDE_SOURCE_COLOR_OVERRIDE, expires_at=expires_at)
+        self._remember_pre_override_state(light_entity)
         self._manual_override[light_entity] = override
         self.async_update_listeners()  # same reasoning as Force White's own start transition
         await self._call_fire_command_verified(light_entity, light, "color_override", command)
@@ -1811,6 +1861,7 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
         if light is None or not steps:
             return
 
+        self._remember_pre_override_state(light_entity)
         self._manual_override[light_entity] = ManualOverride(source=_OVERRIDE_SOURCE_TEST_TONIGHT)
         self.async_update_listeners()
         cycle_index = {"value": 0}
