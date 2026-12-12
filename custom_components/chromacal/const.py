@@ -266,6 +266,12 @@ COLOR_OVERRIDE_DURATION_OPTIONS = [
 # and expect to survive restarts, not per-session runtime state.
 CONF_HOUSE_VIEW_MODE = "house_view_mode"
 CONF_HOUSE_VIEW_PATH = "house_view_path"
+# One saved file per view (2.14+), so 2D and 3D never share a path.
+# CONF_HOUSE_VIEW_MODE is the default view for a screen that hasn't picked
+# one; each browser remembers its own choice. CONF_HOUSE_VIEW_PATH is
+# still written (the default view's file) so going back to 2.13 works.
+CONF_HOUSE_VIEW_PATH_2D = "house_view_path_2d"
+CONF_HOUSE_VIEW_PATH_3D = "house_view_path_3d"
 # list[dict] shape: {id, mode, x, y, z, light_entity}. Keyed by a generated
 # id and light_entity, NOT list position like v1's CFG.houseView.markers --
 # v1's browser-local single-client model made index-splicing safe; v2's

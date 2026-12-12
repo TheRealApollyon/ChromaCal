@@ -71,6 +71,8 @@ const MARKER_3D_RADIUS_SHARE = 0.0065;
 const LIT_PART_MAX_SHARE = 0.05;
 /** Files uploaded through ChromaCal: private, served only to signed-in users. */
 const UPLOAD_URL = "/api/chromacal/house_files";
+/** Which view (2D or 3D) this browser shows -- each screen keeps its own. */
+const VIEW_MODE_STORAGE_KEY = "chromacal-house-view-mode";
 const UPLOAD_PATH = /^\/api\/chromacal\/house_files\/[a-z0-9][a-z0-9._-]{0,79}$/;
 const UPLOAD_ACCEPT = { "2d": ".png,.jpg,.jpeg,.webp,.gif", "3d": ".glb" } as const;
 
@@ -137,6 +139,8 @@ export class ChromaCalHouseView extends LitElement {
   @state() private _files: { uploaded: HouseFile[]; www: HouseFile[]; maxBytes: number } | null = null;
   @state() private _uploading = false;
   @state() private _helpOpen = false;
+  /** This browser's own choice of view; null = follow the saved default. */
+  @state() private _localMode: "2d" | "3d" | null = null;
   /** A private file loaded as a blob: URL, and which path it's for. */
   @state() private _blobSrc: { path: string; url: string } | null = null;
   private _blobLoading: string | null = null;
@@ -151,7 +155,38 @@ export class ChromaCalHouseView extends LitElement {
 
   connectedCallback(): void {
     super.connectedCallback();
-    this._pathInput = this.model?.path ?? "";
+    try {
+      const saved = localStorage.getItem(VIEW_MODE_STORAGE_KEY);
+      this._localMode = saved === "2d" || saved === "3d" ? saved : null;
+    } catch {
+      this._localMode = null; // storage blocked: follow the saved default
+    }
+    this._pathInput = this.model ? this._modePath : "";
+  }
+
+  /** The view this screen shows: its own choice, else the saved default. */
+  private get _mode(): "2d" | "3d" {
+    return this._localMode ?? this.model?.mode ?? "2d";
+  }
+
+  /** The saved file for the view this screen shows. */
+  private get _modePath(): string {
+    if (!this.model) return "";
+    return this._mode === "3d" ? this.model.path3d : this.model.path2d;
+  }
+
+  /** Switch only this screen between 2D and 3D; other screens keep theirs. */
+  private _switchView(mode: "2d" | "3d"): void {
+    if (mode === this._mode) return;
+    this._localMode = mode;
+    try {
+      localStorage.setItem(VIEW_MODE_STORAGE_KEY, mode);
+    } catch {
+      // Not remembered after a reload, but the switch still works now.
+    }
+    this._loadError = null;
+    this._loaded3dPath = null;
+    this._pathInput = this._modePath;
   }
 
   disconnectedCallback(): void {
@@ -179,22 +214,15 @@ export class ChromaCalHouseView extends LitElement {
     }
     if (changed.has("model") && this.model && !changed.get("model")) {
       // First time `model` arrives -- seed the path input from it.
-      this._pathInput = this.model.path;
+      this._pathInput = this._modePath;
     }
 
     const previousModel = changed.get("model");
-    if (previousModel && this.model && previousModel.mode !== this.model.mode) {
-      // _loadError has no mode of its own -- there's one shared error
-      // slot, matching the one shared path/mode this component already
-      // has. Without this, a failed 3D load's error banner stays visible
-      // above a since-successfully-loaded 2D image after switching tabs
-      // (or vice versa) -- confirmed live: the error text is real, but
-      // its *scope* wasn't, so it outlived the mode it was actually
-      // about. Cleared here (reactively, whenever mode actually changes)
-      // rather than only on the next load attempt, since a mode switch
-      // with no load attempt yet (e.g. the path hasn't been re-entered)
-      // must not still show the previous mode's stale failure.
-      this._loadError = null;
+    if (previousModel && this.model) {
+      // The file for this screen's view changed (here or on another
+      // screen): an error about the old file no longer applies.
+      const before = this._mode === "3d" ? previousModel.path3d : previousModel.path2d;
+      if (before !== this._modePath) this._loadError = null;
     }
   }
 
@@ -203,7 +231,7 @@ export class ChromaCalHouseView extends LitElement {
    * saved; this also covers anything saved before that check existed, so
    * House View never loads content from another origin. */
   private get _path(): string {
-    const path = this.model?.path ?? "";
+    const path = this._modePath;
     if (UPLOAD_PATH.test(path)) return path;
     const ok = path.startsWith("/local/") && !path.split("/").includes("..") && !path.includes("//");
     return ok ? path : "";
@@ -214,15 +242,15 @@ export class ChromaCalHouseView extends LitElement {
   }
 
   protected updated(changed: PropertyValues<this>): void {
-    if (this.model?.mode === "2d") this._ensureImageSource();
-    if (this.model?.mode === "3d" && this._path) {
+    if (this.model && this._mode === "2d") this._ensureImageSource();
+    if (this.model && this._mode === "3d" && this._path) {
       if (this._loaded3dPath !== this._path) {
         this._loadModel(this._path);
       } else if (changed.has("model")) {
         this._syncMarkerMeshes();
       }
     }
-    if (changed.has("hass") && this.model?.mode === "3d") {
+    if (changed.has("hass") && this.model && this._mode === "3d") {
       this._updateLiveMarkerColors3d();
     }
   }
@@ -316,7 +344,9 @@ export class ChromaCalHouseView extends LitElement {
       return;
     }
     await this._refreshFiles();
-    if (this.model.path === path) this._setHouseView(this.model.mode, "");
+    for (const mode of ["2d", "3d"] as const) {
+      if ((mode === "3d" ? this.model.path3d : this.model.path2d) === path) this._setHouseView(mode, "");
+    }
   }
 
   private _onPick(e: Event): void {
@@ -324,7 +354,7 @@ export class ChromaCalHouseView extends LitElement {
     if (!value) return;
     this._pathInput = value;
     const kind = [...(this._files?.uploaded ?? []), ...(this._files?.www ?? [])].find((f) => f.url === value)?.kind;
-    this._setHouseView(kind ?? this.model.mode, value);
+    this._setHouseView(kind ?? this._mode, value);
   }
 
   private _setHouseView(mode: "2d" | "3d", path: string): void {
@@ -334,7 +364,17 @@ export class ChromaCalHouseView extends LitElement {
     // another browser tab), but waiting for it here would leave the
     // previous mode's stale error banner flashing on screen for the
     // length of a full service-call/state-update round trip.
-    if (this.model && mode !== this.model.mode) this._loadError = null;
+    if (mode !== this._mode) this._loadError = null;
+    // Loading a file into a view shows that view here; it also becomes
+    // the default for screens that haven't picked their own.
+    if (this._localMode !== null && this._localMode !== mode) {
+      this._localMode = mode;
+      try {
+        localStorage.setItem(VIEW_MODE_STORAGE_KEY, mode);
+      } catch {
+        // see _switchView
+      }
+    }
     // Every explicit user action that can point 3D mode at a (possibly
     // unchanged) path -- the mode toggle and the Load button both funnel
     // through here -- forces exactly one fresh load attempt by clearing
@@ -528,10 +568,10 @@ export class ChromaCalHouseView extends LitElement {
   private _useSizeForAll(marker: HouseViewMarker): void {
     const size = this._markerSize(marker);
     const preview = { ...this._sizePreview };
-    for (const m of this.model.markers) if (m.mode === this.model.mode) preview[m.id] = size;
+    for (const m of this.model.markers) if (m.mode === this._mode) preview[m.id] = size;
     this._sizePreview = preview;
     this._syncMarkerMeshes();
-    this._callService("set_house_marker_sizes", { mode: this.model.mode, size });
+    this._callService("set_house_marker_sizes", { mode: this._mode, size });
   }
 
   // ── 2D mode ─────────────────────────────────────────────────────
@@ -546,9 +586,10 @@ export class ChromaCalHouseView extends LitElement {
   }
 
   private _onImageError(): void {
-    this._loadError = this._isUpload(this.model.path)
-      ? `Could not show ${this.model.path.split("/").pop()} -- try uploading it again.`
-      : `Could not load ${this.model.path} -- check the path and that the file is in your HA /www/ folder.`;
+    const path = this._modePath;
+    this._loadError = this._isUpload(path)
+      ? `Could not show ${path.split("/").pop()} -- try uploading it again.`
+      : `Could not load ${path} -- check the path and that the file is in your HA /www/ folder.`;
   }
 
   private _onImageLoad(): void {
@@ -982,7 +1023,7 @@ export class ChromaCalHouseView extends LitElement {
     // Only the markers placed in the current mode: a 2D marker is a spot on
     // the picture and a 3D marker is a point on the model, so neither can
     // be drawn (or found to remove) in the other mode.
-    const markers = (this.model?.markers ?? []).filter((m) => m.mode === this.model.mode);
+    const markers = (this.model?.markers ?? []).filter((m) => m.mode === this._mode);
     if (!markers.length) return nothing;
     return html`
       <div class="hv-list">
@@ -1127,7 +1168,7 @@ export class ChromaCalHouseView extends LitElement {
   }
 
   private _renderViewer() {
-    if (this.model.mode === "3d") {
+    if (this._mode === "3d") {
       // #viewer-3d-host is deliberately Lit-opaque: an unconditional,
       // always-empty child. Three.js's own renderer.domElement gets
       // mounted into it imperatively (see _initScene's replaceChildren)
@@ -1225,23 +1266,25 @@ export class ChromaCalHouseView extends LitElement {
   }
 
   private _renderSetupControls() {
-    const mode = this.model.mode;
+    const mode = this._mode;
     const uploaded = (this._files?.uploaded ?? []).filter((f) => f.kind === mode);
     const www = (this._files?.www ?? []).filter((f) => f.kind === mode);
-    const current = this.model.path;
+    const current = this._modePath;
     const known = [...uploaded, ...www].some((f) => f.url === current);
     return html`
       <div class="hv-controls">
         <div class="hv-mode-toggle">
           <button
             class="hv-mode-btn ${mode === "2d" ? "active" : ""}"
-            @click=${() => this._setHouseView("2d", this._path)}
+            title="Show the 2D picture on this screen"
+            @click=${() => this._switchView("2d")}
           >
             🖼️ 2D Picture
           </button>
           <button
             class="hv-mode-btn ${mode === "3d" ? "active" : ""}"
-            @click=${() => this._setHouseView("3d", this._path)}
+            title="Show the 3D model on this screen"
+            @click=${() => this._switchView("3d")}
           >
             📦 3D Model
           </button>
@@ -1357,6 +1400,10 @@ export class ChromaCalHouseView extends LitElement {
           <h4>Tips</h4>
           <ul>
             <li>Drag to spin the 3D view, scroll or pinch to zoom, right-drag to pan. It remembers where you left it.</li>
+            <li>
+              You can have both a 2D picture and a 3D model, each with its own markers. The 2D/3D buttons only
+              switch the screen you're on, so a wall tablet can stay on 3D while your phone shows 2D.
+            </li>
             <li>A group (like "Outside Front Lights") can be one marker, or put a marker on each bulb in it.</li>
             <li>Big model? Fewer details and smaller textures load faster, especially on a phone.</li>
           </ul>

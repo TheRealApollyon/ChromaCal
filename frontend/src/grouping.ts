@@ -242,8 +242,12 @@ interface RawHouseViewMarker {
 }
 
 export interface HouseViewModel {
+  /** The default view, for a screen that hasn't picked its own. */
   mode: "2d" | "3d";
   path: string;
+  /** Each view's own saved file. */
+  path2d: string;
+  path3d: string;
   markers: HouseViewMarker[];
 }
 
@@ -456,10 +460,15 @@ export function buildViewModel(hass: HomeAssistant): PanelViewModel {
 
   const houseViewAttrs = (houseViewEntityId
     ? hass.states[houseViewEntityId]?.attributes
-    : undefined) as { mode?: "2d" | "3d"; path?: string; markers?: RawHouseViewMarker[] } | undefined;
+    : undefined) as
+    | { mode?: "2d" | "3d"; path?: string; path_2d?: string; path_3d?: string; markers?: RawHouseViewMarker[] }
+    | undefined;
   const houseView: HouseViewModel = {
     mode: houseViewAttrs?.mode ?? "2d",
     path: houseViewAttrs?.path ?? "",
+    // Older backends only send `path`, for the default view.
+    path2d: houseViewAttrs?.path_2d ?? (houseViewAttrs?.mode !== "3d" ? (houseViewAttrs?.path ?? "") : ""),
+    path3d: houseViewAttrs?.path_3d ?? (houseViewAttrs?.mode === "3d" ? (houseViewAttrs?.path ?? "") : ""),
     markers: (houseViewAttrs?.markers ?? []).map((m) => ({
       id: m.id,
       mode: m.mode,

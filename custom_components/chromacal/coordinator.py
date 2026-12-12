@@ -65,6 +65,8 @@ from .const import (
     CONF_HOUSE_VIEW_MARKERS,
     CONF_HOUSE_VIEW_MODE,
     CONF_HOUSE_VIEW_PATH,
+    CONF_HOUSE_VIEW_PATH_2D,
+    CONF_HOUSE_VIEW_PATH_3D,
     CONF_NAME,
     CONF_POSITION,
     CONF_SKIPPED_EVENTS,
@@ -119,6 +121,7 @@ from .scheduling.verify import (
 from .validation import (
     MAX_CUSTOM_EVENTS,
     MAX_HOUSE_MARKERS,
+    house_view_kind,
     is_safe_house_view_path,
     is_valid_notify_service,
 )
@@ -296,7 +299,17 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
         # generated id + light_entity rather than v1's list-position
         # lightIndex.
         self.house_view_mode: str = entry.options.get(CONF_HOUSE_VIEW_MODE, "2d")
-        self.house_view_path: str = entry.options.get(CONF_HOUSE_VIEW_PATH, "")
+        self.house_view_paths: dict[str, str] = {
+            "2d": entry.options.get(CONF_HOUSE_VIEW_PATH_2D, ""),
+            "3d": entry.options.get(CONF_HOUSE_VIEW_PATH_3D, ""),
+        }
+        if CONF_HOUSE_VIEW_PATH_2D not in entry.options and CONF_HOUSE_VIEW_PATH_3D not in entry.options:
+            # Saved before 2.14: one shared path. Put it in the slot its
+            # file type belongs to.
+            legacy = entry.options.get(CONF_HOUSE_VIEW_PATH, "")
+            kind = house_view_kind(legacy)
+            if kind is not None:
+                self.house_view_paths[kind] = legacy
         self.house_view_markers: list[dict[str, Any]] = [
             dict(marker) for marker in entry.options.get(CONF_HOUSE_VIEW_MARKERS, [])
         ]
@@ -757,13 +770,20 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
                 **self._entry.options,
                 CONF_HOUSE_VIEW_MODE: self.house_view_mode,
                 CONF_HOUSE_VIEW_PATH: self.house_view_path,
+                CONF_HOUSE_VIEW_PATH_2D: self.house_view_paths["2d"],
+                CONF_HOUSE_VIEW_PATH_3D: self.house_view_paths["3d"],
                 CONF_HOUSE_VIEW_MARKERS: self.house_view_markers,
             },
         )
 
+    @property
+    def house_view_path(self) -> str:
+        """The default view's file (what 2.13 and older read)."""
+        return self.house_view_paths.get(self.house_view_mode, "")
+
     async def async_set_house_view(self, mode: str, path: str) -> None:
-        """Set which file House View points to and how to render it --
-        matches v1's setHouseMode()/loadHouseFile().
+        """Set the file for one view (2D picture or 3D model), and make that
+        view the default for screens that haven't picked their own.
 
         The path must be a file this HA instance serves from /config/www/
         (a /local/... path), so House View can't be pointed at another
@@ -775,8 +795,15 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
                 "your HA /config/www/ folder as a /local/... path "
                 "(for example /local/house.png)."
             )
+        kind = house_view_kind(path)
+        if kind is not None and kind != mode:
+            raise ServiceValidationError(
+                "That file is a 3D model (.glb/.gltf); use it with 3D Model."
+                if kind == "3d"
+                else "3D Model needs a .glb or .gltf file; use pictures with 2D Picture."
+            )
         self.house_view_mode = mode
-        self.house_view_path = path
+        self.house_view_paths[mode] = path
         self._persist_house_view()
         await self.async_refresh()  # same reasoning as async_set_permanent_skip above
 

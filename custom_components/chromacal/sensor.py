@@ -309,5 +309,7 @@ class ChromaCalHouseViewSensor(CoordinatorEntity[ChromaCalCoordinator], SensorEn
             "role": "house_view",
             "mode": self.coordinator.house_view_mode,
             "path": self.coordinator.house_view_path,
+            "path_2d": self.coordinator.house_view_paths["2d"],
+            "path_3d": self.coordinator.house_view_paths["3d"],
             "markers": list(self.coordinator.house_view_markers),
         }

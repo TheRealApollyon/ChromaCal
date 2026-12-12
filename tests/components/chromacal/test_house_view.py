@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import pytest
 import voluptuous as vol
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
@@ -29,6 +30,8 @@ from custom_components.chromacal.const import (
     CONF_HOUSE_VIEW_MARKERS,
     CONF_HOUSE_VIEW_MODE,
     CONF_HOUSE_VIEW_PATH,
+    CONF_HOUSE_VIEW_PATH_2D,
+    CONF_HOUSE_VIEW_PATH_3D,
     DOMAIN,
     SERVICE_ADD_HOUSE_MARKER,
     SERVICE_ASSIGN_HOUSE_MARKER,
@@ -401,3 +404,71 @@ async def test_update_marker_can_attach_and_detach_a_part(hass):
         DOMAIN, SERVICE_UPDATE_HOUSE_MARKER, {ATTR_MARKER_ID: marker_id, ATTR_PART: None}, blocking=True
     )
     assert coordinator.house_view_markers[0]["part"] is None
+
+
+# ── One saved file per view (2D picture, 3D model) ─────────────────────────
+
+
+async def test_2d_and_3d_each_keep_their_own_file(hass):
+    entry = await _setup_entry(hass, "test_house_view_two_slots")
+    coordinator = entry.runtime_data
+    await coordinator.async_set_house_view("2d", "/local/front.jpg")
+    await coordinator.async_set_house_view("3d", "/local/house.glb")
+
+    assert coordinator.house_view_paths == {"2d": "/local/front.jpg", "3d": "/local/house.glb"}
+    assert coordinator.house_view_mode == "3d"  # the default view for new screens
+    options = hass.config_entries.async_get_entry(entry.entry_id).options
+    assert options[CONF_HOUSE_VIEW_PATH_2D] == "/local/front.jpg"
+    assert options[CONF_HOUSE_VIEW_PATH_3D] == "/local/house.glb"
+    # Still written for anyone going back to 2.13.
+    assert options[CONF_HOUSE_VIEW_PATH] == "/local/house.glb"
+
+    entity_id = er.async_get(hass).async_get_entity_id(
+        "sensor", DOMAIN, "test_house_view_two_slots_house_view"
+    )
+    attrs = hass.states.get(entity_id).attributes
+    assert (attrs["path_2d"], attrs["path_3d"]) == ("/local/front.jpg", "/local/house.glb")
+
+
+@pytest.mark.parametrize(
+    ("mode", "path"),
+    [("3d", "/local/front.jpg"), ("2d", "/local/house.glb"), ("2d", "/local/house.gltf")],
+)
+async def test_a_file_goes_only_in_its_own_view(hass, mode, path):
+    entry = await _setup_entry(hass, f"test_house_view_kind_{mode}_{path[-4:]}")
+    coordinator = entry.runtime_data
+    with pytest.raises(ServiceValidationError):
+        await coordinator.async_set_house_view(mode, path)
+    assert coordinator.house_view_paths == {"2d": "", "3d": ""}
+
+
+@pytest.mark.parametrize(
+    ("legacy_mode", "legacy_path", "expected"),
+    [
+        ("3d", "/local/house.glb", {"2d": "", "3d": "/local/house.glb"}),
+        ("2d", "/local/front.png", {"2d": "/local/front.png", "3d": ""}),
+        # Saved as 2D but it's really a model: it goes in the 3D slot.
+        ("2d", "/local/house.glb", {"2d": "", "3d": "/local/house.glb"}),
+        ("2d", "", {"2d": "", "3d": ""}),
+    ],
+)
+async def test_a_pre_2_14_single_path_moves_into_the_right_slot(hass, legacy_mode, legacy_path, expected):
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data=ENTRY_DATA,
+        options={CONF_HOUSE_VIEW_MODE: legacy_mode, CONF_HOUSE_VIEW_PATH: legacy_path},
+        entry_id=f"test_house_view_legacy_{legacy_mode}_{legacy_path[-4:]}",
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.runtime_data.house_view_paths == expected
+
+
+async def test_clearing_one_view_leaves_the_other(hass):
+    entry = await _setup_entry(hass, "test_house_view_clear_one")
+    coordinator = entry.runtime_data
+    await coordinator.async_set_house_view("2d", "/local/front.jpg")
+    await coordinator.async_set_house_view("3d", "/local/house.glb")
+    await coordinator.async_set_house_view("2d", "")
+    assert coordinator.house_view_paths == {"2d": "", "3d": "/local/house.glb"}

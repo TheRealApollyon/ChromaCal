@@ -39,6 +39,14 @@ def is_safe_house_view_path(path: str) -> bool:
     return ".." not in segments and "//" not in path
 
 
+def house_view_kind(path: str) -> str | None:
+    """Which view a House View file belongs in: "3d" for a .glb/.gltf
+    model, "2d" for anything else (a picture), None for no file."""
+    if not path:
+        return None
+    return "3d" if path.lower().endswith((".glb", ".gltf")) else "2d"
+
+
 def is_valid_notify_service(service: str) -> bool:
     """True for "" (no extra notification) or notify.<name>."""
     return service == "" or bool(_NOTIFY_SERVICE.match(service))
