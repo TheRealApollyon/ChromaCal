@@ -13,7 +13,7 @@ body:
     attributes:
       label: ChromaCal version
       description: Shown at the bottom of the ChromaCal panel.
-      placeholder: "2.13.0"
+      placeholder: "2.13.1"
     validations:
       required: true
   - type: input
