@@ -1168,7 +1168,9 @@ export class ChromaCalHouseView extends LitElement {
               </button>
             </div>`
           : this._isUpload(this._path) && this._blobSrc?.path !== this._path
-          ? html`<div class="hv-placeholder">Loading&hellip;</div>`
+          ? html`<div class="hv-placeholder">
+              ${this._loadError ? "Pick another file above, or upload it again." : html`Loading&hellip;`}
+            </div>`
           : html`
               <img
                 src=${this._isUpload(this._path) ? this._blobSrc!.url : this._path}
@@ -1372,6 +1374,7 @@ export class ChromaCalHouseView extends LitElement {
     .hv-file-select {
       flex: 1 1 140px;
       min-width: 0;
+      max-width: 100%;
       padding: 8px 10px;
       border-radius: var(--cc-radius, 8px);
       border: 1px solid var(--cc-border);
@@ -1380,6 +1383,10 @@ export class ChromaCalHouseView extends LitElement {
     }
 
     .hv-upload {
+      display: inline-flex; /* a <label>: without this it wraps like text */
+      align-items: center;
+      white-space: nowrap;
+      flex: 0 0 auto;
       position: relative;
       overflow: hidden;
       cursor: pointer;
@@ -1398,7 +1405,7 @@ export class ChromaCalHouseView extends LitElement {
     }
 
     .hv-typed-path {
-      margin: -4px 0 12px;
+      margin: 0 0 12px;
       font-size: 12px;
       color: var(--cc-muted);
     }
@@ -1477,8 +1484,6 @@ export class ChromaCalHouseView extends LitElement {
 
     .hv-help li {
       margin: 3px 0;
-    }
-
     }
 
     .hv-controls {
@@ -1752,6 +1757,11 @@ export class ChromaCalHouseView extends LitElement {
 
       .hv-mode-toggle {
         flex: 1 1 100%;
+      }
+
+      /* Picker on its own line, then Upload / Delete / Help together. */
+      .hv-file-select {
+        flex: 1 0 100%;
       }
   `;
 }
