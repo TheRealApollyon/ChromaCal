@@ -603,16 +603,17 @@ async def test_stopping_test_tonight_in_the_daytime_turns_the_light_back_off(has
     assert turn_off_calls[0].data["entity_id"] == LIGHT_ENTITY
 
 
-async def test_ending_a_daytime_color_override_restores_the_previous_color(hass, freezer):
+async def test_ending_a_daytime_override_turns_the_light_off_even_if_it_was_on(hass, freezer):
+    """The light goes where the schedule says it should be, not back to a
+    remembered earlier state: found on a real install, restoring the
+    state from before Force White brought back an old colour."""
     freezer.move_to("2026-07-04 08:00:00-05:00")
     await hass.config.async_set_time_zone("America/Chicago")
-    turn_on_calls = async_mock_service(hass, "light", "turn_on")
+    async_mock_service(hass, "light", "turn_on")
     turn_off_calls = async_mock_service(hass, "light", "turn_off")
-    hass.states.async_set(
-        LIGHT_ENTITY, "on", {"color_mode": "rgb", "rgb_color": (10, 20, 30), "brightness": 128}
-    )
+    hass.states.async_set(LIGHT_ENTITY, "on", {"color_mode": "rgb", "rgb_color": (10, 20, 30)})
 
-    entry = await _setup_entry(hass, "test_daytime_override_restore")
+    entry = await _setup_entry(hass, "test_daytime_override_off")
     coordinator = entry.runtime_data
     await _establish_schedule(hass, coordinator)
 
@@ -621,9 +622,8 @@ async def test_ending_a_daytime_color_override_restores_the_previous_color(hass,
     await coordinator.async_resume_light(LIGHT_ENTITY)
     await hass.async_block_till_done()
 
-    assert turn_off_calls == []
-    assert turn_on_calls[-1].data["rgb_color"] == [10, 20, 30]
-    assert turn_on_calls[-1].data["brightness"] == 128
+    assert len(turn_off_calls) == 1
+    assert turn_off_calls[0].data["transition"] == 5
 
 
 async def test_daytime_catch_up_without_an_override_still_sends_nothing(hass, freezer):

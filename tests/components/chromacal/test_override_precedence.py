@@ -408,9 +408,10 @@ async def test_salute_button_running_flips_false_even_when_resume_is_a_noop(hass
     # Entity state flipped correctly...
     assert coordinator.salute_active is False
     assert hass.states.get(entity_id).attributes["running"] is False
-    # ...even though the resume itself was a guaranteed no-op: no NEW
-    # light call beyond what the Salute sequence itself already fired.
-    assert len(turn_on_calls) + len(turn_off_calls) == calls_during_sequence
+    # ...and the schedule has nothing to send at noon, so the only new call
+    # is putting the light back off (not leaving it mid-Salute).
+    assert len(turn_on_calls) + len(turn_off_calls) == calls_during_sequence + 1
+    assert turn_off_calls[-1].data["transition"] == 5
 
 
 async def test_emergency_switch_is_on_flips_false_even_when_resume_is_a_noop(hass, freezer):

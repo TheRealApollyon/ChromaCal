@@ -15,7 +15,14 @@ from __future__ import annotations
 from dataclasses import replace
 from unittest.mock import MagicMock, patch
 
-from pytest_homeassistant_custom_component.common import MockConfigEntry, async_mock_service
+from datetime import timedelta
+
+import homeassistant.util.dt as dt_util
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    async_fire_time_changed,
+    async_mock_service,
+)
 
 from custom_components.chromacal.const import DOMAIN
 from custom_components.chromacal.scheduling.fire import FireCommand
@@ -238,3 +245,37 @@ async def test_auto_fire_actually_schedules_verification(hass, freezer):
     state = coordinator.verify_state_for(FRONT_ENTITY)
     assert state is not None
     assert state.result == "pending"
+
+
+async def test_stopping_a_daytime_color_override_does_not_resend_it(hass, freezer):
+    """Stop must end the override for good. Its verify check was still
+    pending after a daytime Stop turned the light off; the check would
+    then see the light off, call the override colour undelivered and
+    send it again."""
+    freezer.move_to("2026-07-04 12:00:00-05:00")
+    await hass.config.async_set_time_zone("America/Chicago")
+    turn_on_calls = async_mock_service(hass, "light", "turn_on")
+    turn_off_calls = async_mock_service(hass, "light", "turn_off")
+    hass.states.async_set(FRONT_ENTITY, "off")
+    entry = await _setup_entry(hass, "test_override_stop_no_resend")
+    coordinator = entry.runtime_data
+
+    await coordinator.async_fire_color_override(FRONT_ENTITY, "#FF0000", 30)
+    await hass.async_block_till_done()
+    assert FRONT_ENTITY in coordinator._verify_pending_unsub
+    assert len(turn_on_calls) == 1
+
+    await coordinator.async_resume_light(FRONT_ENTITY)  # the Stop Override button
+    await hass.async_block_till_done()
+    hass.states.async_set(FRONT_ENTITY, "off")
+    assert len(turn_off_calls) == 1
+    assert FRONT_ENTITY not in coordinator._verify_pending_unsub
+
+    # Past the verify delay and past the override's own 30 minutes.
+    for minutes in (4, 10, 31):
+        freezer.move_to(dt_util.now() + timedelta(minutes=minutes))
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done()
+
+    assert len(turn_on_calls) == 1  # the override colour was never sent again
+    assert coordinator.override_for(FRONT_ENTITY) is None
