@@ -28,6 +28,8 @@ import {
 } from "./timeline";
 
 const THEME_STORAGE_KEY = "chromacal-panel-theme-preset";
+/** Remembers whether House View was left open, across dashboard switches. */
+const HOUSE_VIEW_OPEN_STORAGE_KEY = "chromacal-house-view-open";
 
 /** Multi-color cycling events get the same "spinning" glow pulse v1 used
  * for its color orb -- ported at the same threshold v1 hardcoded. */
@@ -155,7 +157,7 @@ export class ChromaCalPanel extends LitElement {
   @state() private _skipFilter = "";
   @state() private _manageSkipsOpen = false;
   @state() private _controlsOpen = false;
-  @state() private _houseViewOpen = false;
+  @state() private _houseViewOpen = localStorage.getItem(HOUSE_VIEW_OPEN_STORAGE_KEY) === "1";
   @state() private _houseViewLoadFailed = false;
 
   /** Color Override modal state -- null means closed. This is the
@@ -199,6 +201,8 @@ export class ChromaCalPanel extends LitElement {
       this._themePreset = stored as PresetId;
     }
     this._applyThemeAttribute();
+
+    if (this._houseViewOpen) this._loadHouseView();
 
     this._clockText = new Date().toLocaleTimeString();
     this._clockInterval = setInterval(() => {
@@ -270,7 +274,11 @@ export class ChromaCalPanel extends LitElement {
   private _onHouseViewToggle(e: Event): void {
     const open = (e.target as HTMLDetailsElement).open;
     this._houseViewOpen = open;
-    if (!open) return;
+    localStorage.setItem(HOUSE_VIEW_OPEN_STORAGE_KEY, open ? "1" : "0");
+    if (open) this._loadHouseView();
+  }
+
+  private _loadHouseView(): void {
     // After an update, a tab that still holds the previous panel code asks
     // for the previous House View file, which the update removed. Say so
     // instead of leaving the section silently empty.
@@ -346,6 +354,12 @@ export class ChromaCalPanel extends LitElement {
       kelvin,
       duration_minutes: hold,
     });
+  }
+
+  /** Ends this light's Force White, Color Override or Test Tonight's Color
+   * and puts it back on its schedule. */
+  private _resumeLight(lightEntity: string): void {
+    this.hass.callService("chromacal", "resume_light", { light_entity: lightEntity });
   }
 
   private _openQuickColorOverride(lightEntity: string): void {
@@ -1423,6 +1437,8 @@ export class ChromaCalPanel extends LitElement {
    * (already global, in the header toolbar). */
   private _renderQuickControls(light: LightCardModel) {
     const testRunning = light.overrideSource === "test_tonight";
+    const colorOverrideRunning = light.overrideSource === "color_override";
+    const forceWhiteRunning = light.overrideSource === "force_white";
     const kelvin = this._forceWhiteKelvin[light.lightEntity] ?? FORCE_WHITE_KELVIN_OPTIONS[1].value;
     const hold = this._forceWhiteHold[light.lightEntity] ?? FORCE_WHITE_DEFAULT_HOLD;
     return html`
@@ -1430,7 +1446,7 @@ export class ChromaCalPanel extends LitElement {
         <div class="quick-controls-label">▸ Quick Controls</div>
         <div class="qc-grid">
           <button
-            class="qc-btn"
+            class="qc-btn ${testRunning ? "active" : ""}"
             ?disabled=${!light.testTonightEntityId}
             @click=${() => this._pressButton(light.testTonightEntityId)}
           >
@@ -1438,12 +1454,26 @@ export class ChromaCalPanel extends LitElement {
               ? "Stop Test"
               : "Test Tonight's Color"}
           </button>
-          <button class="qc-btn" @click=${() => this._openQuickColorOverride(light.lightEntity)}>
-            <span class="qc-icon">🎨</span>Color Override
+          <button
+            class="qc-btn ${colorOverrideRunning ? "active" : ""}"
+            @click=${() =>
+              colorOverrideRunning
+                ? this._resumeLight(light.lightEntity)
+                : this._openQuickColorOverride(light.lightEntity)}
+          >
+            <span class="qc-icon">${colorOverrideRunning ? "⏹️" : "🎨"}</span>${colorOverrideRunning
+              ? "Stop Override"
+              : "Color Override"}
           </button>
-          <button class="qc-btn qc-btn-force-white" @click=${() => this._fireForceWhiteCustom(light.lightEntity)}>
-            <span class="qc-icon">💡</span>
-            <span>Force White</span>
+          <button
+            class="qc-btn qc-btn-force-white ${forceWhiteRunning ? "active" : ""}"
+            @click=${() =>
+              forceWhiteRunning
+                ? this._resumeLight(light.lightEntity)
+                : this._fireForceWhiteCustom(light.lightEntity)}
+          >
+            <span class="qc-icon">${forceWhiteRunning ? "⏹️" : "💡"}</span>
+            <span>${forceWhiteRunning ? "Stop White" : "Force White"}</span>
             <select
               class="qc-kelvin-sel"
               @click=${(e: Event) => e.stopPropagation()}
@@ -2403,6 +2433,13 @@ export class ChromaCalPanel extends LitElement {
       .qc-btn:disabled {
         opacity: 0.5;
         cursor: default;
+      }
+
+      /* A running override: the same button stops it. */
+      .qc-btn.active {
+        border-color: var(--cc-accent);
+        color: var(--cc-accent);
+        box-shadow: 0 0 0 1px var(--cc-accent) inset;
       }
 
       .qc-icon {

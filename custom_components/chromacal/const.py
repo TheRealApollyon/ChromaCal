@@ -200,6 +200,9 @@ MAX_COLOR_OVERRIDE_COLORS = 6
 # see ASSIGN_HOUSE_MARKER_SCHEMA's own light_entity field in __init__.py.
 SERVICE_FORCE_WHITE = "force_white"
 SERVICE_FIRE_COLOR_OVERRIDE = "fire_color_override"
+# Ends this light's Force White, Color Override or Test Tonight's Color and
+# goes back to the schedule -- the per-light counterpart of the Stop button.
+SERVICE_RESUME_LIGHT = "resume_light"
 
 ATTR_KELVIN = "kelvin"
 ATTR_COLOR = "color"

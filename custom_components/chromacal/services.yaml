@@ -129,6 +129,14 @@ fire_color_override:
           step: 1
           unit_of_measurement: min
 
+resume_light:
+  fields:
+    light_entity:
+      required: true
+      selector:
+        entity:
+          domain: light
+
 create_custom_event:
   fields:
     name:

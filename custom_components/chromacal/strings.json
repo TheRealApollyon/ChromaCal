@@ -201,6 +201,16 @@
         }
       }
     },
+    "resume_light": {
+      "name": "Resume schedule",
+      "description": "Ends Force White, Color Override or Test Tonight's Color on one light and goes back to its schedule.",
+      "fields": {
+        "light_entity": {
+          "name": "Light",
+          "description": "The light to put back on its schedule."
+        }
+      }
+    },
     "fire_color_override": {
       "name": "Fire color override",
       "description": "Immediately fires an arbitrary color on one light, then auto-resumes the schedule after the given duration.",

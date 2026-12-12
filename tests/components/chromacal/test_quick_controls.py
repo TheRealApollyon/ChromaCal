@@ -20,6 +20,7 @@ from pytest_homeassistant_custom_component.common import (
     async_mock_service,
 )
 
+from custom_components.chromacal.coordinator import ManualOverride
 from custom_components.chromacal.const import (
     ATTR_COLOR,
     ATTR_DURATION_MINUTES,
@@ -28,6 +29,7 @@ from custom_components.chromacal.const import (
     DOMAIN,
     SERVICE_FIRE_COLOR_OVERRIDE,
     SERVICE_FORCE_WHITE,
+    SERVICE_RESUME_LIGHT,
 )
 
 LIGHT_ENTITY = "light.front_porch"
@@ -482,3 +484,91 @@ async def test_stop_all_overrides_cancels_a_running_test_tonight_loop(hass, free
     assert LIGHT_ENTITY not in coordinator._test_tonight_unsub
     assert coordinator.override_for(LIGHT_ENTITY) is None
     assert turn_on_calls[-1].data["rgb_color"] == [220, 20, 60]
+
+
+# ── Resume one light (the Quick Controls buttons' own stop) ────────────────
+
+
+async def test_resume_light_ends_a_color_override_and_resumes_schedule(hass, freezer):
+    freezer.move_to("2026-07-04 21:00:00-05:00")
+    await hass.config.async_set_time_zone("America/Chicago")
+    turn_on_calls = async_mock_service(hass, "light", "turn_on")
+
+    entry = await _setup_entry(hass, "test_resume_light_color_override")
+    coordinator = entry.runtime_data
+    await _establish_schedule(hass, coordinator)
+
+    await coordinator.async_fire_color_override(LIGHT_ENTITY, "#00FF00", 0)
+    await hass.async_block_till_done()
+    assert coordinator.override_for(LIGHT_ENTITY).source == "color_override"
+
+    turn_on_calls.clear()
+    await hass.services.async_call(
+        DOMAIN, SERVICE_RESUME_LIGHT, {ATTR_LIGHT_ENTITY: LIGHT_ENTITY}, blocking=True
+    )
+    await hass.async_block_till_done()
+
+    assert coordinator.override_for(LIGHT_ENTITY) is None
+    assert turn_on_calls[-1].data["rgb_color"] == [220, 20, 60]
+
+
+async def test_resume_light_ends_force_white(hass, freezer):
+    freezer.move_to("2026-07-04 21:00:00-05:00")
+    await hass.config.async_set_time_zone("America/Chicago")
+    async_mock_service(hass, "light", "turn_on")
+
+    entry = await _setup_entry(hass, "test_resume_light_force_white")
+    coordinator = entry.runtime_data
+    await _establish_schedule(hass, coordinator)
+
+    await coordinator.async_fire_force_white(LIGHT_ENTITY, 2700, 0)
+    await hass.async_block_till_done()
+    assert coordinator.override_for(LIGHT_ENTITY).source == "force_white"
+
+    await coordinator.async_resume_light(LIGHT_ENTITY)
+    await hass.async_block_till_done()
+    assert coordinator.override_for(LIGHT_ENTITY) is None
+
+
+async def test_resume_light_stops_a_running_test_tonight_loop(hass, freezer):
+    freezer.move_to("2026-07-04 21:00:00-05:00")
+    await hass.config.async_set_time_zone("America/Chicago")
+    async_mock_service(hass, "light", "turn_on")
+
+    entry = await _setup_entry(hass, "test_resume_light_test_tonight")
+    coordinator = entry.runtime_data
+    await _establish_schedule(hass, coordinator)
+
+    await coordinator.async_toggle_test_tonight(LIGHT_ENTITY)
+    await hass.async_block_till_done()
+    assert LIGHT_ENTITY in coordinator._test_tonight_unsub
+
+    await coordinator.async_resume_light(LIGHT_ENTITY)
+    await hass.async_block_till_done()
+    assert LIGHT_ENTITY not in coordinator._test_tonight_unsub
+    assert coordinator.override_for(LIGHT_ENTITY) is None
+
+
+async def test_resume_light_leaves_house_wide_overrides_and_idle_lights_alone(hass, freezer):
+    freezer.move_to("2026-07-04 21:00:00-05:00")
+    await hass.config.async_set_time_zone("America/Chicago")
+    turn_on_calls = async_mock_service(hass, "light", "turn_on")
+
+    entry = await _setup_entry(hass, "test_resume_light_noop")
+    coordinator = entry.runtime_data
+    await _establish_schedule(hass, coordinator)
+
+    turn_on_calls.clear()
+    await coordinator.async_resume_light(LIGHT_ENTITY)  # nothing running
+    await hass.async_block_till_done()
+    assert turn_on_calls == []
+
+    # A house-wide Salute owns the light. Set directly: running a real
+    # Salute uses wall-clock sleeps this test doesn't need.
+    salute_override = ManualOverride(source="salute")
+    coordinator._manual_override[LIGHT_ENTITY] = salute_override
+
+    await coordinator.async_resume_light(LIGHT_ENTITY)
+    await hass.async_block_till_done()
+    assert coordinator.override_for(LIGHT_ENTITY) is salute_override
+    assert turn_on_calls == []

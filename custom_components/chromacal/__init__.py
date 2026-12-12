@@ -81,6 +81,7 @@ from .const import (
     SERVICE_MOVE_LIGHT,
     SERVICE_REMOVE_HOUSE_MARKER,
     SERVICE_RESET_COLOR_OVERRIDE,
+    SERVICE_RESUME_LIGHT,
     SERVICE_SET_COLOR_OVERRIDE,
     SERVICE_SET_HOUSE_VIEW,
     SERVICE_SET_TONIGHT_PICK,
@@ -155,6 +156,8 @@ FIRE_COLOR_OVERRIDE_SCHEMA = vol.Schema(
         vol.Required(ATTR_DURATION_MINUTES): vol.All(vol.Coerce(int), vol.Range(min=0, max=1440)),
     }
 )
+
+RESUME_LIGHT_SCHEMA = vol.Schema({vol.Required(ATTR_LIGHT_ENTITY): cv.entity_domain("light")})
 
 _HOUSE_VIEW_MODE = vol.In(["2d", "3d"])
 # Finite, bounded marker coordinates (Range also rejects NaN).
@@ -432,6 +435,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ChromaCalConfigEntry) ->
             call.data[ATTR_LIGHT_ENTITY], call.data[ATTR_COLOR], call.data[ATTR_DURATION_MINUTES]
         )
 
+    async def _async_resume_light(call: ServiceCall) -> None:
+        await coordinator.async_resume_light(call.data[ATTR_LIGHT_ENTITY])
+
     async def _async_move_light(call: ServiceCall) -> None:
         await coordinator.async_move_light(call.data[ATTR_LIGHT_ENTITY], call.data[ATTR_DIRECTION])
 
@@ -472,6 +478,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ChromaCalConfigEntry) ->
         (SERVICE_REMOVE_HOUSE_MARKER, REMOVE_HOUSE_MARKER_SCHEMA, _async_remove_house_marker),
         (SERVICE_FORCE_WHITE, FORCE_WHITE_SCHEMA, _async_force_white),
         (SERVICE_FIRE_COLOR_OVERRIDE, FIRE_COLOR_OVERRIDE_SCHEMA, _async_fire_color_override),
+        (SERVICE_RESUME_LIGHT, RESUME_LIGHT_SCHEMA, _async_resume_light),
         (SERVICE_UPDATE_CUSTOM_EVENT, UPDATE_CUSTOM_EVENT_SCHEMA, _async_update_custom_event),
         (SERVICE_DELETE_CUSTOM_EVENT, DELETE_CUSTOM_EVENT_SCHEMA, _async_delete_custom_event),
         (SERVICE_MOVE_LIGHT, MOVE_LIGHT_SCHEMA, _async_move_light),
@@ -503,6 +510,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ChromaCalConfigEntry) -
             SERVICE_REMOVE_HOUSE_MARKER,
             SERVICE_FORCE_WHITE,
             SERVICE_FIRE_COLOR_OVERRIDE,
+            SERVICE_RESUME_LIGHT,
             SERVICE_CREATE_CUSTOM_EVENT,
             SERVICE_UPDATE_CUSTOM_EVENT,
             SERVICE_DELETE_CUSTOM_EVENT,

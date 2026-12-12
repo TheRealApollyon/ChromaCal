@@ -1843,6 +1843,26 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
         self.async_update_listeners()  # same reasoning as Emergency Mode's own stop transition
         await self.async_force_fire([light_entity])
 
+    async def async_resume_light(self, light_entity: str) -> None:
+        """Ends this one light's Force White, Color Override or Test
+        Tonight's Color and resumes its schedule, so the Quick Controls
+        button that started an override can also stop it. Salute and
+        Emergency Mode are house-wide and keep their own stop controls;
+        a light they own is left alone. A no-op when nothing is running.
+        """
+        if light_entity in self._test_tonight_unsub:
+            await self.async_cancel_test_tonight(light_entity)
+            return
+        override = self._manual_override.get(light_entity)
+        if override is None or override.source not in (
+            _OVERRIDE_SOURCE_FORCE_WHITE,
+            _OVERRIDE_SOURCE_COLOR_OVERRIDE,
+        ):
+            return
+        if self._clear_override_if_current(light_entity, override):
+            self.async_update_listeners()
+            await self.async_force_fire([light_entity])
+
     async def async_stop_all_overrides(self) -> None:
         """button.chromacal_stop: cancel whatever override is currently
         active -- a running Salute, Emergency Mode, any light's Force

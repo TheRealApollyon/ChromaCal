@@ -88,7 +88,7 @@ ChromaCal creates entities you can use in your own dashboards, automations and v
 | `switch.chromacal_emergency_mode` | Emergency Mode on/off |
 | `switch.chromacal_<event>_skip` / `..._skip_tonight` | Skip switches for tonight's events |
 
-Services (**Developer tools → Actions**, domain `chromacal`) include `force_white`, `fire_color_override`, `set_tonight_pick`, `set_color_override`, `create_custom_event` and more.
+Services (**Developer tools → Actions**, domain `chromacal`) include `force_white`, `fire_color_override`, `resume_light` (ends either one on a light), `set_tonight_pick`, `set_color_override`, `create_custom_event` and more.
 
 **Permissions:** services that change ChromaCal's saved settings (custom events, event colors, light order, House View) need an **administrator** account. Everyday controls (Force White, Test Color, Tonight's Pick, skips) work for every user.
 
