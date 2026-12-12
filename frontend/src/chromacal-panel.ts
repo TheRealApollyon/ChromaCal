@@ -17,7 +17,12 @@ import {
   buildTimelineMarks,
   WARM_WHITE_PREVIEW,
   warmWhiteSpan,
+  displayRange,
+  displayTime,
   effectiveWarmwhiteTime,
+  isUse12Hour,
+  resolveUse12Hour,
+  setUse12Hour,
   formatCountdown,
   formatFadeSeconds,
   formatHour,
@@ -204,9 +209,9 @@ export class ChromaCalPanel extends LitElement {
 
     if (this._houseViewOpen) this._loadHouseView();
 
-    this._clockText = new Date().toLocaleTimeString();
+    this._clockText = new Date().toLocaleTimeString(undefined, { hour12: isUse12Hour() });
     this._clockInterval = setInterval(() => {
-      this._clockText = new Date().toLocaleTimeString();
+      this._clockText = new Date().toLocaleTimeString(undefined, { hour12: isUse12Hour() });
     }, 1000);
   }
 
@@ -383,6 +388,8 @@ export class ChromaCalPanel extends LitElement {
 
   render() {
     if (!this.hass) return nothing;
+    // Times follow the Time format in the user's HA profile (12 or 24 hour).
+    setUse12Hour(resolveUse12Hour(this.hass.locale));
     const model = buildViewModel(this.hass);
 
     return html`
@@ -1333,7 +1340,7 @@ export class ChromaCalPanel extends LitElement {
             <span class="event-name-headline">${light.currentEventName ?? "No active event"}</span>
             ${light.currentStart && light.currentEnd
               ? html`<span class="event-time-range"
-                  >${light.currentStart}&ndash;${light.currentEnd}</span
+                  >${displayRange(light.currentStart, light.currentEnd)}</span
                 >`
               : nothing}
           </div>
@@ -1359,7 +1366,7 @@ export class ChromaCalPanel extends LitElement {
                       return html`<div
                         class="timeline-seg warm ${isCurrent ? "current" : ""}"
                         style="left:${leftPct}%; width:${widthPct}%; background:${WARM_WHITE_PREVIEW.color}"
-                        title="${WARM_WHITE_PREVIEW.label} (${warmSpan.startTime}–${warmSpan.endTime})"
+                        title="${WARM_WHITE_PREVIEW.label} (${displayRange(warmSpan.startTime, warmSpan.endTime)})"
                       ></div>`;
                     })()
                   : nothing}
@@ -1370,7 +1377,7 @@ export class ChromaCalPanel extends LitElement {
                     class="timeline-seg ${isCurrent ? "current" : ""}"
                     style="left:${leftPct}%; width:${widthPct}%; background:${segment.colors[0] ??
                     "var(--cc-s2)"}"
-                    title="${segment.name} (${segment.startTime}–${segment.endTime})"
+                    title="${segment.name} (${displayRange(segment.startTime, segment.endTime)})"
                   ></div>`;
                 })}
               </div>
@@ -1382,7 +1389,7 @@ export class ChromaCalPanel extends LitElement {
                       ${!mark.bare
                         ? html`<span class="tl-mark-lbl ${mark.emphasize ? "hl" : ""}"
                               >${mark.label}</span
-                            ><span class="tl-mark-lbl ${mark.emphasize ? "hl" : ""}">${mark.time}</span>`
+                            ><span class="tl-mark-lbl ${mark.emphasize ? "hl" : ""}">${displayTime(mark.time)}</span>`
                         : nothing}
                     </div>
                   `,
@@ -1560,7 +1567,7 @@ export class ChromaCalPanel extends LitElement {
     const point = (label: string, time: string): ScheduleRow => ({
       kind: "point",
       label,
-      time,
+      time: displayTime(time),
       done: nowWindowMin >= hhmmToWindowMinutes(time),
     });
 
@@ -1598,7 +1605,7 @@ export class ChromaCalPanel extends LitElement {
       rows.push({
         kind: "segment",
         label: segment.name,
-        time: `${segment.startTime}–${segment.endTime}`,
+        time: displayRange(segment.startTime, segment.endTime),
         done: nowWindowMin >= endWin,
         active: nowWindowMin >= startWin && nowWindowMin < endWin,
         color: segment.colors[0] ?? null,
@@ -1619,7 +1626,7 @@ export class ChromaCalPanel extends LitElement {
     rows.push({
       kind: "feature",
       label: "Warm White",
-      value: light.warmwhiteTime ?? "—",
+      value: light.warmwhiteTime !== null ? displayTime(light.warmwhiteTime) : "—",
       isOn: light.warmwhiteEnabled,
     });
     if (light.fadeOut !== null) {
@@ -1640,7 +1647,7 @@ export class ChromaCalPanel extends LitElement {
     rows.push({
       kind: "feature",
       label: "Verify Off",
-      value: light.scheduleEndTime !== null ? addMinutesToHHMM(light.scheduleEndTime, 30) : "—",
+      value: light.scheduleEndTime !== null ? displayTime(addMinutesToHHMM(light.scheduleEndTime, 30)) : "—",
       isOn: light.verifyOffEnabled,
     });
 
@@ -1657,8 +1664,8 @@ export class ChromaCalPanel extends LitElement {
           : nothing}
         ${untilWarm || untilOff
           ? html`<div class="schedule-countdowns">
-              ${untilWarm ? html`<span>${untilWarm} until ${warmCutover}</span>` : nothing}
-              ${untilOff ? html`<span>${untilOff} until ${light.scheduleEndTime}</span>` : nothing}
+              ${untilWarm ? html`<span>${untilWarm} until ${displayTime(warmCutover!)}</span>` : nothing}
+              ${untilOff ? html`<span>${untilOff} until ${displayTime(light.scheduleEndTime!)}</span>` : nothing}
             </div>`
           : nothing}
         ${rows.map((row) => this._renderScheduleRow(row))}
@@ -3027,6 +3034,8 @@ export class ChromaCalCard extends ChromaCalPanel {
 
   render() {
     if (!this.hass) return nothing;
+    // Times follow the Time format in the user's HA profile (12 or 24 hour).
+    setUse12Hour(resolveUse12Hour(this.hass.locale));
     const model = buildViewModel(this.hass);
     return html`
       <ha-card header="ChromaCal">

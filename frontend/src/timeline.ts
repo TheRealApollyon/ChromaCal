@@ -85,6 +85,45 @@ export function segmentPosition(
   return { leftPct, widthPct: Math.max(0, rightPct - leftPct) };
 }
 
+let use12Hour = false;
+
+/** Whether times show as 12-hour ("4:56 PM") or 24-hour ("16:56"),
+ * following the Time format in the user's Home Assistant profile. */
+export function resolveUse12Hour(locale: { language?: string; time_format?: string } | undefined): boolean {
+  const format = locale?.time_format;
+  if (format === "12") return true;
+  if (format === "24") return false;
+  const language = format === "system" ? undefined : locale?.language;
+  try {
+    return new Intl.DateTimeFormat(language, { hour: "numeric" }).resolvedOptions().hour12 ?? false;
+  } catch {
+    return false;
+  }
+}
+
+export function setUse12Hour(value: boolean): void {
+  use12Hour = value;
+}
+
+export function isUse12Hour(): boolean {
+  return use12Hour;
+}
+
+/** A stored "HH:MM" time as the user wants to read it. Anything that
+ * isn't an HH:MM time (e.g. "—") is returned unchanged. */
+export function displayTime(hhmm: string): string {
+  const match = /^(\d{1,2}):(\d{2})$/.exec(hhmm);
+  if (!use12Hour || !match) return hhmm;
+  const h = Number(match[1]) % 24;
+  const suffix = h < 12 ? "AM" : "PM";
+  return `${h % 12 === 0 ? 12 : h % 12}:${match[2]} ${suffix}`;
+}
+
+/** An "HH:MM–HH:MM" range, each end shown as the user wants. */
+export function displayRange(start: string, end: string): string {
+  return `${displayTime(start)}–${displayTime(end)}`;
+}
+
 export function formatHour(hour: number): string {
   const totalMinutes = Math.round(hour * 60) % (24 * 60);
   const h = Math.floor(totalMinutes / 60);

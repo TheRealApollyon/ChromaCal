@@ -34,6 +34,9 @@ export interface HomeAssistant {
   states: Record<string, HassEntity>;
   entities: Record<string, EntityRegistryDisplayEntry>;
   language?: string;
+  /** The signed-in user's profile formats. time_format is "12", "24",
+   * "language" (follow the language) or "system" (follow the browser). */
+  locale?: { language?: string; time_format?: string };
   /** The signed-in HA user. Configuration-changing ChromaCal services are
    * admin-only on the backend, so their controls are hidden for others. */
   user?: { is_admin: boolean };
