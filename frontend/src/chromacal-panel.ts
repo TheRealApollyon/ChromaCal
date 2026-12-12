@@ -1784,15 +1784,15 @@ export class ChromaCalPanel extends LitElement {
         /* Grows with the wordmark: about 36px on a phone, about 70px on a
            wide screen (the image is 256px, so it stays sharp). Matches
            the wordmark's height, never smaller than 36px. */
-        height: max(36px, 1.45em);
-        width: max(36px, 1.45em);
+        height: max(36px, 1.15em);
+        width: max(36px, 1.15em);
         vertical-align: middle;
         margin-right: 0.3em;
       }
 
       .hero-brand {
         font-family: var(--cc-font);
-        font-size: clamp(22px, 5vw, 58px);
+        font-size: clamp(22px, 5vw, 74px);
         font-weight: 900;
         letter-spacing: 6px;
       }

@@ -1390,9 +1390,10 @@ export class ChromaCalHouseView extends LitElement {
           <h4>2. Upload it</h4>
           <p>
             Click <b>Upload</b> and pick the file (up to ${Math.round((this._files?.maxBytes || 52428800) / 1048576)} MB). It's saved
-            privately in Home Assistant, so only people signed in to your HA can see it. Files you
-            already have in your <code>www</code> folder show up in the list too, but anything in
-            <code>www</code> is public to anyone who can reach your HA address.
+            privately in Home Assistant, so only people signed in to your HA can see it. Pictures and
+            models sitting directly in your <code>www</code> folder (or in <code>www/chromacal</code>)
+            show up in the list too, but anything in <code>www</code> is public to anyone who can
+            reach your HA address.
           </p>
 
           <h4>3. Place your lights</h4>
