@@ -57,10 +57,11 @@ _WWW_EXTENSIONS = {
     ".png": "2d", ".jpg": "2d", ".jpeg": "2d", ".webp": "2d", ".gif": "2d", ".svg": "2d",
     ".glb": "3d", ".gltf": "3d",
 }
-_WWW_MAX_DEPTH = 4
-# Top-level www/ folders that hold other add-ons' files, not pictures of a
-# house: HACS keeps every dashboard card's icons and assets in community/.
-_WWW_SKIP_DIRS = {"community", "hacsfiles", "node_modules"}
+# Only files directly in www/, plus a www/chromacal/ folder: other folders
+# hold other things (HACS card assets, dashboard backgrounds, photo sets)
+# that size alone can't tell apart from a house picture. Anything else can
+# still be typed in as a path.
+_WWW_OWN_DIR = "chromacal"
 _WWW_MAX_ENTRIES = 300
 # Icons, badges and card artwork other add-ons keep in www/ are small; a
 # photo of a house or a 3D model isn't. Anything smaller is left out of
@@ -143,13 +144,8 @@ def _list_www(www: Path) -> list[dict[str, Any]]:
     root_depth = len(www.parts)
     for current, dirs, names in os.walk(www, followlinks=False):
         depth = len(Path(current).parts) - root_depth
-        if depth >= _WWW_MAX_DEPTH:
-            dirs[:] = []
-        dirs[:] = sorted(
-            d
-            for d in dirs
-            if not d.startswith(".") and not (depth == 0 and d.lower() in _WWW_SKIP_DIRS)
-        )
+        # From the top: only into chromacal/, and nothing below that.
+        dirs[:] = [d for d in dirs if d.lower() == _WWW_OWN_DIR] if depth == 0 else []
         for name in sorted(names):
             kind = _WWW_EXTENSIONS.get(Path(name).suffix.lower())
             if kind is None or name.startswith("."):

@@ -183,13 +183,18 @@ def test_upload_names_are_cleaned():
 
 async def test_list_shows_uploads_and_www_files(hass, entry, hass_client):
     www = Path(hass.config.path("www"))
-    (www / "plans").mkdir(parents=True, exist_ok=True)
-    (www / "plans" / "front.jpg").write_bytes(b"x" * 50_000)
+    www.mkdir(parents=True, exist_ok=True)
+    (www / "front.jpg").write_bytes(b"x" * 50_000)
+    (www / "chromacal").mkdir(parents=True, exist_ok=True)
+    (www / "chromacal" / "back.png").write_bytes(b"x" * 50_000)
+    (www / "tarot").mkdir(parents=True, exist_ok=True)
+    (www / "tarot" / "cups_02.jpg").write_bytes(b"x" * 50_000)  # someone's photo set
+    (www / "backgrounds").mkdir(parents=True, exist_ok=True)
+    (www / "backgrounds" / "nebula.jpg").write_bytes(b"x" * 50_000)  # a dashboard background
     (www / "notes.txt").write_text("x")
     (www / "community" / "clock-weather-card").mkdir(parents=True, exist_ok=True)
     (www / "community" / "clock-weather-card" / "clear-day.svg").write_bytes(b"x" * 50_000)  # HACS card asset
-    (www / "icons").mkdir(parents=True, exist_ok=True)
-    (www / "icons" / "sun.png").write_bytes(b"x" * 2_000)  # small icon from another add-on
+    (www / "sun.png").write_bytes(b"x" * 2_000)  # small icon
     (www / "bad name;.png").write_bytes(b"x" * 50_000)  # not a safe /local/ path
 
     client = await hass_client()
@@ -198,7 +203,10 @@ async def test_list_shows_uploads_and_www_files(hass, entry, hass_client):
 
     assert [f["url"] for f in body["uploaded"]] == [f"{HOUSE_FILES_URL}/house.glb"]
     assert body["uploaded"][0]["kind"] == "3d"
-    assert body["www"] == [{"url": "/local/plans/front.jpg", "kind": "2d"}]
+    assert body["www"] == [
+        {"url": "/local/front.jpg", "kind": "2d"},
+        {"url": "/local/chromacal/back.png", "kind": "2d"},
+    ]
     for item in body["www"] + body["uploaded"]:
         assert is_safe_house_view_path(item["url"])
 
