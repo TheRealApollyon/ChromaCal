@@ -62,6 +62,10 @@ _WWW_MAX_DEPTH = 4
 # house: HACS keeps every dashboard card's icons and assets in community/.
 _WWW_SKIP_DIRS = {"community", "hacsfiles", "node_modules"}
 _WWW_MAX_ENTRIES = 300
+# Icons, badges and card artwork other add-ons keep in www/ are small; a
+# photo of a house or a 3D model isn't. Anything smaller is left out of
+# the list (it can still be typed in as a path).
+_WWW_MIN_BYTES = 40 * 1024
 # Same character rule as validation.is_safe_house_view_path's /local/ check.
 _WWW_SAFE = re.compile(r"^[A-Za-z0-9._~/ %()+-]+$")
 
@@ -150,8 +154,14 @@ def _list_www(www: Path) -> list[dict[str, Any]]:
             kind = _WWW_EXTENSIONS.get(Path(name).suffix.lower())
             if kind is None or name.startswith("."):
                 continue
-            rel = (Path(current) / name).relative_to(www).as_posix()
+            path = Path(current) / name
+            rel = path.relative_to(www).as_posix()
             if not _WWW_SAFE.match(rel):
+                continue
+            try:
+                if path.stat().st_size < _WWW_MIN_BYTES:
+                    continue
+            except OSError:
                 continue
             found.append({"url": f"/local/{rel}", "kind": kind})
             if len(found) >= _WWW_MAX_ENTRIES:

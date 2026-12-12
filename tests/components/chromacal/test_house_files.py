@@ -184,11 +184,13 @@ def test_upload_names_are_cleaned():
 async def test_list_shows_uploads_and_www_files(hass, entry, hass_client):
     www = Path(hass.config.path("www"))
     (www / "plans").mkdir(parents=True, exist_ok=True)
-    (www / "plans" / "front.jpg").write_bytes(b"x")
+    (www / "plans" / "front.jpg").write_bytes(b"x" * 50_000)
     (www / "notes.txt").write_text("x")
     (www / "community" / "clock-weather-card").mkdir(parents=True, exist_ok=True)
-    (www / "community" / "clock-weather-card" / "clear-day.svg").write_text("<svg/>")  # HACS card asset
-    (www / "bad name;.png").write_bytes(b"x")  # not a safe /local/ path
+    (www / "community" / "clock-weather-card" / "clear-day.svg").write_bytes(b"x" * 50_000)  # HACS card asset
+    (www / "icons").mkdir(parents=True, exist_ok=True)
+    (www / "icons" / "sun.png").write_bytes(b"x" * 2_000)  # small icon from another add-on
+    (www / "bad name;.png").write_bytes(b"x" * 50_000)  # not a safe /local/ path
 
     client = await hass_client()
     await client.post(HOUSE_FILES_URL, data=_form("house.glb", GLB))
