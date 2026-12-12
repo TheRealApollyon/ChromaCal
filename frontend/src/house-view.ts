@@ -69,6 +69,7 @@ const MARKER_3D_RADIUS_SHARE = 0.0065;
 /** A part lights up only if it's at most this share of the model's size:
  * a lantern or lamp shade does, a wall or a one-piece model doesn't. */
 const LIT_PART_MAX_SHARE = 0.05;
+const WHITE = { r: 1, g: 1, b: 1 } as THREE.Color;
 
 type MarkerPos = { x: number; y: number; z: number | null; part?: string | null };
 
@@ -121,6 +122,9 @@ export class ChromaCalHouseView extends LitElement {
   private _loaded3dPath: string | null = null; // which path the current 3D scene was built from
   private _modelScale = 10; // the loaded model's largest dimension
   private _drag3dId: string | null = null;
+  /** The row the pointer is over, and the marker last clicked in the view. */
+  @state() private _hoverId: string | null = null;
+  @state() private _pickedId: string | null = null;
   /** While dragging: the part under the pointer (null = none), or
    * undefined before the pointer has moved. */
   private _dragPart: string | null | undefined = undefined;
@@ -243,14 +247,72 @@ export class ChromaCalHouseView extends LitElement {
   private _duplicateMarker(marker: HouseViewMarker): void {
     const pos = this._markerPos(marker);
     const size = this._markerSize(marker);
-    if (marker.mode === "2d") {
-      const nudge = 0.03;
-      const x = pos.x + nudge <= 1 ? pos.x + nudge : pos.x - nudge;
-      this._addMarker("2d", x, pos.y, null, { size, lightEntity: marker.lightEntity });
-      return;
+    const is2d = marker.mode === "2d";
+    const step = is2d ? 0.03 : this._modelScale * MARKER_3D_RADIUS_SHARE * size * 3;
+    const others = this.model.markers.filter((m) => m.mode === marker.mode).map((m) => this._markerPos(m));
+    const spot = this._freeSpotNear(pos, step, others, is2d);
+    this._addMarker(marker.mode, spot.x, spot.y, is2d ? null : spot.z, { size, lightEntity: marker.lightEntity });
+  }
+
+  /** The nearest spot beside `from` that no marker is sitting on, so
+   * pressing Duplicate several times lays copies out in a row instead of
+   * stacking them on the same spot. */
+  private _freeSpotNear(from: MarkerPos, step: number, taken: MarkerPos[], is2d: boolean): MarkerPos {
+    const z0 = from.z ?? 0;
+    const free = (c: MarkerPos) =>
+      taken.every((t) => Math.hypot(t.x - c.x, t.y - c.y, is2d ? 0 : (t.z ?? 0) - z0) > step * 0.6);
+    const inBounds = (c: MarkerPos) => !is2d || (c.x >= 0 && c.x <= 1 && c.y >= 0 && c.y <= 1);
+    for (let k = 1; k <= 40; k++) {
+      // Along the row first (right, then left), then a row below.
+      for (const [dx, dy] of [[k, 0], [-k, 0], [0, is2d ? k : -k]]) {
+        const c = { x: from.x + dx * step, y: from.y + dy * step, z: from.z };
+        if (inBounds(c) && free(c)) return c;
+      }
     }
-    const step = this._modelScale * MARKER_3D_RADIUS_SHARE * size * 3;
-    this._addMarker("3d", pos.x + step, pos.y, pos.z, { size, lightEntity: marker.lightEntity });
+    return { x: from.x + step, y: from.y, z: from.z };
+  }
+
+  // ── Which marker is which ──────────────────────────────────────
+  // Hovering a row makes its marker pulse in the view (through walls in
+  // 3D); clicking a marker in the view highlights and scrolls to its row.
+
+  /** The marker to point out: the row under the pointer, else the one picked in the view. */
+  private get _highlightId(): string | null {
+    return this._hoverId ?? this._pickedId;
+  }
+
+  private _pickMarker(id: string): void {
+    this._pickedId = id;
+    this.updateComplete.then(() =>
+      this.renderRoot.querySelector(`.hv-marker-item[data-marker-id="${id}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" }),
+    );
+  }
+
+  /** Per frame: the highlighted 3D marker shows its dot on top of
+   * everything, pulsing; the rest go back to normal. */
+  private _applyHighlight3d(time: number): void {
+    const target = this._highlightId;
+    for (const [id, mesh] of this._markerMeshes) {
+      const mat = mesh.material as THREE.MeshBasicMaterial;
+      const base = (mesh.userData.baseScale as number | undefined) ?? mesh.scale.x;
+      if (id === target && this._drag3dId !== id) {
+        mesh.visible = true;
+        mat.depthTest = false;
+        mesh.renderOrder = 999;
+        const beat = 0.5 + 0.5 * Math.sin(time / 150);
+        mesh.scale.setScalar(base * (1.5 + 0.5 * beat));
+        // Flash between the light's color and white so it stands out
+        // even among markers of the same color.
+        mat.color.setStyle((mesh.userData.liveColor as string | undefined) ?? "#888").lerp(WHITE, beat * 0.85);
+      } else if (mesh.userData.highlighted) {
+        mat.color.setStyle((mesh.userData.liveColor as string | undefined) ?? "#888");
+        mat.depthTest = true;
+        mesh.renderOrder = 0;
+        mesh.scale.setScalar(base);
+        if (this._drag3dId !== id) mesh.visible = !this._litParts.has(id);
+      }
+      mesh.userData.highlighted = id === target;
+    }
   }
 
   private _assignMarker(markerId: string, lightEntity: string): void {
@@ -317,7 +379,12 @@ export class ChromaCalHouseView extends LitElement {
     this._dragging = null;
     if (!drag) return;
     const marker = this.model.markers.find((m) => m.id === drag.id);
-    if (!marker || (marker.x === drag.x && marker.y === drag.y)) return;
+    if (!marker) return;
+    const pos = this._markerPos(marker);
+    if (pos.x === drag.x && pos.y === drag.y) {
+      this._pickMarker(drag.id);
+      return;
+    }
     this._movedTo = { ...this._movedTo, [drag.id]: { x: drag.x, y: drag.y, z: null } };
     this._updateMarker(drag.id, { x: drag.x, y: drag.y });
   }
@@ -471,9 +538,10 @@ export class ChromaCalHouseView extends LitElement {
     this._animate();
   }
 
-  private _animate = (): void => {
+  private _animate = (time = 0): void => {
     this._animId = requestAnimationFrame(this._animate);
     this._controls?.update();
+    this._applyHighlight3d(time);
     if (this._renderer && this._scene && this._camera) {
       this._renderer.render(this._scene, this._camera);
     }
@@ -616,6 +684,7 @@ export class ChromaCalHouseView extends LitElement {
     const marker = this.model.markers.find((m) => m.id === id);
     if (!id || !mesh || !marker || part === undefined) {
       this._syncMarkerMeshes(); // a press without a move: put the dot back as it was
+      if (id) this._pickMarker(id);
       return;
     }
     const { x, y, z } = mesh.position;
@@ -688,7 +757,8 @@ export class ChromaCalHouseView extends LitElement {
         mesh.position.set(pos.x, pos.y, pos.z ?? 0);
         mesh.visible = !wanted.has(marker.id); // the lit part shows the color instead
       }
-      mesh.scale.setScalar(this._modelScale * MARKER_3D_RADIUS_SHARE * this._markerSize(marker));
+      mesh.userData.baseScale = this._modelScale * MARKER_3D_RADIUS_SHARE * this._markerSize(marker);
+      if (!mesh.userData.highlighted) mesh.scale.setScalar(mesh.userData.baseScale);
     }
     this._updateLiveMarkerColors3d();
   }
@@ -700,7 +770,10 @@ export class ChromaCalHouseView extends LitElement {
       if (marker.mode !== "3d") continue;
       const { color } = liveMarkerColor(this.hass, marker.lightEntity);
       const mesh = this._markerMeshes.get(marker.id);
-      if (mesh) (mesh.material as THREE.MeshBasicMaterial).color.setStyle(color);
+      if (mesh) {
+        mesh.userData.liveColor = color;
+        if (!mesh.userData.highlighted) (mesh.material as THREE.MeshBasicMaterial).color.setStyle(color);
+      }
       this._litParts.get(marker.id)?.glow.color.setStyle(color);
     }
   }
@@ -788,15 +861,24 @@ export class ChromaCalHouseView extends LitElement {
     if (!markers.length) return nothing;
     return html`
       <div class="hv-list">
-        ${markers.map((marker) => this._renderMarkerRow(marker))}
+        ${markers.map((marker, i) => this._renderMarkerRow(marker, i))}
       </div>
     `;
   }
 
-  private _renderMarkerRow(marker: HouseViewMarker) {
+  private _renderMarkerRow(marker: HouseViewMarker, index: number) {
     const { color } = liveMarkerColor(this.hass, marker.lightEntity);
     return html`
-      <div class="hv-marker-item">
+      <div
+        class="hv-marker-item ${this._highlightId === marker.id ? "highlight" : ""}"
+        data-marker-id=${marker.id}
+        title="Point at this row to find its marker in the view"
+        @mouseenter=${() => (this._hoverId = marker.id)}
+        @mouseleave=${() => (this._hoverId = null)}
+        @focusin=${() => (this._hoverId = marker.id)}
+        @focusout=${() => (this._hoverId = null)}
+      >
+        <span class="hv-marker-num">${index + 1}</span>
         <div class="hv-marker-dot" style="background:${color}"></div>
         ${this._canEdit ? this._renderMarkerControls(marker) : html`<span>${this._markerLightName(marker)}</span>`}
       </div>
@@ -975,7 +1057,9 @@ export class ChromaCalHouseView extends LitElement {
                     <div
                       class="hv-marker ${marker.lightEntity === null ? "unassigned" : ""} ${this._canEdit
                         ? "draggable"
-                        : ""} ${this._dragging?.id === marker.id ? "dragging" : ""}"
+                        : ""} ${this._dragging?.id === marker.id ? "dragging" : ""} ${this._highlightId === marker.id
+                        ? "highlight"
+                        : ""}"
                       style="left:${pos.x * 100}%;top:${pos.y * 100}%;width:clamp(6px, ${width}%, 160px);background:${color};color:${color}"
                       @pointerdown=${(e: PointerEvent) => this._onMarker2dDown(e, marker)}
                       @pointermove=${(e: PointerEvent) => this._onMarker2dMove(e)}
@@ -1168,6 +1252,30 @@ export class ChromaCalHouseView extends LitElement {
       transform: translate(-50%, -50%);
       box-shadow: 0 0 12px currentColor;
       pointer-events: none;
+    }
+
+    .hv-marker.highlight {
+      z-index: 2;
+      animation: hv-pulse 0.9s ease-in-out infinite alternate;
+    }
+
+    @keyframes hv-pulse {
+      from { outline: 3px solid #fff; outline-offset: 2px; }
+      to { outline: 3px solid #fff; outline-offset: 7px; }
+    }
+
+    .hv-marker-item.highlight {
+      background: var(--cc-s2);
+      outline: 1px solid var(--cc-accent);
+      border-radius: var(--cc-radius, 8px);
+    }
+
+    .hv-marker-num {
+      min-width: 1.6em;
+      text-align: right;
+      font-size: 12px;
+      color: var(--cc-muted);
+      font-variant-numeric: tabular-nums;
     }
 
     .hv-marker.draggable {
