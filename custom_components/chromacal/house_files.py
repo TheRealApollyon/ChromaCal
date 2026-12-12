@@ -58,6 +58,9 @@ _WWW_EXTENSIONS = {
     ".glb": "3d", ".gltf": "3d",
 }
 _WWW_MAX_DEPTH = 4
+# Top-level www/ folders that hold other add-ons' files, not pictures of a
+# house: HACS keeps every dashboard card's icons and assets in community/.
+_WWW_SKIP_DIRS = {"community", "hacsfiles", "node_modules"}
 _WWW_MAX_ENTRIES = 300
 # Same character rule as validation.is_safe_house_view_path's /local/ check.
 _WWW_SAFE = re.compile(r"^[A-Za-z0-9._~/ %()+-]+$")
@@ -138,7 +141,11 @@ def _list_www(www: Path) -> list[dict[str, Any]]:
         depth = len(Path(current).parts) - root_depth
         if depth >= _WWW_MAX_DEPTH:
             dirs[:] = []
-        dirs[:] = sorted(d for d in dirs if not d.startswith("."))
+        dirs[:] = sorted(
+            d
+            for d in dirs
+            if not d.startswith(".") and not (depth == 0 and d.lower() in _WWW_SKIP_DIRS)
+        )
         for name in sorted(names):
             kind = _WWW_EXTENSIONS.get(Path(name).suffix.lower())
             if kind is None or name.startswith("."):

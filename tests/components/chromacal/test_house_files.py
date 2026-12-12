@@ -186,6 +186,8 @@ async def test_list_shows_uploads_and_www_files(hass, entry, hass_client):
     (www / "plans").mkdir(parents=True, exist_ok=True)
     (www / "plans" / "front.jpg").write_bytes(b"x")
     (www / "notes.txt").write_text("x")
+    (www / "community" / "clock-weather-card").mkdir(parents=True, exist_ok=True)
+    (www / "community" / "clock-weather-card" / "clear-day.svg").write_text("<svg/>")  # HACS card asset
     (www / "bad name;.png").write_bytes(b"x")  # not a safe /local/ path
 
     client = await hass_client()
