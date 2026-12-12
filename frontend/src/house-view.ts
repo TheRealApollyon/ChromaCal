@@ -457,17 +457,27 @@ export class ChromaCalHouseView extends LitElement {
     for (const [id, mesh] of this._markerMeshes) {
       const mat = mesh.material as THREE.MeshBasicMaterial;
       const base = (mesh.userData.baseScale as number | undefined) ?? mesh.scale.x;
+      const live = (mesh.userData.liveColor as string | undefined) ?? "#888";
+      const lit = this._litParts.get(id);
       if (id === target && this._drag3dId !== id) {
-        mesh.visible = true;
-        mat.depthTest = false;
-        mesh.renderOrder = 999;
-        const beat = 0.5 + 0.5 * Math.sin(time / 150);
-        mesh.scale.setScalar(base * (1.5 + 0.5 * beat));
         // Flash between the light's color and white so it stands out
         // even among markers of the same color.
-        mat.color.setStyle((mesh.userData.liveColor as string | undefined) ?? "#888").lerp(WHITE, beat * 0.85);
+        const beat = 0.5 + 0.5 * Math.sin(time / 150);
+        if (lit) {
+          // A glowing fixture: flash the fixture itself. Showing its
+          // (hidden) dot here made a huge ball on wide screens, since
+          // the dot was sized before the fixture lit up.
+          lit.glow.color.setStyle(live).lerp(WHITE, beat * 0.85);
+        } else {
+          mesh.visible = true;
+          mat.depthTest = false;
+          mesh.renderOrder = 999;
+          mesh.scale.setScalar(base * (1.15 + 0.25 * beat));
+          mat.color.setStyle(live).lerp(WHITE, beat * 0.85);
+        }
       } else if (mesh.userData.highlighted) {
-        mat.color.setStyle((mesh.userData.liveColor as string | undefined) ?? "#888");
+        lit?.glow.color.setStyle(live);
+        mat.color.setStyle(live);
         mat.depthTest = true;
         mesh.renderOrder = 0;
         mesh.scale.setScalar(base);
@@ -940,7 +950,7 @@ export class ChromaCalHouseView extends LitElement {
         mesh.userData.liveColor = color;
         if (!mesh.userData.highlighted) (mesh.material as THREE.MeshBasicMaterial).color.setStyle(color);
       }
-      this._litParts.get(marker.id)?.glow.color.setStyle(color);
+      if (!mesh?.userData.highlighted) this._litParts.get(marker.id)?.glow.color.setStyle(color);
     }
   }
 
