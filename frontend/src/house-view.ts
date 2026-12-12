@@ -65,7 +65,7 @@ function liveMarkerColor(hass: HomeAssistant, lightEntity: string | null): { col
  * so a marker looks the same on any file instead of a fixed size that is
  * huge on a small model or invisible on a large one. */
 const MARKER_2D_WIDTH_PCT = 2.2;
-const MARKER_3D_RADIUS_SHARE = 0.018;
+const MARKER_3D_RADIUS_SHARE = 0.0065;
 
 type MarkerPos = { x: number; y: number; z: number | null };
 
@@ -279,7 +279,21 @@ export class ChromaCalHouseView extends LitElement {
   }
 
   private _onSizeChange(marker: HouseViewMarker, e: Event): void {
-    this._updateMarker(marker.id, { size: Number((e.target as HTMLInputElement).value) });
+    const input = e.target as HTMLInputElement;
+    const size = Math.min(4, Math.max(0.25, Number(input.value) || marker.size));
+    this._sizePreview = { ...this._sizePreview, [marker.id]: size };
+    this._syncMarkerMeshes();
+    this._updateMarker(marker.id, { size });
+  }
+
+  /** Give every marker in the current mode this marker's size, in one save. */
+  private _useSizeForAll(marker: HouseViewMarker): void {
+    const size = this._markerSize(marker);
+    const preview = { ...this._sizePreview };
+    for (const m of this.model.markers) if (m.mode === this.model.mode) preview[m.id] = size;
+    this._sizePreview = preview;
+    this._syncMarkerMeshes();
+    this._callService("set_house_marker_sizes", { mode: this.model.mode, size });
   }
 
   // ── 2D mode ─────────────────────────────────────────────────────
@@ -753,7 +767,24 @@ export class ChromaCalHouseView extends LitElement {
             @input=${(e: Event) => this._onSizeInput(marker, e)}
             @change=${(e: Event) => this._onSizeChange(marker, e)}
           />
+          <input
+            class="hv-size-num"
+            type="number"
+            min="0.25"
+            max="4"
+            step="0.05"
+            aria-label="Marker size"
+            .value=${String(this._markerSize(marker))}
+            @change=${(e: Event) => this._onSizeChange(marker, e)}
+          />
         </label>
+        <button
+          class="control-btn"
+          title="Give every marker in this view this size"
+          @click=${() => this._useSizeForAll(marker)}
+        >
+          Use for all
+        </button>
         <button class="control-btn" @click=${() => this._removeMarker(marker.id)}>Remove</button>
     `;
   }
@@ -1028,8 +1059,17 @@ export class ChromaCalHouseView extends LitElement {
       color: var(--cc-muted);
     }
 
-    .hv-size input {
+    .hv-size input[type="range"] {
       width: 90px;
+    }
+
+    .hv-size-num {
+      width: 58px;
+      background: var(--cc-s2);
+      color: var(--cc-text);
+      border: 1px solid var(--cc-border);
+      border-radius: 6px;
+      padding: 3px 4px;
     }
 
     .hv-marker.unassigned {
