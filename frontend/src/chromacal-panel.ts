@@ -91,9 +91,11 @@ const COLOR_OVERRIDE_DURATION_OPTIONS: { value: number; label: string }[] = [
   { value: 0, label: "Until I turn it off" },
 ];
 
-/** Force White's original fixed hold, still the default. The picker reuses
- * Color Override's duration options, including "Until I turn it off". */
-const FORCE_WHITE_DEFAULT_HOLD = 30;
+/** Force White holds until it's turned off unless a shorter hold is picked
+ * (0 = "Until I turn it off"), the same as the Force White button entity.
+ * The full light card's only Force White is the Quick Controls one, so a
+ * single tap there must give white that stays. */
+const FORCE_WHITE_DEFAULT_HOLD = 0;
 
 const MONTH_NAMES = [
   "January", "February", "March", "April", "May", "June",
@@ -1367,12 +1369,13 @@ export class ChromaCalPanel extends LitElement {
             </button>`
           : this._renderCompactContent(light)}
         ${light.forceWhiteEntityId
-          ? html`<button
-              class="force-white-btn"
-              @click=${() => this._pressButton(light.forceWhiteEntityId)}
-            >
-              Force White
-            </button>`
+          ? light.overrideSource === "force_white"
+            ? html`<button class="force-white-btn active" @click=${() => this._resumeLight(light.lightEntity)}>
+                Stop White
+              </button>`
+            : html`<button class="force-white-btn" @click=${() => this._fireForceWhiteCustom(light.lightEntity)}>
+                Force White
+              </button>`
           : nothing}
       </div>`;
     }
@@ -1407,14 +1410,6 @@ export class ChromaCalPanel extends LitElement {
                 >`
               : nothing}
           </div>
-          ${light.forceWhiteEntityId
-            ? html`<button
-                class="force-white-btn"
-                @click=${() => this._pressButton(light.forceWhiteEntityId)}
-              >
-                Force White
-              </button>`
-            : nothing}
         </div>
         ${this._renderColorBreakdown(light)}
         ${light.segments.length > 0
@@ -2224,9 +2219,14 @@ export class ChromaCalPanel extends LitElement {
         flex-shrink: 0;
       }
 
-      .force-white-btn:hover {
+      .force-white-btn:hover,
+      .force-white-btn.active {
         border-color: var(--cc-accent);
         color: var(--cc-accent);
+      }
+
+      .force-white-btn.active {
+        box-shadow: 0 0 0 1px var(--cc-accent) inset;
       }
 
       /* ── Signature orb -- see _renderOrb()'s comment for the real-color-

@@ -34,11 +34,24 @@ export function hhmmToWindowMinutes(hhmm: string): number {
 export interface TimelineView {
   startMin: number;
   spanMin: number;
+  /** When set, the bar is drawn in two scales: now through breakMin (the
+   * quiet daytime before the evening) is squeezed into the first breakPct
+   * of the bar, and the evening gets the rest. */
+  breakMin?: number;
+  breakPct?: number;
 }
 
 /** Time left on the bar after the last thing tonight, and the bar's length
  * when there's no Lights Off time to run to. */
 const VIEW_TAIL_MIN = 20;
+/** The quiet time before the evening takes VIEW_QUIET_BASE_PCT of the bar
+ * plus VIEW_QUIET_PCT_PER_HOUR for each hour still to go (about 30% at
+ * midnight, 14% early afternoon), so the evening slides in through the day
+ * instead of sitting in a thin strip. The evening's part of the bar starts
+ * VIEW_LEAD_MIN before its first event. */
+const VIEW_QUIET_BASE_PCT = 10;
+const VIEW_QUIET_PCT_PER_HOUR = 1.25;
+const VIEW_LEAD_MIN = 20;
 const VIEW_MAX_SPAN_MIN = 12 * 60;
 const VIEW_MIN_SPAN_MIN = 30;
 
@@ -84,12 +97,38 @@ export function timelineView(light: LightCardModel, nowHour: number): TimelineVi
     return { startMin: firstMin, spanMin: Math.max(endMin - firstMin, VIEW_MIN_SPAN_MIN) };
   }
 
-  const spanMin = lastMin !== null ? lastMin + VIEW_TAIL_MIN - nowMin : VIEW_MAX_SPAN_MIN;
-  return { startMin: nowMin, spanMin: Math.max(spanMin, VIEW_MIN_SPAN_MIN) };
+  const spanMin = Math.max(lastMin !== null ? lastMin + VIEW_TAIL_MIN - nowMin : VIEW_MAX_SPAN_MIN, VIEW_MIN_SPAN_MIN);
+  const view: TimelineView = { startMin: nowMin, spanMin };
+
+  // Hours of nothing before the evening would push the evening into a thin
+  // strip at the right. Squeeze that quiet stretch instead; as the evening
+  // gets close the squeeze fades out and the bar is one scale again.
+  const fade = fadeInSpan(light);
+  const firstEvent = fade?.startTime ?? light.segments[0]?.startTime;
+  if (firstEvent !== undefined) {
+    const breakMin = hhmmToWindowMinutes(firstEvent) - VIEW_LEAD_MIN;
+    const quietPct = ((breakMin - nowMin) / spanMin) * 100;
+    const maxPct = VIEW_QUIET_BASE_PCT + VIEW_QUIET_PCT_PER_HOUR * ((breakMin - nowMin) / 60);
+    if (breakMin > nowMin && quietPct > maxPct) {
+      view.breakMin = breakMin;
+      view.breakPct = maxPct;
+    }
+  }
+  return view;
 }
 
 function windowMinutesToPct(windowMinutes: number, view: TimelineView): number {
-  return Math.max(0, Math.min(100, ((windowMinutes - view.startMin) / view.spanMin) * 100));
+  const endMin = view.startMin + view.spanMin;
+  let pct: number;
+  if (view.breakMin !== undefined && view.breakPct !== undefined) {
+    pct =
+      windowMinutes <= view.breakMin
+        ? ((windowMinutes - view.startMin) / (view.breakMin - view.startMin)) * view.breakPct
+        : view.breakPct + ((windowMinutes - view.breakMin) / (endMin - view.breakMin)) * (100 - view.breakPct);
+  } else {
+    pct = ((windowMinutes - view.startMin) / view.spanMin) * 100;
+  }
+  return Math.max(0, Math.min(100, pct));
 }
 
 /** Positions a HH:MM-HH:MM segment inside the view, wrapping anything
@@ -405,5 +444,8 @@ export function fadeInSpan(light: LightCardModel): { startTime: string; endTime:
     const total = ((Math.round(windowMin) % 1440) + 1440) % 1440;
     return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
   };
-  return { startTime: toHHMM(startMin), endTime: first.startTime, color: first.colors[0] ?? "#888" };
+  // The sunset fade-in ramps up to warm white, and the colors come on at
+  // the end of it; a plain color fade-in ramps straight into the color.
+  const color = light.sunsetFadeEnabled ? WARM_WHITE_PREVIEW.color : (first.colors[0] ?? "#888");
+  return { startTime: toHHMM(startMin), endTime: first.startTime, color };
 }
