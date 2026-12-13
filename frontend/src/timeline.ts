@@ -36,10 +36,9 @@ export interface TimelineView {
   spanMin: number;
 }
 
-/** Time left on the bar after Lights Off, time shown before the evening
- * starts, and the longest the bar can be. */
-const VIEW_TAIL_MIN = 90;
-const VIEW_LEAD_MIN = 30;
+/** Time left on the bar after the last thing tonight, and the bar's length
+ * when there's no Lights Off time to run to. */
+const VIEW_TAIL_MIN = 20;
 const VIEW_MAX_SPAN_MIN = 12 * 60;
 const VIEW_MIN_SPAN_MIN = 30;
 
@@ -58,34 +57,35 @@ export function nightNowMinutes(light: LightCardModel, nowHour: number): number 
   return endMin !== null && wrapped < endMin ? wrapped : clockMin;
 }
 
-/** When tonight's bar starts in preview: a little before the first thing
- * that happens (the fade-in, or the first color). */
-function eveningLeadMinutes(light: LightCardModel): number | null {
-  const fade = fadeInSpan(light);
-  const first = fade?.startTime ?? light.segments[0]?.startTime;
-  if (first === undefined) return null;
-  return Math.max(hhmmToWindowMinutes(first) - VIEW_LEAD_MIN, WINDOW_START_MIN - VIEW_LEAD_MIN);
+/** Verify Off checks this long after Lights Off (matches the backend). */
+export const VERIFY_OFF_DELAY_MIN = 30;
+
+/** The last thing on tonight's bar: the Verify Off check when that's on,
+ * otherwise Lights Off. Null when there's no Lights Off time. */
+function lastEventMinutes(light: LightCardModel): number | null {
+  if (light.scheduleEndTime === null) return null;
+  const endMin = hhmmToWindowMinutes(light.scheduleEndTime);
+  return light.verifyOffEnabled ? endMin + VERIFY_OFF_DELAY_MIN : endMin;
 }
 
-/** Like v1: the bar starts at now and runs to a little past Lights Off,
- * so the part of the night that has passed slides off the left edge.
- * Before the evening starts it previews tonight from a little before the
- * fade-in. Once Lights Off is behind us (before midnight) there is nothing
- * left to slide through, so it shows tonight as it ran. */
+/** Like v1: the bar always starts at now and runs to just past the last
+ * thing tonight (the Verify Off check, or Lights Off), so the day slides
+ * off the left edge as it goes -- in the morning the evening sits at the
+ * right and moves left through the day. Once that last thing has passed
+ * (before midnight) there is nothing left to slide through, so the bar
+ * shows tonight as it ran. */
 export function timelineView(light: LightCardModel, nowHour: number): TimelineView {
   const nowMin = nightNowMinutes(light, nowHour);
   const endMin = light.scheduleEndTime !== null ? hhmmToWindowMinutes(light.scheduleEndTime) : null;
+  const lastMin = lastEventMinutes(light);
 
-  if (endMin !== null && nowMin >= endMin && light.segments.length > 0) {
+  if (endMin !== null && lastMin !== null && nowMin >= lastMin && light.segments.length > 0) {
     const firstMin = Math.min(...light.segments.map((s) => hhmmToWindowMinutes(s.startTime)));
     return { startMin: firstMin, spanMin: Math.max(endMin - firstMin, VIEW_MIN_SPAN_MIN) };
   }
 
-  const leadMin = eveningLeadMinutes(light);
-  const startMin = leadMin !== null && nowMin < leadMin ? leadMin : nowMin;
-  const lastMin = endMin ?? startMin + VIEW_MAX_SPAN_MIN;
-  const spanMin = Math.min(lastMin + VIEW_TAIL_MIN - startMin, VIEW_MAX_SPAN_MIN);
-  return { startMin, spanMin: Math.max(spanMin, VIEW_MIN_SPAN_MIN) };
+  const spanMin = lastMin !== null ? lastMin + VIEW_TAIL_MIN - nowMin : VIEW_MAX_SPAN_MIN;
+  return { startMin: nowMin, spanMin: Math.max(spanMin, VIEW_MIN_SPAN_MIN) };
 }
 
 function windowMinutesToPct(windowMinutes: number, view: TimelineView): number {
@@ -304,6 +304,24 @@ export function buildTimelineMarks(
       });
     } else {
       raw.push({ label: "OFF", time: lastSegment.endTime, windowMinutes: lastEndWindowMin, emphasize: true, priority: 0 });
+    }
+  }
+
+  if (light.verifyOffEnabled && light.scheduleEndTime !== null) {
+    raw.push({
+      label: "CHECK",
+      time: addMinutesToHHMM(light.scheduleEndTime, VERIFY_OFF_DELAY_MIN),
+      windowMinutes: hhmmToWindowMinutes(light.scheduleEndTime) + VERIFY_OFF_DELAY_MIN,
+      emphasize: false,
+      priority: 2,
+    });
+  }
+
+  const fade = fadeInSpan(light);
+  if (fade) {
+    const fadeWindowMin = hhmmToWindowMinutes(fade.startTime);
+    if (fadeWindowMin > nowWindowMin) {
+      raw.push({ label: "FADE", time: fade.startTime, windowMinutes: fadeWindowMin, emphasize: false, priority: 2 });
     }
   }
 
