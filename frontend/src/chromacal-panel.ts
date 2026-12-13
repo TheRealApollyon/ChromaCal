@@ -155,6 +155,10 @@ function hexToRgba(hex: string, alpha: number): string {
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
+function rgbToHex(rgb: number[]): string {
+  return `#${rgb.map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, "0")).join("")}`;
+}
+
 @customElement("chromacal-panel")
 export class ChromaCalPanel extends LitElement {
   @property({ attribute: false }) hass!: HomeAssistant;
@@ -1227,17 +1231,28 @@ export class ChromaCalPanel extends LitElement {
     `;
   }
 
-  /** Orb style: an *active* color (a real segment color) always wins and
-   * is rendered as-is -- that's live data, not decoration. With no active
-   * color, the orb falls back to a neutral fill with a themed ring driven
-   * by --cc-accent (HA's --primary-color by default), never a hardcoded
-   * hue. */
-  private _renderOrb(light: LightCardModel, size: "full" | "compact") {
-    // The color actually firing when the backend reports one for this
-    // event; otherwise the event's first color, as before.
+  /** The orb shows what the light is really showing whenever it's on --
+   * read from the light's own state, like the house view -- so Force White,
+   * Warm White, Emergency Mode and manual changes all show up. While the
+   * light is off it previews tonight's scheduled color, dimmed so it never
+   * reads as "on". With no color at all it falls back to a neutral fill
+   * with a themed ring (--cc-accent), never a hardcoded hue. */
+  private _orbColor(light: LightCardModel): { color: string | undefined; isOn: boolean } {
+    const state = this.hass?.states[light.lightEntity];
+    const isOn = state?.state === "on";
+    if (isOn) {
+      const rgb = state.attributes.rgb_color as number[] | undefined;
+      if (Array.isArray(rgb) && rgb.length === 3) return { color: rgbToHex(rgb), isOn };
+      if (state.attributes.color_temp_kelvin != null) return { color: WARM_WHITE_PREVIEW.color, isOn };
+    }
+    // The color the schedule says is firing; otherwise the event's first color.
     const liveIndex = light.activeColorEvent === light.currentEventName ? light.activeColorIndex : null;
-    const activeColor = light.currentColors[liveIndex ?? 0];
-    const spinning = light.currentColors.length >= SPINNING_COLOR_THRESHOLD;
+    return { color: light.currentColors[liveIndex ?? 0], isOn };
+  }
+
+  private _renderOrb(light: LightCardModel, size: "full" | "compact") {
+    const { color: activeColor, isOn } = this._orbColor(light);
+    const spinning = isOn && !light.overrideSource && light.currentColors.length >= SPINNING_COLOR_THRESHOLD;
     // Highlight opacity and glow alpha/blur values are pulled directly from
     // v1's own setOrb(), scaled down from its 84px
     // orb to this component's 64px/32px sizes -- real rendered ground
@@ -1250,7 +1265,11 @@ export class ChromaCalPanel extends LitElement {
           0.208,
         )};`
       : "";
-    return html`<div class="orb ${size} ${spinning ? "spinning" : ""}" style=${style}></div>`;
+    return html`<div
+      class="orb ${size} ${spinning ? "spinning" : ""} ${isOn ? "" : "idle"}"
+      style=${style}
+      title=${isOn ? "What this light is showing now" : "Light is off -- showing tonight's color"}
+    ></div>`;
   }
 
   /** Shared by the full panel and the compact card (ChromaCalCard below) --
@@ -2237,6 +2256,11 @@ export class ChromaCalPanel extends LitElement {
         flex-shrink: 0;
         transition: background 0.8s, box-shadow 0.8s;
         box-shadow: 0 0 0 2px var(--cc-accent) inset;
+      }
+
+      .orb.idle {
+        opacity: 0.4;
+        filter: saturate(0.6);
       }
 
       .orb.full {
