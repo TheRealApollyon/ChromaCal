@@ -36,26 +36,44 @@ export interface TimelineView {
   spanMin: number;
 }
 
-/** Time left on the bar after Lights Off, and the longest the bar can be. */
+/** Time left on the bar after Lights Off, time shown before the evening
+ * starts, and the longest the bar can be. */
 const VIEW_TAIL_MIN = 90;
+const VIEW_LEAD_MIN = 30;
 const VIEW_MAX_SPAN_MIN = 12 * 60;
 const VIEW_MIN_SPAN_MIN = 30;
 
-/** "Now", in window minutes, but read as today when it's daytime. The
- * window basis treats anything before 16:00 as tomorrow, which is right
- * after midnight but wrong at 13:00 (that's before tonight, not after it).
- * Anything past the end of the night window (08:00) is today's daytime. */
-export function nowViewMinutes(nowHour: number): number {
-  const nowMin = hourToWindowMinutes(nowHour);
-  return nowMin >= WINDOW_START_MIN + WINDOW_SPAN_MIN ? nowMin - 24 * 60 : nowMin;
+/** "Now", in window minutes, for the night this card is showing.
+ *
+ * The window basis treats anything before 16:00 as "after midnight". That
+ * is only right while last night's lights are still running (Lights Off
+ * after midnight). Once they're off, the schedule the backend sends is
+ * already tonight's (it's built from today's date), so the morning and
+ * the daytime read as plain minutes, before everything on tonight's bar. */
+export function nightNowMinutes(light: LightCardModel, nowHour: number): number {
+  const clockMin = Math.round(nowHour * 60) % (24 * 60);
+  if (clockMin >= WINDOW_START_MIN) return clockMin;
+  const wrapped = clockMin + 24 * 60;
+  const endMin = light.scheduleEndTime !== null ? hhmmToWindowMinutes(light.scheduleEndTime) : null;
+  return endMin !== null && wrapped < endMin ? wrapped : clockMin;
+}
+
+/** When tonight's bar starts in preview: a little before the first thing
+ * that happens (the fade-in, or the first color). */
+function eveningLeadMinutes(light: LightCardModel): number | null {
+  const fade = fadeInSpan(light);
+  const first = fade?.startTime ?? light.segments[0]?.startTime;
+  if (first === undefined) return null;
+  return Math.max(hhmmToWindowMinutes(first) - VIEW_LEAD_MIN, WINDOW_START_MIN - VIEW_LEAD_MIN);
 }
 
 /** Like v1: the bar starts at now and runs to a little past Lights Off,
  * so the part of the night that has passed slides off the left edge.
- * Once Lights Off is behind us there is nothing left to slide through,
- * so the bar shows tonight as it ran, from the first color to Lights Off. */
+ * Before the evening starts it previews tonight from a little before the
+ * fade-in. Once Lights Off is behind us (before midnight) there is nothing
+ * left to slide through, so it shows tonight as it ran. */
 export function timelineView(light: LightCardModel, nowHour: number): TimelineView {
-  const nowMin = nowViewMinutes(nowHour);
+  const nowMin = nightNowMinutes(light, nowHour);
   const endMin = light.scheduleEndTime !== null ? hhmmToWindowMinutes(light.scheduleEndTime) : null;
 
   if (endMin !== null && nowMin >= endMin && light.segments.length > 0) {
@@ -63,9 +81,11 @@ export function timelineView(light: LightCardModel, nowHour: number): TimelineVi
     return { startMin: firstMin, spanMin: Math.max(endMin - firstMin, VIEW_MIN_SPAN_MIN) };
   }
 
-  const lastMin = endMin ?? nowMin + VIEW_MAX_SPAN_MIN;
-  const spanMin = Math.min(lastMin + VIEW_TAIL_MIN - nowMin, VIEW_MAX_SPAN_MIN);
-  return { startMin: nowMin, spanMin: Math.max(spanMin, VIEW_MIN_SPAN_MIN) };
+  const leadMin = eveningLeadMinutes(light);
+  const startMin = leadMin !== null && nowMin < leadMin ? leadMin : nowMin;
+  const lastMin = endMin ?? startMin + VIEW_MAX_SPAN_MIN;
+  const spanMin = Math.min(lastMin + VIEW_TAIL_MIN - startMin, VIEW_MAX_SPAN_MIN);
+  return { startMin, spanMin: Math.max(spanMin, VIEW_MIN_SPAN_MIN) };
 }
 
 function windowMinutesToPct(windowMinutes: number, view: TimelineView): number {
@@ -135,9 +155,9 @@ export function formatHour(hour: number): string {
  * countdown lines above the phase list. null if there's no target (the
  * relevant toggle is off) or it's already passed for tonight -- callers
  * render nothing in either case, not a stale/negative countdown. */
-export function formatCountdown(nowHour: number, targetHHMM: string | null): string | null {
+export function formatCountdown(nowMin: number, targetHHMM: string | null): string | null {
   if (targetHHMM === null) return null;
-  const diffMin = hhmmToWindowMinutes(targetHHMM) - hourToWindowMinutes(nowHour);
+  const diffMin = hhmmToWindowMinutes(targetHHMM) - nowMin;
   if (diffMin <= 0) return null;
   const h = Math.floor(diffMin / 60);
   const m = diffMin % 60;
@@ -258,7 +278,7 @@ export function buildTimelineMarks(
   view: TimelineView,
   minGapPct = 9,
 ): TimelineMark[] {
-  const nowWindowMin = nowViewMinutes(nowHour);
+  const nowWindowMin = nightNowMinutes(light, nowHour);
   const raw: RawMark[] = [];
 
   // Latest-ending, not last-starting: a custom event running past Warm

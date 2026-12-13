@@ -27,7 +27,7 @@ import {
   formatFadeSeconds,
   formatHour,
   hhmmToWindowMinutes,
-  hourToWindowMinutes,
+  nightNowMinutes,
   segmentPosition,
   timelineView,
   fadeInSpan,
@@ -1383,7 +1383,7 @@ export class ChromaCalPanel extends LitElement {
     const twoRows = marks.some((mark) => mark.row === 1 && !mark.bare);
     const fade = fadeInSpan(light);
     const warmSpan = warmWhiteSpan(light);
-    const nowWindowMin = hourToWindowMinutes(nowHour);
+    const nowWindowMin = nightNowMinutes(light, nowHour);
 
     return html`
       <div class="light-card" data-light-entity=${light.lightEntity}>
@@ -1641,7 +1641,7 @@ export class ChromaCalPanel extends LitElement {
   }
 
   private _renderScheduleList(light: LightCardModel, nowHour: number) {
-    const nowWindowMin = hourToWindowMinutes(nowHour);
+    const nowWindowMin = nightNowMinutes(light, nowHour);
     const point = (label: string, time: string): ScheduleRow => ({
       kind: "point",
       label,
@@ -1729,8 +1729,8 @@ export class ChromaCalPanel extends LitElement {
       isOn: light.verifyOffEnabled,
     });
 
-    const untilWarm = light.warmwhiteEnabled ? formatCountdown(nowHour, warmCutover) : null;
-    const untilOff = formatCountdown(nowHour, light.scheduleEndTime);
+    const untilWarm = light.warmwhiteEnabled ? formatCountdown(nowWindowMin, warmCutover) : null;
+    const untilOff = formatCountdown(nowWindowMin, light.scheduleEndTime);
 
     return html`
       <div class="schedule-list">
