@@ -1371,6 +1371,31 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
         """
         return self._manual_override.get(light_entity)
 
+    async def async_check_schedule_due(self, now: datetime) -> None:
+        """Run a full refresh as soon as any light's scheduled state has
+        changed, instead of waiting for the 5-minute refresh.
+
+        Called once a minute (see __init__.py). Without it, a Warm White,
+        Lights Off or color-start time could fire up to 5 minutes late.
+        Only the cheap key check runs every minute; the real refresh (and
+        the one place that fires, _auto_fire) runs only when a key is due.
+        Lights not yet seen by a first refresh, or held by an override,
+        are left to the existing paths.
+        """
+        if not self.data:
+            return
+        for light_entity, schedule in self.data.items():
+            last_key = self._last_fire_key.get(light_entity)
+            if last_key is None or self._is_overridden(light_entity):
+                continue
+            light = self.light_config_for(light_entity)
+            if light is None:
+                continue
+            desired = get_desired_fire_key(now, light, schedule.segments, schedule.sunset_hour)
+            if desired not in _NO_FIRE_KEYS and desired != last_key:
+                await self.async_refresh()
+                return
+
     async def async_recheck_color_cycle(self, now: datetime) -> None:
         """Re-fire a stable multi-color 'event:X' key when its active color
         has advanced since it was last sent.
