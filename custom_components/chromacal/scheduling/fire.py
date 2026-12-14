@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-from .engine import LightConfig
+from .engine import WARMWHITE_DEFAULT_KELVIN, LightConfig
 from .models import NightSegment
 
 
@@ -84,7 +84,7 @@ def build_fire_command(
             r, g, b = hex_to_rgb(light.warmwhite_color)
             color_data: dict[str, Any] = {"rgb_color": [r, g, b]}
         else:
-            kelvin = round(1_000_000 / (light.warmwhite_kelvin_mireds or 250))
+            kelvin = (light.warmwhite_kelvin or WARMWHITE_DEFAULT_KELVIN)
             color_data = {"color_temp_kelvin": kelvin}
         return FireCommand(
             "light",
@@ -103,7 +103,7 @@ def build_fire_command(
             r, g, b = hex_to_rgb(light.warmwhite_color)
             color_data = {"rgb_color": [r, g, b]}
         else:
-            kelvin = round(1_000_000 / (light.warmwhite_kelvin_mireds or 250))
+            kelvin = (light.warmwhite_kelvin or WARMWHITE_DEFAULT_KELVIN)
             color_data = {"color_temp_kelvin": kelvin}
         return FireCommand(
             "light",
@@ -129,7 +129,7 @@ def build_fire_command(
         )
 
     if key == "default":
-        kelvin = round(1_000_000 / (light.warmwhite_kelvin_mireds or 250))
+        kelvin = (light.warmwhite_kelvin or WARMWHITE_DEFAULT_KELVIN)
         return FireCommand(
             "light",
             "turn_on",

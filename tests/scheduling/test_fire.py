@@ -22,8 +22,8 @@ def test_off_key_turns_off_with_fade_out_transition():
 def test_warmwhite_key_uses_kelvin_default_when_no_color_or_kelvin_configured():
     cmd = build_fire_command("warmwhite", LIGHT, [], NOW)
     assert cmd.service == "turn_on"
-    # 250 mireds (v1's default) -> 1_000_000 / 250 = 4000K
-    assert cmd.service_data["color_temp_kelvin"] == 4000
+    # Default Warm White is 2700K
+    assert cmd.service_data["color_temp_kelvin"] == 2700
     assert cmd.service_data["brightness"] == 255
     assert cmd.service_data["transition"] == 30  # max(fade_in=30, 30)
 
@@ -45,7 +45,7 @@ def test_sunset_fade_key_uses_kelvin_default_when_no_color_or_kelvin_configured(
     light = LightConfig(name="Porch", sunset_fade_duration_sec=2700)
     cmd = build_fire_command("sunset_fade", light, [], NOW)
     assert cmd.service == "turn_on"
-    assert cmd.service_data["color_temp_kelvin"] == 4000
+    assert cmd.service_data["color_temp_kelvin"] == 2700
     assert cmd.service_data["brightness"] == 255
     assert cmd.service_data["transition"] == 2700
 
@@ -96,7 +96,7 @@ def test_event_key_missing_segment_returns_none():
 
 def test_default_key_uses_dimmer_warm_white():
     cmd = build_fire_command("default", LIGHT, [], NOW)
-    assert cmd.service_data["color_temp_kelvin"] == 4000
+    assert cmd.service_data["color_temp_kelvin"] == 2700
     assert cmd.service_data["brightness"] == 200
 
 

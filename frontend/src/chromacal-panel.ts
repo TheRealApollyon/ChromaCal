@@ -1711,7 +1711,7 @@ export class ChromaCalPanel extends LitElement {
     // enabled -- matches v1's own featRow() for Warm White, which renders
     // unconditionally right after its conditional schedRow(). v1's own
     // label is Kelvin-descriptive ("Warm White (2700K)"); that value isn't
-    // exposed by the backend yet (warmwhite_kelvin_mireds has no config
+    // exposed by the backend yet (warmwhite_kelvin has no config
     // flow field -- same reason it was already left out of this list
     // entirely in an earlier pass), so this stays a plain "Warm White"
     // rather than fabricate a Kelvin reading nothing configures.

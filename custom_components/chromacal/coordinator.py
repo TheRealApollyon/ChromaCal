@@ -84,6 +84,7 @@ from .scheduling.actions import (
 )
 from .scheduling.bridge import build_light_config, build_schedule_config
 from .scheduling.engine import (
+    WARMWHITE_DEFAULT_KELVIN,
     LightConfig,
     ScheduleConfig,
     _parse_hour,
@@ -1823,7 +1824,7 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
 
         kelvin: an explicit value from Quick Controls' dropdown. None (the per-light button's own
         call, unchanged) uses the light's own configured
-        warmwhite_kelvin_mireds instead.
+        warmwhite_kelvin instead.
 
         duration_minutes: how long to hold white before resuming the
         schedule. 0 = until Stop (or another override) clears it -- added
@@ -1835,7 +1836,7 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
             return
 
         resolved_kelvin = (
-            kelvin if kelvin is not None else round(1_000_000 / (light.warmwhite_kelvin_mireds or 250))
+            kelvin if kelvin is not None else (light.warmwhite_kelvin or WARMWHITE_DEFAULT_KELVIN)
         )
         command = build_force_white_command(resolved_kelvin)
         self._stop_test_tonight_loop(light_entity)

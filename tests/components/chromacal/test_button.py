@@ -162,7 +162,7 @@ async def test_force_white_uses_the_lights_own_configured_kelvin(hass, freezer):
     assert len(turn_on_calls) == 1
     call = turn_on_calls[0]
     assert call.data["entity_id"] == LIGHT_ENTITY
-    assert call.data["color_temp_kelvin"] == 4000  # default warmwhite_kelvin_mireds=250 -> 4000K
+    assert call.data["color_temp_kelvin"] == 2700  # default Warm White is 2700K
     assert call.data["brightness_pct"] == 100
 
 

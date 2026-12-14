@@ -293,9 +293,9 @@ export function effectiveWarmwhiteTime(light: LightCardModel): string | null {
 }
 
 /** What Warm White looks like on the timeline: the fire path's default
- * 250 mireds (4000K), as RGB. Warm White's color/kelvin isn't
+ * 2700K (WARMWHITE_DEFAULT_KELVIN), as RGB. Warm White's color/kelvin isn't
  * configurable yet, so this matches every light. */
-export const WARM_WHITE_PREVIEW = { color: "#FFD1A3", label: "Warm White (4000K)" };
+export const WARM_WHITE_PREVIEW = { color: "#FFB46B", label: "Warm White (2700K)" };
 
 /** The Warm White stretch between the effective cutover and Lights Off,
  * or null when Warm White is off or doesn't come before Lights Off. */
