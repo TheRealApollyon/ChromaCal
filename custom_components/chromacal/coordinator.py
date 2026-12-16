@@ -1667,6 +1667,14 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
                     continue
 
                 command = build_fire_command(desired_key, light, segments, now)
+                if command is not None and was_overridden:
+                    # Coming back from Force White, Emergency, a Color
+                    # Override or Test Tonight: change over in a few seconds
+                    # instead of replaying the evening's fade-in (120 s on
+                    # some setups), which read as "the lights went dark,
+                    # then slowly came back in the wrong color". Same short
+                    # transition verify-and-retry uses.
+                    command = build_retry_command(command)
 
                 # Reseed the gate before the await, same reasoning as _auto_fire.
                 self._last_fire_key[light_entity] = desired_key
