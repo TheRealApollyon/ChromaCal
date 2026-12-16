@@ -63,6 +63,15 @@ CONF_FADE_IN = "fade_in"
 CONF_FADE_OUT = "fade_out"
 CONF_WARMWHITE_TIME = "warmwhite_time"
 CONF_WARMWHITE_ENABLED = "warmwhite_enabled"
+# Warm White's color temperature and brightness, per light. Opt-in: the
+# defaults (2700K, 100%) are what every light did before these existed.
+# 2200K is the amber end: draws the fewest insects and adds the least
+# light pollution for an all-night safety light.
+CONF_WARMWHITE_KELVIN = "warmwhite_kelvin"
+CONF_WARMWHITE_BRIGHTNESS = "warmwhite_brightness"
+WARMWHITE_KELVIN_OPTIONS = (2200, 2700, 3000, 4000)
+WARMWHITE_BRIGHTNESS_MIN = 5
+WARMWHITE_BRIGHTNESS_MAX = 100
 
 # Sunset-synced fade-in: ChromaCal itself fires a warm-white ramp starting
 # this many minutes before sunset, replacing the job a standalone
@@ -311,6 +320,8 @@ DEFAULT_END_TIME = "23:00"
 DEFAULT_FADE_IN = 30
 DEFAULT_FADE_OUT = 120
 DEFAULT_WARMWHITE_TIME = "22:00"
+DEFAULT_WARMWHITE_KELVIN = 2700  # same value as scheduling.engine.WARMWHITE_DEFAULT_KELVIN
+DEFAULT_WARMWHITE_BRIGHTNESS = 100
 DEFAULT_VERIFY_RETRY_COUNT = 2
 DEFAULT_VERIFY_CHECK_DELAY = 180
 DEFAULT_SUNSET_FADE_OFFSET_MIN = 30

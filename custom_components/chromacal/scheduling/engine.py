@@ -124,11 +124,10 @@ class LightConfig:
     every caller that needs "this light's resolved config" already reads
     from here (sensor.py included, for display -- see verify_off_enabled).
 
-    warmwhite_kelvin and warmwhite_color aren't collected by any
-    setup form -- they exist
-    here so build_fire_command() has an honest, named dependency instead of
-    a magic number buried in command-construction logic, matching v1's
-    warmwhiteKelvin/warmwhiteColor fields and their same defaults.
+    warmwhite_kelvin and warmwhite_brightness_pct come from the light's
+    settings (2.14.2+); warmwhite_color still isn't collected by any form
+    and exists so build_fire_command() has an honest, named dependency
+    instead of a magic number, matching v1's warmwhiteColor field.
     """
 
     name: str = ""
@@ -145,6 +144,9 @@ class LightConfig:
     fade_in: int = 30
     fade_out: int = 120
     warmwhite_kelvin: int = WARMWHITE_DEFAULT_KELVIN
+    # Percent (1-100) for the overnight Warm White only; the sunset fade
+    # and the "default" fallback keep their own brightness.
+    warmwhite_brightness_pct: int = 100
     warmwhite_color: str | None = None
     verify_enabled: bool = True
     verify_retry_count: int = 2

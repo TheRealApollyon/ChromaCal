@@ -32,6 +32,8 @@
           "sunset_fade_duration_sec": "Fade-in duration (seconds)",
           "warmwhite_time": "Warm white cutoff time",
           "warmwhite_enabled": "Enable warm white cutoff",
+          "warmwhite_kelvin": "Warm white color",
+          "warmwhite_brightness": "Warm white brightness",
           "verify_enabled": "Verify on/off after firing",
           "verify_retry_count": "Retry attempts",
           "verify_check_delay": "Initial check delay (seconds)",
@@ -90,6 +92,8 @@
             "sunset_fade_duration_sec": "Fade-in duration (seconds)",
             "warmwhite_time": "Warm white cutoff time",
             "warmwhite_enabled": "Enable warm white cutoff",
+            "warmwhite_kelvin": "Warm white color",
+            "warmwhite_brightness": "Warm white brightness",
             "verify_enabled": "Verify on/off after firing",
             "verify_retry_count": "Retry attempts",
             "verify_check_delay": "Initial check delay (seconds)",
@@ -115,6 +119,8 @@
             "sunset_fade_duration_sec": "Fade-in duration (seconds)",
             "warmwhite_time": "Warm white cutoff time",
             "warmwhite_enabled": "Enable warm white cutoff",
+            "warmwhite_kelvin": "Warm white color",
+            "warmwhite_brightness": "Warm white brightness",
             "verify_enabled": "Verify on/off after firing",
             "verify_retry_count": "Retry attempts",
             "verify_check_delay": "Initial check delay (seconds)",
@@ -381,6 +387,16 @@
           "name": "Event ID",
           "description": "The custom event's id."
         }
+      }
+    }
+  },
+  "selector": {
+    "warmwhite_kelvin": {
+      "options": {
+        "2200": "2200K: amber, fewest bugs and least glare",
+        "2700": "2700K: warm white (like a classic bulb)",
+        "3000": "3000K: soft white",
+        "4000": "4000K: neutral white"
       }
     }
   }

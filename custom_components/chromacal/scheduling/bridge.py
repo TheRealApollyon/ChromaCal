@@ -14,8 +14,24 @@ from __future__ import annotations
 
 from typing import Any
 
-from .engine import LightConfig, ScheduleConfig
+from .engine import WARMWHITE_DEFAULT_KELVIN, LightConfig, ScheduleConfig
 from .models import CustomEvent
+
+# Bounds for a stored Warm White setting. Anything outside them (or not a
+# number) falls back to the default instead of sending a bulb something odd:
+# the form only offers valid values, so this only guards hand-edited or
+# corrupted storage.
+_KELVIN_RANGE = (1500, 6500)
+_BRIGHTNESS_PCT_RANGE = (1, 100)
+
+
+def _int_in_range(value: Any, bounds: tuple[int, int], default: int) -> int:
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        return default
+    low, high = bounds
+    return number if low <= number <= high else default
 
 
 def build_schedule_config(
@@ -52,9 +68,10 @@ def build_schedule_config(
 def build_light_config(light_data: dict[str, Any]) -> LightConfig:
     """Build a LightConfig from one entry in a config entry's `lights` list.
 
-    start_offset, warmwhite_kelvin, and warmwhite_color aren't
-    collected by the setup form, so they default rather than reading
-    config keys that don't exist. fade_in/fade_out ARE collected by the wizard and read
+    start_offset and warmwhite_color aren't collected by the setup form,
+    so they default rather than reading config keys that don't exist.
+    warmwhite_kelvin/warmwhite_brightness are (2.14.2+); lights saved
+    before then don't have them and get the old behavior (2700K, 100%). fade_in/fade_out ARE collected by the wizard and read
     here for real.
     """
     return LightConfig(
@@ -66,6 +83,12 @@ def build_light_config(light_data: dict[str, Any]) -> LightConfig:
         start_offset=0,
         warmwhite_enabled=light_data.get("warmwhite_enabled", True),
         warmwhite_time=light_data.get("warmwhite_time"),
+        warmwhite_kelvin=_int_in_range(
+            light_data.get("warmwhite_kelvin"), _KELVIN_RANGE, WARMWHITE_DEFAULT_KELVIN
+        ),
+        warmwhite_brightness_pct=_int_in_range(
+            light_data.get("warmwhite_brightness"), _BRIGHTNESS_PCT_RANGE, 100
+        ),
         fade_in=light_data.get("fade_in", 30),
         fade_out=light_data.get("fade_out", 120),
         verify_enabled=light_data.get("verify_enabled", True),

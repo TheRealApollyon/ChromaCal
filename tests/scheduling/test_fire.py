@@ -28,6 +28,31 @@ def test_warmwhite_key_uses_kelvin_default_when_no_color_or_kelvin_configured():
     assert cmd.service_data["transition"] == 30  # max(fade_in=30, 30)
 
 
+def test_warmwhite_uses_the_lights_own_kelvin_and_brightness():
+    light = LightConfig(
+        name="Porch", fade_in=30, warmwhite_kelvin=2200, warmwhite_brightness_pct=20
+    )
+    cmd = build_fire_command("warmwhite", light, [], NOW)
+    assert cmd.service_data["color_temp_kelvin"] == 2200
+    assert cmd.service_data["brightness"] == 51  # 20% of 255
+
+
+def test_warmwhite_brightness_never_rounds_down_to_off():
+    light = LightConfig(name="Porch", warmwhite_brightness_pct=0)  # 0 = unset -> 100%
+    assert build_fire_command("warmwhite", light, [], NOW).service_data["brightness"] == 255
+    light = LightConfig(name="Porch", warmwhite_brightness_pct=1)
+    assert build_fire_command("warmwhite", light, [], NOW).service_data["brightness"] >= 1
+
+
+def test_warmwhite_brightness_only_dims_the_overnight_warm_white():
+    """The sunset fade-in still ramps to full brightness; the setting is for
+    the all-night safety light after the cutoff."""
+    light = LightConfig(name="Porch", warmwhite_kelvin=2200, warmwhite_brightness_pct=20)
+    cmd = build_fire_command("sunset_fade", light, [], NOW)
+    assert cmd.service_data["color_temp_kelvin"] == 2200
+    assert cmd.service_data["brightness"] == 255
+
+
 def test_warmwhite_key_prefers_explicit_color_over_kelvin():
     light = LightConfig(name="Porch", fade_in=30, warmwhite_color="#FF0000")
     cmd = build_fire_command("warmwhite", light, [], NOW)

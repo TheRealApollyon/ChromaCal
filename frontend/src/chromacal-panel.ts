@@ -15,7 +15,8 @@ import { nativeThemeVars, presetThemeVars, PRESET_IDS, PRESET_LABELS, type Prese
 import {
   addMinutesToHHMM,
   buildTimelineMarks,
-  WARM_WHITE_PREVIEW,
+  kelvinToHex,
+  warmWhitePreview,
   warmWhiteSpan,
   displayRange,
   displayTime,
@@ -1243,7 +1244,8 @@ export class ChromaCalPanel extends LitElement {
     if (isOn) {
       const rgb = state.attributes.rgb_color as number[] | undefined;
       if (Array.isArray(rgb) && rgb.length === 3) return { color: rgbToHex(rgb), isOn };
-      if (state.attributes.color_temp_kelvin != null) return { color: WARM_WHITE_PREVIEW.color, isOn };
+      const kelvin = state.attributes.color_temp_kelvin as number | null | undefined;
+      if (kelvin != null) return { color: kelvinToHex(kelvin), isOn };
     }
     // The color the schedule says is firing; otherwise the event's first color.
     const liveIndex = light.activeColorEvent === light.currentEventName ? light.activeColorIndex : null;
@@ -1454,8 +1456,8 @@ export class ChromaCalPanel extends LitElement {
                         nowWindowMin < hhmmToWindowMinutes(warmSpan.endTime);
                       return html`<div
                         class="timeline-seg warm ${isCurrent ? "current" : ""}"
-                        style="left:${leftPct}%; width:${widthPct}%; background:${WARM_WHITE_PREVIEW.color}"
-                        title="${WARM_WHITE_PREVIEW.label} (${displayRange(warmSpan.startTime, warmSpan.endTime)})"
+                        style="left:${leftPct}%; width:${widthPct}%; background:${warmWhitePreview(light).color}"
+                        title="${warmWhitePreview(light).label} (${displayRange(warmSpan.startTime, warmSpan.endTime)})"
                       ></div>`;
                     })()
                   : nothing}
@@ -1709,15 +1711,12 @@ export class ChromaCalPanel extends LitElement {
     }
     // Always shown, unlike the point row above which only appears when
     // enabled -- matches v1's own featRow() for Warm White, which renders
-    // unconditionally right after its conditional schedRow(). v1's own
-    // label is Kelvin-descriptive ("Warm White (2700K)"); that value isn't
-    // exposed by the backend yet (warmwhite_kelvin has no config
-    // flow field -- same reason it was already left out of this list
-    // entirely in an earlier pass), so this stays a plain "Warm White"
-    // rather than fabricate a Kelvin reading nothing configures.
+    // unconditionally right after its conditional schedRow(). Labeled
+    // with the light's own Kelvin (and brightness when dimmed), like v1's
+    // "Warm White (2700K)".
     rows.push({
       kind: "feature",
-      label: "Warm White",
+      label: warmWhitePreview(light).label,
       value: light.warmwhiteTime !== null ? displayTime(light.warmwhiteTime) : "—",
       isOn: light.warmwhiteEnabled,
     });

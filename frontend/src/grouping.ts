@@ -81,6 +81,10 @@ export interface LightCardModel {
   fadeOut: number | null;
   warmwhiteTime: string | null;
   warmwhiteEnabled: boolean;
+  /** Warm White's own color temperature and brightness (percent); null
+   * when the schedule sensor predates the per-light setting. */
+  warmwhiteKelvin: number | null;
+  warmwhiteBrightness: number | null;
   verifyEnabled: boolean;
   /** Fixed clock-time off-check (distinct from verifyEnabled above, which
    * checks shortly after any fire) -- this pass only displays the toggle
@@ -391,6 +395,8 @@ export function buildViewModel(hass: HomeAssistant): PanelViewModel {
       fadeOut: (scheduleAttrs.fade_out as number) ?? null,
       warmwhiteTime: (scheduleAttrs.warmwhite_time as string) ?? null,
       warmwhiteEnabled: (scheduleAttrs.warmwhite_enabled as boolean) ?? false,
+      warmwhiteKelvin: (scheduleAttrs.warmwhite_kelvin as number) ?? null,
+      warmwhiteBrightness: (scheduleAttrs.warmwhite_brightness as number) ?? null,
       verifyEnabled: (scheduleAttrs.verify_enabled as boolean) ?? false,
       verifyOffEnabled: (scheduleAttrs.verify_off_enabled as boolean) ?? false,
       sunsetFadeEnabled: (scheduleAttrs.sunset_fade_enabled as boolean) ?? false,
