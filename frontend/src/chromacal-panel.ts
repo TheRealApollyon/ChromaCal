@@ -1242,9 +1242,18 @@ export class ChromaCalPanel extends LitElement {
     const state = this.hass?.states[light.lightEntity];
     const isOn = state?.state === "on";
     if (isOn) {
-      const rgb = state.attributes.rgb_color as number[] | undefined;
+      // A light group (ZHA groups included) can report the color it was
+      // just told to show before its bulbs get there, so the orb ran ahead
+      // of the house view during a change. Read the first member bulb
+      // that's on instead, like the house view's markers do.
+      const members = state.attributes.entity_id;
+      const member = Array.isArray(members)
+        ? members.map((id) => this.hass?.states[String(id)]).find((s) => s?.state === "on")
+        : undefined;
+      const source = member ?? state;
+      const rgb = source.attributes.rgb_color as number[] | undefined;
       if (Array.isArray(rgb) && rgb.length === 3) return { color: rgbToHex(rgb), isOn };
-      const kelvin = state.attributes.color_temp_kelvin as number | null | undefined;
+      const kelvin = source.attributes.color_temp_kelvin as number | null | undefined;
       if (kelvin != null) return { color: kelvinToHex(kelvin), isOn };
     }
     // The color the schedule says is firing; otherwise the event's first color.
