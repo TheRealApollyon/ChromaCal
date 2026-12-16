@@ -28,6 +28,10 @@ _PERSONAL_ICONS = {
 
 _EPS = 1e-9
 
+# Warm White's color temperature. 2700K is what "warm white" means on a bulb
+# box; the old 250-mired (4000K) default was a neutral white.
+WARMWHITE_DEFAULT_KELVIN = 2700
+
 
 def _month_day_in(year: int, month: int, day: int) -> date:
     """Feb 29 becomes Feb 28 in non-leap years."""
@@ -120,7 +124,7 @@ class LightConfig:
     every caller that needs "this light's resolved config" already reads
     from here (sensor.py included, for display -- see verify_off_enabled).
 
-    warmwhite_kelvin_mireds and warmwhite_color aren't collected by any
+    warmwhite_kelvin and warmwhite_color aren't collected by any
     setup form -- they exist
     here so build_fire_command() has an honest, named dependency instead of
     a magic number buried in command-construction logic, matching v1's
@@ -140,7 +144,7 @@ class LightConfig:
     warmwhite_time: str | None = "22:00"
     fade_in: int = 30
     fade_out: int = 120
-    warmwhite_kelvin_mireds: int = 250
+    warmwhite_kelvin: int = WARMWHITE_DEFAULT_KELVIN
     warmwhite_color: str | None = None
     verify_enabled: bool = True
     verify_retry_count: int = 2

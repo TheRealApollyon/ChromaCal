@@ -52,7 +52,7 @@ def build_schedule_config(
 def build_light_config(light_data: dict[str, Any]) -> LightConfig:
     """Build a LightConfig from one entry in a config entry's `lights` list.
 
-    start_offset, warmwhite_kelvin_mireds, and warmwhite_color aren't
+    start_offset, warmwhite_kelvin, and warmwhite_color aren't
     collected by the setup form, so they default rather than reading
     config keys that don't exist. fade_in/fade_out ARE collected by the wizard and read
     here for real.

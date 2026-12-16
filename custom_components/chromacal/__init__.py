@@ -401,6 +401,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ChromaCalConfigEntry) ->
     await coordinator.async_check_emergency_breadcrumb()
 
     async def _recheck_color_cycle(_now) -> None:
+        # Schedule changes first (Warm White, Lights Off, a new event), so
+        # they fire within about a minute instead of on the 5-minute refresh.
+        await coordinator.async_check_schedule_due(dt_util.now())
         await coordinator.async_recheck_color_cycle(dt_util.now())
 
     entry.async_on_unload(

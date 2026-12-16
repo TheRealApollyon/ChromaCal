@@ -78,7 +78,7 @@ No naming or labeling is needed in the model: ChromaCal lights up whatever small
 
 ### Dashboard card
 
-ChromaCal also adds a compact card for any dashboard: each light with an orb in tonight's colors, its name and current event. In the dashboard editor, choose **Add card** and search for **ChromaCal**, or in YAML:
+ChromaCal also adds a compact card for any dashboard: each light with an orb in the color it's showing right now (tonight's color, dimmed, while it's off), its name and current event. In the dashboard editor, choose **Add card** and search for **ChromaCal**, or in YAML:
 
 ```yaml
 type: custom:chromacal-card
@@ -135,7 +135,7 @@ Color-temperature-only lights get warm white and Force White; event colors are a
 
 - **Lights turn off before midnight.** The schedule covers one evening, so the off time has to be before 00:00.
 - **Some bulbs show paler colors.** ChromaCal sends RGB colors. Bulbs that only accept xy color (some Innr and other Zigbee bulbs) can look washed out, especially purples. Native xy support is planned.
-- **Warm white is fixed at 4000K** for the warm-white cutoff. Force White lets you pick any temperature.
+- **Warm white is fixed at 2700K** (a true warm white) for the warm-white cutoff. Force White lets you pick any temperature.
 - **Islamic dates are calculated estimates** and can differ by a day from local moon sighting.
 - **One ChromaCal per Home Assistant**, with any number of lights.
 

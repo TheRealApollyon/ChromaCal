@@ -109,7 +109,7 @@ async def test_force_white_without_kelvin_still_uses_configured_mireds(hass, fre
     await hass.async_block_till_done()
 
     assert len(turn_on_calls) == 1
-    assert turn_on_calls[0].data["color_temp_kelvin"] == 4000  # 250 mireds, the real default
+    assert turn_on_calls[0].data["color_temp_kelvin"] == 2700  # the default Warm White
 
 
 async def test_force_white_service_is_registered_and_dispatches(hass, freezer):

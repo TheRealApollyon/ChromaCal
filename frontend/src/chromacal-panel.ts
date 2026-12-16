@@ -27,7 +27,7 @@ import {
   formatFadeSeconds,
   formatHour,
   hhmmToWindowMinutes,
-  hourToWindowMinutes,
+  nightNowMinutes,
   segmentPosition,
   timelineView,
   fadeInSpan,
@@ -91,9 +91,11 @@ const COLOR_OVERRIDE_DURATION_OPTIONS: { value: number; label: string }[] = [
   { value: 0, label: "Until I turn it off" },
 ];
 
-/** Force White's original fixed hold, still the default. The picker reuses
- * Color Override's duration options, including "Until I turn it off". */
-const FORCE_WHITE_DEFAULT_HOLD = 30;
+/** Force White holds until it's turned off unless a shorter hold is picked
+ * (0 = "Until I turn it off"), the same as the Force White button entity.
+ * The full light card's only Force White is the Quick Controls one, so a
+ * single tap there must give white that stays. */
+const FORCE_WHITE_DEFAULT_HOLD = 0;
 
 const MONTH_NAMES = [
   "January", "February", "March", "April", "May", "June",
@@ -151,6 +153,10 @@ function hexToRgba(hex: string, alpha: number): string {
   const g = (value >> 8) & 255;
   const b = value & 255;
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+function rgbToHex(rgb: number[]): string {
+  return `#${rgb.map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, "0")).join("")}`;
 }
 
 @customElement("chromacal-panel")
@@ -1225,17 +1231,28 @@ export class ChromaCalPanel extends LitElement {
     `;
   }
 
-  /** Orb style: an *active* color (a real segment color) always wins and
-   * is rendered as-is -- that's live data, not decoration. With no active
-   * color, the orb falls back to a neutral fill with a themed ring driven
-   * by --cc-accent (HA's --primary-color by default), never a hardcoded
-   * hue. */
-  private _renderOrb(light: LightCardModel, size: "full" | "compact") {
-    // The color actually firing when the backend reports one for this
-    // event; otherwise the event's first color, as before.
+  /** The orb shows what the light is really showing whenever it's on --
+   * read from the light's own state, like the house view -- so Force White,
+   * Warm White, Emergency Mode and manual changes all show up. While the
+   * light is off it previews tonight's scheduled color, dimmed so it never
+   * reads as "on". With no color at all it falls back to a neutral fill
+   * with a themed ring (--cc-accent), never a hardcoded hue. */
+  private _orbColor(light: LightCardModel): { color: string | undefined; isOn: boolean } {
+    const state = this.hass?.states[light.lightEntity];
+    const isOn = state?.state === "on";
+    if (isOn) {
+      const rgb = state.attributes.rgb_color as number[] | undefined;
+      if (Array.isArray(rgb) && rgb.length === 3) return { color: rgbToHex(rgb), isOn };
+      if (state.attributes.color_temp_kelvin != null) return { color: WARM_WHITE_PREVIEW.color, isOn };
+    }
+    // The color the schedule says is firing; otherwise the event's first color.
     const liveIndex = light.activeColorEvent === light.currentEventName ? light.activeColorIndex : null;
-    const activeColor = light.currentColors[liveIndex ?? 0];
-    const spinning = light.currentColors.length >= SPINNING_COLOR_THRESHOLD;
+    return { color: light.currentColors[liveIndex ?? 0], isOn };
+  }
+
+  private _renderOrb(light: LightCardModel, size: "full" | "compact") {
+    const { color: activeColor, isOn } = this._orbColor(light);
+    const spinning = isOn && !light.overrideSource && light.currentColors.length >= SPINNING_COLOR_THRESHOLD;
     // Highlight opacity and glow alpha/blur values are pulled directly from
     // v1's own setOrb(), scaled down from its 84px
     // orb to this component's 64px/32px sizes -- real rendered ground
@@ -1248,7 +1265,11 @@ export class ChromaCalPanel extends LitElement {
           0.208,
         )};`
       : "";
-    return html`<div class="orb ${size} ${spinning ? "spinning" : ""}" style=${style}></div>`;
+    return html`<div
+      class="orb ${size} ${spinning ? "spinning" : ""} ${isOn ? "" : "idle"}"
+      style=${style}
+      title=${isOn ? "What this light is showing now" : "Light is off -- showing tonight's color"}
+    ></div>`;
   }
 
   /** Shared by the full panel and the compact card (ChromaCalCard below) --
@@ -1367,12 +1388,13 @@ export class ChromaCalPanel extends LitElement {
             </button>`
           : this._renderCompactContent(light)}
         ${light.forceWhiteEntityId
-          ? html`<button
-              class="force-white-btn"
-              @click=${() => this._pressButton(light.forceWhiteEntityId)}
-            >
-              Force White
-            </button>`
+          ? light.overrideSource === "force_white"
+            ? html`<button class="force-white-btn active" @click=${() => this._resumeLight(light.lightEntity)}>
+                Stop White
+              </button>`
+            : html`<button class="force-white-btn" @click=${() => this._fireForceWhiteCustom(light.lightEntity)}>
+                Force White
+              </button>`
           : nothing}
       </div>`;
     }
@@ -1383,7 +1405,7 @@ export class ChromaCalPanel extends LitElement {
     const twoRows = marks.some((mark) => mark.row === 1 && !mark.bare);
     const fade = fadeInSpan(light);
     const warmSpan = warmWhiteSpan(light);
-    const nowWindowMin = hourToWindowMinutes(nowHour);
+    const nowWindowMin = nightNowMinutes(light, nowHour);
 
     return html`
       <div class="light-card" data-light-entity=${light.lightEntity}>
@@ -1407,14 +1429,6 @@ export class ChromaCalPanel extends LitElement {
                 >`
               : nothing}
           </div>
-          ${light.forceWhiteEntityId
-            ? html`<button
-                class="force-white-btn"
-                @click=${() => this._pressButton(light.forceWhiteEntityId)}
-              >
-                Force White
-              </button>`
-            : nothing}
         </div>
         ${this._renderColorBreakdown(light)}
         ${light.segments.length > 0
@@ -1641,7 +1655,7 @@ export class ChromaCalPanel extends LitElement {
   }
 
   private _renderScheduleList(light: LightCardModel, nowHour: number) {
-    const nowWindowMin = hourToWindowMinutes(nowHour);
+    const nowWindowMin = nightNowMinutes(light, nowHour);
     const point = (label: string, time: string): ScheduleRow => ({
       kind: "point",
       label,
@@ -1697,7 +1711,7 @@ export class ChromaCalPanel extends LitElement {
     // enabled -- matches v1's own featRow() for Warm White, which renders
     // unconditionally right after its conditional schedRow(). v1's own
     // label is Kelvin-descriptive ("Warm White (2700K)"); that value isn't
-    // exposed by the backend yet (warmwhite_kelvin_mireds has no config
+    // exposed by the backend yet (warmwhite_kelvin has no config
     // flow field -- same reason it was already left out of this list
     // entirely in an earlier pass), so this stays a plain "Warm White"
     // rather than fabricate a Kelvin reading nothing configures.
@@ -1729,8 +1743,8 @@ export class ChromaCalPanel extends LitElement {
       isOn: light.verifyOffEnabled,
     });
 
-    const untilWarm = light.warmwhiteEnabled ? formatCountdown(nowHour, warmCutover) : null;
-    const untilOff = formatCountdown(nowHour, light.scheduleEndTime);
+    const untilWarm = light.warmwhiteEnabled ? formatCountdown(nowWindowMin, warmCutover) : null;
+    const untilOff = formatCountdown(nowWindowMin, light.scheduleEndTime);
 
     return html`
       <div class="schedule-list">
@@ -2224,9 +2238,14 @@ export class ChromaCalPanel extends LitElement {
         flex-shrink: 0;
       }
 
-      .force-white-btn:hover {
+      .force-white-btn:hover,
+      .force-white-btn.active {
         border-color: var(--cc-accent);
         color: var(--cc-accent);
+      }
+
+      .force-white-btn.active {
+        box-shadow: 0 0 0 1px var(--cc-accent) inset;
       }
 
       /* ── Signature orb -- see _renderOrb()'s comment for the real-color-
@@ -2237,6 +2256,11 @@ export class ChromaCalPanel extends LitElement {
         flex-shrink: 0;
         transition: background 0.8s, box-shadow 0.8s;
         box-shadow: 0 0 0 2px var(--cc-accent) inset;
+      }
+
+      .orb.idle {
+        opacity: 0.4;
+        filter: saturate(0.6);
       }
 
       .orb.full {

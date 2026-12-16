@@ -297,3 +297,69 @@ async def test_force_fire_one_lights_failure_does_not_block_the_others(hass, fre
     error_records = [r for r in caplog.records if r.levelno >= logging.ERROR]
     assert any("light.back_yard" in r.getMessage() for r in error_records)
     assert any("force-fire failed" in r.getMessage() for r in error_records)
+
+
+async def _establish_event_at_nine_pm(hass, freezer, entry_id: str):
+    """Shared setup: July 4 at 21:00, first refresh observes, second fires
+    the event color. Returns (coordinator, turn_on_calls)."""
+    freezer.move_to("2026-07-04 21:00:00-05:00")
+    await hass.config.async_set_time_zone("America/Chicago")
+    turn_on_calls = async_mock_service(hass, "light", "turn_on")
+    entry = await _setup_entry(hass, entry_id)
+    hass.states.async_set(
+        "sun.sun", "below_horizon", {"next_setting": "2026-07-06T01:00:00+00:00"}
+    )
+    coordinator = entry.runtime_data
+    coordinator.sunset_hour = None
+    coordinator.sunset_date = None
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert len(turn_on_calls) == 1  # the event color
+    return coordinator, turn_on_calls
+
+
+async def test_schedule_check_fires_warm_white_within_a_minute(hass, freezer):
+    """The once-a-minute check fires Warm White right after its time,
+    without waiting for the 5-minute refresh (real report: lights took
+    4-5 minutes to switch to warm white)."""
+    coordinator, turn_on_calls = await _establish_event_at_nine_pm(
+        hass, freezer, "test_schedule_check_ww"
+    )
+
+    freezer.move_to("2026-07-04 22:00:30-05:00")  # warmwhite_time is 22:00
+    await coordinator.async_check_schedule_due(dt_util.now())
+    await hass.async_block_till_done()
+
+    assert len(turn_on_calls) == 2
+    call = turn_on_calls[1]
+    assert call.data["entity_id"] == LIGHT_ENTITY
+    assert "color_temp_kelvin" in call.data
+    assert "rgb_color" not in call.data
+
+
+async def test_schedule_check_does_nothing_when_nothing_is_due(hass, freezer):
+    """No key change -> no refresh at all, so the minute check stays cheap."""
+    coordinator, turn_on_calls = await _establish_event_at_nine_pm(
+        hass, freezer, "test_schedule_check_idle"
+    )
+
+    with patch.object(coordinator, "async_refresh") as refresh:
+        await coordinator.async_check_schedule_due(dt_util.now())
+    refresh.assert_not_called()
+    assert len(turn_on_calls) == 1
+
+
+async def test_schedule_check_leaves_an_overridden_light_alone(hass, freezer):
+    """Force White (or any override) keeps the light even when Warm White
+    comes due during the minute check."""
+    coordinator, turn_on_calls = await _establish_event_at_nine_pm(
+        hass, freezer, "test_schedule_check_override"
+    )
+
+    freezer.move_to("2026-07-04 22:00:30-05:00")
+    with (
+        patch.object(coordinator, "_is_overridden", return_value=True),
+        patch.object(coordinator, "async_refresh") as refresh,
+    ):
+        await coordinator.async_check_schedule_due(dt_util.now())
+    refresh.assert_not_called()

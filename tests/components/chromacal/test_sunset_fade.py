@@ -109,7 +109,7 @@ async def test_sunset_fade_enabled_fires_the_ramp_before_sunset(hass, freezer):
     assert len(turn_on_calls) == 1
     call = turn_on_calls[0]
     assert call.data["entity_id"] == FRONT_ENTITY
-    assert call.data["color_temp_kelvin"] == 4000  # default 250 mireds
+    assert call.data["color_temp_kelvin"] == 2700  # default Warm White
     assert call.data["brightness"] == 255
     assert call.data["transition"] == 1800  # the configured duration, not fade_in
 

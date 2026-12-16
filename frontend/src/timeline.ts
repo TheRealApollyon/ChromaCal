@@ -34,42 +34,101 @@ export function hhmmToWindowMinutes(hhmm: string): number {
 export interface TimelineView {
   startMin: number;
   spanMin: number;
+  /** When set, the bar is drawn in two scales: now through breakMin (the
+   * quiet daytime before the evening) is squeezed into the first breakPct
+   * of the bar, and the evening gets the rest. */
+  breakMin?: number;
+  breakPct?: number;
 }
 
-/** Time left on the bar after Lights Off, and the longest the bar can be. */
-const VIEW_TAIL_MIN = 90;
+/** Time left on the bar after the last thing tonight, and the bar's length
+ * when there's no Lights Off time to run to. */
+const VIEW_TAIL_MIN = 20;
+/** The quiet time before the evening takes VIEW_QUIET_BASE_PCT of the bar
+ * plus VIEW_QUIET_PCT_PER_HOUR for each hour still to go (about 30% at
+ * midnight, 14% early afternoon), so the evening slides in through the day
+ * instead of sitting in a thin strip. The evening's part of the bar starts
+ * VIEW_LEAD_MIN before its first event. */
+const VIEW_QUIET_BASE_PCT = 10;
+const VIEW_QUIET_PCT_PER_HOUR = 1.25;
+const VIEW_LEAD_MIN = 20;
 const VIEW_MAX_SPAN_MIN = 12 * 60;
 const VIEW_MIN_SPAN_MIN = 30;
 
-/** "Now", in window minutes, but read as today when it's daytime. The
- * window basis treats anything before 16:00 as tomorrow, which is right
- * after midnight but wrong at 13:00 (that's before tonight, not after it).
- * Anything past the end of the night window (08:00) is today's daytime. */
-export function nowViewMinutes(nowHour: number): number {
-  const nowMin = hourToWindowMinutes(nowHour);
-  return nowMin >= WINDOW_START_MIN + WINDOW_SPAN_MIN ? nowMin - 24 * 60 : nowMin;
+/** "Now", in window minutes, for the night this card is showing.
+ *
+ * The window basis treats anything before 16:00 as "after midnight". That
+ * is only right while last night's lights are still running (Lights Off
+ * after midnight). Once they're off, the schedule the backend sends is
+ * already tonight's (it's built from today's date), so the morning and
+ * the daytime read as plain minutes, before everything on tonight's bar. */
+export function nightNowMinutes(light: LightCardModel, nowHour: number): number {
+  const clockMin = Math.round(nowHour * 60) % (24 * 60);
+  if (clockMin >= WINDOW_START_MIN) return clockMin;
+  const wrapped = clockMin + 24 * 60;
+  const endMin = light.scheduleEndTime !== null ? hhmmToWindowMinutes(light.scheduleEndTime) : null;
+  return endMin !== null && wrapped < endMin ? wrapped : clockMin;
 }
 
-/** Like v1: the bar starts at now and runs to a little past Lights Off,
- * so the part of the night that has passed slides off the left edge.
- * Once Lights Off is behind us there is nothing left to slide through,
- * so the bar shows tonight as it ran, from the first color to Lights Off. */
-export function timelineView(light: LightCardModel, nowHour: number): TimelineView {
-  const nowMin = nowViewMinutes(nowHour);
-  const endMin = light.scheduleEndTime !== null ? hhmmToWindowMinutes(light.scheduleEndTime) : null;
+/** Verify Off checks this long after Lights Off (matches the backend). */
+export const VERIFY_OFF_DELAY_MIN = 30;
 
-  if (endMin !== null && nowMin >= endMin && light.segments.length > 0) {
+/** The last thing on tonight's bar: the Verify Off check when that's on,
+ * otherwise Lights Off. Null when there's no Lights Off time. */
+function lastEventMinutes(light: LightCardModel): number | null {
+  if (light.scheduleEndTime === null) return null;
+  const endMin = hhmmToWindowMinutes(light.scheduleEndTime);
+  return light.verifyOffEnabled ? endMin + VERIFY_OFF_DELAY_MIN : endMin;
+}
+
+/** Like v1: the bar always starts at now and runs to just past the last
+ * thing tonight (the Verify Off check, or Lights Off), so the day slides
+ * off the left edge as it goes -- in the morning the evening sits at the
+ * right and moves left through the day. Once that last thing has passed
+ * (before midnight) there is nothing left to slide through, so the bar
+ * shows tonight as it ran. */
+export function timelineView(light: LightCardModel, nowHour: number): TimelineView {
+  const nowMin = nightNowMinutes(light, nowHour);
+  const endMin = light.scheduleEndTime !== null ? hhmmToWindowMinutes(light.scheduleEndTime) : null;
+  const lastMin = lastEventMinutes(light);
+
+  if (endMin !== null && lastMin !== null && nowMin >= lastMin && light.segments.length > 0) {
     const firstMin = Math.min(...light.segments.map((s) => hhmmToWindowMinutes(s.startTime)));
     return { startMin: firstMin, spanMin: Math.max(endMin - firstMin, VIEW_MIN_SPAN_MIN) };
   }
 
-  const lastMin = endMin ?? nowMin + VIEW_MAX_SPAN_MIN;
-  const spanMin = Math.min(lastMin + VIEW_TAIL_MIN - nowMin, VIEW_MAX_SPAN_MIN);
-  return { startMin: nowMin, spanMin: Math.max(spanMin, VIEW_MIN_SPAN_MIN) };
+  const spanMin = Math.max(lastMin !== null ? lastMin + VIEW_TAIL_MIN - nowMin : VIEW_MAX_SPAN_MIN, VIEW_MIN_SPAN_MIN);
+  const view: TimelineView = { startMin: nowMin, spanMin };
+
+  // Hours of nothing before the evening would push the evening into a thin
+  // strip at the right. Squeeze that quiet stretch instead; as the evening
+  // gets close the squeeze fades out and the bar is one scale again.
+  const fade = fadeInSpan(light);
+  const firstEvent = fade?.startTime ?? light.segments[0]?.startTime;
+  if (firstEvent !== undefined) {
+    const breakMin = hhmmToWindowMinutes(firstEvent) - VIEW_LEAD_MIN;
+    const quietPct = ((breakMin - nowMin) / spanMin) * 100;
+    const maxPct = VIEW_QUIET_BASE_PCT + VIEW_QUIET_PCT_PER_HOUR * ((breakMin - nowMin) / 60);
+    if (breakMin > nowMin && quietPct > maxPct) {
+      view.breakMin = breakMin;
+      view.breakPct = maxPct;
+    }
+  }
+  return view;
 }
 
 function windowMinutesToPct(windowMinutes: number, view: TimelineView): number {
-  return Math.max(0, Math.min(100, ((windowMinutes - view.startMin) / view.spanMin) * 100));
+  const endMin = view.startMin + view.spanMin;
+  let pct: number;
+  if (view.breakMin !== undefined && view.breakPct !== undefined) {
+    pct =
+      windowMinutes <= view.breakMin
+        ? ((windowMinutes - view.startMin) / (view.breakMin - view.startMin)) * view.breakPct
+        : view.breakPct + ((windowMinutes - view.breakMin) / (endMin - view.breakMin)) * (100 - view.breakPct);
+  } else {
+    pct = ((windowMinutes - view.startMin) / view.spanMin) * 100;
+  }
+  return Math.max(0, Math.min(100, pct));
 }
 
 /** Positions a HH:MM-HH:MM segment inside the view, wrapping anything
@@ -135,9 +194,9 @@ export function formatHour(hour: number): string {
  * countdown lines above the phase list. null if there's no target (the
  * relevant toggle is off) or it's already passed for tonight -- callers
  * render nothing in either case, not a stale/negative countdown. */
-export function formatCountdown(nowHour: number, targetHHMM: string | null): string | null {
+export function formatCountdown(nowMin: number, targetHHMM: string | null): string | null {
   if (targetHHMM === null) return null;
-  const diffMin = hhmmToWindowMinutes(targetHHMM) - hourToWindowMinutes(nowHour);
+  const diffMin = hhmmToWindowMinutes(targetHHMM) - nowMin;
   if (diffMin <= 0) return null;
   const h = Math.floor(diffMin / 60);
   const m = diffMin % 60;
@@ -234,9 +293,9 @@ export function effectiveWarmwhiteTime(light: LightCardModel): string | null {
 }
 
 /** What Warm White looks like on the timeline: the fire path's default
- * 250 mireds (4000K), as RGB. Warm White's color/kelvin isn't
+ * 2700K (WARMWHITE_DEFAULT_KELVIN), as RGB. Warm White's color/kelvin isn't
  * configurable yet, so this matches every light. */
-export const WARM_WHITE_PREVIEW = { color: "#FFD1A3", label: "Warm White (4000K)" };
+export const WARM_WHITE_PREVIEW = { color: "#FFB46B", label: "Warm White (2700K)" };
 
 /** The Warm White stretch between the effective cutover and Lights Off,
  * or null when Warm White is off or doesn't come before Lights Off. */
@@ -258,7 +317,7 @@ export function buildTimelineMarks(
   view: TimelineView,
   minGapPct = 9,
 ): TimelineMark[] {
-  const nowWindowMin = nowViewMinutes(nowHour);
+  const nowWindowMin = nightNowMinutes(light, nowHour);
   const raw: RawMark[] = [];
 
   // Latest-ending, not last-starting: a custom event running past Warm
@@ -284,6 +343,24 @@ export function buildTimelineMarks(
       });
     } else {
       raw.push({ label: "OFF", time: lastSegment.endTime, windowMinutes: lastEndWindowMin, emphasize: true, priority: 0 });
+    }
+  }
+
+  if (light.verifyOffEnabled && light.scheduleEndTime !== null) {
+    raw.push({
+      label: "CHECK",
+      time: addMinutesToHHMM(light.scheduleEndTime, VERIFY_OFF_DELAY_MIN),
+      windowMinutes: hhmmToWindowMinutes(light.scheduleEndTime) + VERIFY_OFF_DELAY_MIN,
+      emphasize: false,
+      priority: 2,
+    });
+  }
+
+  const fade = fadeInSpan(light);
+  if (fade) {
+    const fadeWindowMin = hhmmToWindowMinutes(fade.startTime);
+    if (fadeWindowMin > nowWindowMin) {
+      raw.push({ label: "FADE", time: fade.startTime, windowMinutes: fadeWindowMin, emphasize: false, priority: 2 });
     }
   }
 
@@ -367,5 +444,8 @@ export function fadeInSpan(light: LightCardModel): { startTime: string; endTime:
     const total = ((Math.round(windowMin) % 1440) + 1440) % 1440;
     return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
   };
-  return { startTime: toHHMM(startMin), endTime: first.startTime, color: first.colors[0] ?? "#888" };
+  // The sunset fade-in ramps up to warm white, and the colors come on at
+  // the end of it; a plain color fade-in ramps straight into the color.
+  const color = light.sunsetFadeEnabled ? WARM_WHITE_PREVIEW.color : (first.colors[0] ?? "#888");
+  return { startTime: toHHMM(startMin), endTime: first.startTime, color };
 }
