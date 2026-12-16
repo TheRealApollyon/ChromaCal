@@ -212,6 +212,16 @@ SERVICE_FIRE_COLOR_OVERRIDE = "fire_color_override"
 # Ends this light's Force White, Color Override or Test Tonight's Color and
 # goes back to the schedule -- the per-light counterpart of the Stop button.
 SERVICE_RESUME_LIGHT = "resume_light"
+# Stops Emergency Mode, like turning its switch off, but can go straight to
+# bright white instead of back to tonight's colors: after an emergency you
+# need to see. One command per light, so a button automation no longer
+# needs a delay between "stop emergency" and "force white" (a busy Zigbee
+# queue refused the second of those back-to-back commands).
+SERVICE_STOP_EMERGENCY = "stop_emergency"
+ATTR_THEN = "then"
+STOP_EMERGENCY_THEN_SCHEDULE = "schedule"
+STOP_EMERGENCY_THEN_WHITE = "white"
+STOP_EMERGENCY_WHITE_KELVIN = 6500
 
 ATTR_KELVIN = "kelvin"
 ATTR_COLOR = "color"

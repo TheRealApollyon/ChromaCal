@@ -1902,8 +1902,14 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
         # re-read state and write it, without re-running _async_update_data.
         self.async_update_listeners()
 
-    async def async_stop_emergency(self) -> None:
-        """Cancel Emergency Mode and resume the real schedule immediately."""
+    async def async_stop_emergency(self, then_white_kelvin: int | None = None) -> None:
+        """Cancel Emergency Mode and resume the real schedule immediately.
+
+        then_white_kelvin: go straight to Force White at this Kelvin,
+        held until turned off, instead of resuming the schedule. One
+        command per light: a resume followed by a separate Force White
+        went out back to back and a busy Zigbee queue refused the second.
+        """
         if not self.emergency_active:
             return
         self.emergency_active = False
@@ -1915,7 +1921,10 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
             self._entry,
             options={**self._entry.options, CONF_EMERGENCY_WAS_ACTIVE: False},
         )
-        _LOGGER.warning("ChromaCal: Emergency Mode cancelled -- resuming schedule")
+        _LOGGER.warning(
+            "ChromaCal: Emergency Mode cancelled -- %s",
+            "going to Force White" if then_white_kelvin is not None else "resuming schedule",
+        )
 
         light_entities = [ld[CONF_ENTITY] for ld in self.lights if ld.get(CONF_ENTITY)]
         for light_entity in light_entities:
@@ -1929,6 +1938,12 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
         # happened to flush it. async_force_fire() below only re-fires the
         # physical lights -- it never calls this itself.
         self.async_update_listeners()
+        if then_white_kelvin is not None:
+            for light_entity in light_entities:
+                await self.async_fire_force_white(
+                    light_entity, then_white_kelvin, duration_minutes=0
+                )
+            return
         await self.async_force_fire(light_entities)
 
     async def async_fire_force_white(

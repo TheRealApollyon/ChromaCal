@@ -193,6 +193,20 @@
         }
       }
     },
+    "stop_emergency": {
+      "name": "Stop emergency mode",
+      "description": "Turns off Emergency Mode, like its switch. Can go straight to bright white instead of back to tonight's colors, so you can see after an emergency.",
+      "fields": {
+        "then": {
+          "name": "Then",
+          "description": "What the lights do next: tonight's colors, or bright white that stays on until you turn it off."
+        },
+        "kelvin": {
+          "name": "White color (Kelvin)",
+          "description": "Only used with bright white. 6500K is daylight."
+        }
+      }
+    },
     "move_light": {
       "name": "Move light",
       "description": "Moves one light up or down a place in the ChromaCal panel's display order.",
@@ -391,6 +405,12 @@
     }
   },
   "selector": {
+    "stop_emergency_then": {
+      "options": {
+        "schedule": "Back to tonight's colors",
+        "white": "Bright white until turned off"
+      }
+    },
     "warmwhite_kelvin": {
       "options": {
         "2200": "2200K: amber, fewest bugs and least glare",
