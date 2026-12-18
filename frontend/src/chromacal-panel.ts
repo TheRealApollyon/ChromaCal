@@ -580,11 +580,23 @@ export class ChromaCalPanel extends LitElement {
         <footer>
           <strong>Honor your heritage. Light your home.</strong> ·
           ChromaCal <span>v${this._panelVersion()}</span> ·
-          <a href="https://github.com/TheRealApollyon/chromacal" target="_blank" rel="noopener">GitHub</a> ·
+          <a href="https://github.com/TheRealApollyon/ChromaCal" target="_blank" rel="noopener">GitHub</a> ·
+          <a href=${this._reportProblemUrl()} target="_blank" rel="noopener">Report a problem</a> ·
           <span>${this._clockText}</span>
         </footer>
       </div>
     `;
+  }
+
+  /** GitHub's bug form with the versions filled in. Opens in the user's
+   * browser; nothing is sent until they choose to submit it there. */
+  private _reportProblemUrl(): string {
+    const params = new URLSearchParams({ template: "bug_report.yml" });
+    const version = this._panelVersion();
+    if (version) params.set("chromacal_version", version);
+    const haVersion = this.hass?.config?.version;
+    if (haVersion) params.set("ha_version", haVersion);
+    return `https://github.com/TheRealApollyon/ChromaCal/issues/new?${params.toString()}`;
   }
 
   private _renderColorModal() {

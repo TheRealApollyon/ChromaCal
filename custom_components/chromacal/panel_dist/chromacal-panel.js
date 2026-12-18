@@ -217,11 +217,12 @@ import{a as N,b as s,c as m,d as ie,e as q,f as W,g as $}from"./chunk-5VH4SVWE.j
         <footer>
           <strong>Honor your heritage. Light your home.</strong> ·
           ChromaCal <span>v${this._panelVersion()}</span> ·
-          <a href="https://github.com/TheRealApollyon/chromacal" target="_blank" rel="noopener">GitHub</a> ·
+          <a href="https://github.com/TheRealApollyon/ChromaCal" target="_blank" rel="noopener">GitHub</a> ·
+          <a href=${this._reportProblemUrl()} target="_blank" rel="noopener">Report a problem</a> ·
           <span>${this._clockText}</span>
         </footer>
       </div>
-    `}_renderColorModal(){let e=this._colorModalEvent,t=this._colorModalColors;return s`
+    `}_reportProblemUrl(){let e=new URLSearchParams({template:"bug_report.yml"}),t=this._panelVersion();t&&e.set("chromacal_version",t);let n=this.hass?.config?.version;return n&&e.set("ha_version",n),`https://github.com/TheRealApollyon/ChromaCal/issues/new?${e.toString()}`}_renderColorModal(){let e=this._colorModalEvent,t=this._colorModalColors;return s`
       <div class="modal-overlay" @click=${this._closeColorModal}>
         <div class="modal-dialog" @click=${n=>n.stopPropagation()}>
           <h3>Customize colors</h3>

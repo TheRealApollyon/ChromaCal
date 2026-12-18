@@ -179,7 +179,7 @@ If that changes how you weigh this project, that's a completely fair call to mak
 
 ## 🤝 Contributing
 
-Issues and pull requests are welcome. Please include your Home Assistant version and ChromaCal version with bug reports.
+Issues and pull requests are welcome. The easiest way to report a bug is the **Report a problem** link at the bottom of the ChromaCal panel: it opens the bug form with your versions filled in. Attaching a diagnostics file (**Settings → Devices & services → ChromaCal → ⋮ → Download diagnostics**) helps a lot; personal details like light names are removed from it. Spot a mistake in an On This Day note? Report it the same way.
 
 **Developing:** the integration is in `custom_components/chromacal/`. The sidebar panel and card are built from `frontend/` (see [frontend/README.md](frontend/README.md)); the built files in `custom_components/chromacal/panel_dist/` are committed. Run the tests with `pip install -r requirements_test.txt` and `python -m pytest`.
 <!-- ha-marketplace:exclude-end -->
