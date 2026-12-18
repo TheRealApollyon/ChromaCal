@@ -139,12 +139,12 @@ def _idle_phase_command(
 ) -> tuple[str, FireCommand]:
     """Where a light should be when an override ends in a phase the
     schedule doesn't fire on its own: off in the daytime ('pre'), warm
-    white from sunset until the colours start ('warmup', the part a
+    white from sunset until the colors start ('warmup', the part a
     sunset automation normally lights)."""
     if desired_key == "warmup":
         command = build_fire_command("warmwhite", light, segments, now)
-        assert command is not None  # 'warmwhite' always builds a command
-        return "warmwhite", command
+        if command is not None:  # 'warmwhite' always builds one; checked, not assumed
+            return "warmwhite", command
     # A short fade, like Turn Off Now: the schedule's own slow Lights Off
     # fade would look as if the Stop press did nothing.
     return "off", FireCommand("light", "turn_off", {"transition": 5})
