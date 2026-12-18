@@ -13,7 +13,7 @@ It runs entirely inside Home Assistant as a native integration. No cloud, no acc
 
 **[➕ Add ChromaCal to your Home Assistant Marketplace](https://my.home-assistant.io/redirect/marketplace_repository/?owner=TheRealApollyon&repository=ChromaCal&category=integration)**
 
-1. Click the link above, or in Home Assistant go to **Marketplace → ⋮ → Add repository** and paste `https://github.com/TheRealApollyon/ChromaCal` with category **Integration**.
+1. Click the link above, or in Home Assistant open **Marketplace** and search for **ChromaCal**.
 2. Install **ChromaCal** and restart Home Assistant.
 3. Go to **Settings → Devices & services → Add integration → ChromaCal**.
 
