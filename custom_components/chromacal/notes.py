@@ -69,8 +69,8 @@ EVENT_NOTES: dict[str, str] = {
     ),
     "Hanukkah": (
         "Hanukkah lasts eight nights and remembers the rededication of the Temple "
-        "in Jerusalem. The story says one day's worth of oil kept the lamp lit "
-        "for eight days, so one more candle is lit on the menorah each night."
+        "in Jerusalem. Tradition holds that one day's worth of oil kept the lamp "
+        "lit for eight days, so one more candle is lit on the menorah each night."
     ),
     "Yule (Winter Solstice)": (
         "In the Northern Hemisphere the winter solstice is the longest night of "
