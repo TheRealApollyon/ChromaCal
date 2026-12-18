@@ -153,12 +153,29 @@ UPDATE_INTERVAL = timedelta(minutes=5)
 FORCE_WHITE_OVERRIDE_MINUTES = 30  # matches v1's OVERRIDE_MINS -- real-world tuned, not arbitrary
 EMERGENCY_FIRE_INTERVAL = timedelta(seconds=5)  # matches v1's default CFG.emergencyInterval
 
+# When a command never leaves Home Assistant (ZHA answers "Failed to
+# enqueue message: BUSY" when the coordinator's send queue is full, or the
+# light is briefly unavailable), resend it after these delays. Seen on a
+# real Pi, Dec 15, 2026: Emergency Mode stopped, the schedule's resume and
+# a button's Force White went out 38 ms apart, the dongle refused the Force
+# White, and the panel said "Force White" while the bulbs never changed.
+# Verify-and-retry can't catch that: it only checks on/off and brightness,
+# three minutes later. Short and few on purpose -- a busy queue clears in
+# seconds, and a newer command for the same light cancels these.
+SEND_RETRY_DELAYS_SECONDS = (2, 5, 10)
+
 
 def _verify_notification_id(light_entity: str) -> str:
     """Stable per-light id -- a second consecutive failure replaces the
     existing notification instead of stacking a new one, and a later
     success can find and dismiss it by this same id."""
     return f"{DOMAIN}_verify_{light_entity}"
+
+
+def _send_failure_notification_id(light_entity: str) -> str:
+    """Per light, like _verify_notification_id: a later failure replaces it
+    and a later successful resend dismisses it."""
+    return f"{DOMAIN}_send_failed_{light_entity}"
 
 
 def _verify_off_notification_id(light_entity: str) -> str:
@@ -398,6 +415,16 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
         # outcome" back (it's a fire-and-forget nightly notification, not
         # a status a panel surface displays).
         self._verify_off_pending_unsub: dict[str, Callable[[], None]] = {}
+        # Resends of a command that never left HA (see
+        # SEND_RETRY_DELAYS_SECONDS). One pending resend per light; any newer
+        # command for that light cancels it, so a stale Force White resend
+        # can never land on top of Emergency Mode or tonight's next color.
+        self._send_retry_unsub: dict[str, Callable[[], None]] = {}
+        # Bumped on every new (non-resend) command per light, so a resend
+        # that was already running when a newer command went out knows it's
+        # stale and stops instead of scheduling another try.
+        self._fire_generation: dict[str, int] = {}
+        entry.async_on_unload(self._cancel_all_send_retries)
         # Quick Controls' Test Tonight's Color -- same
         # async_track_time_interval idiom as Emergency Mode's own
         # _emergency_unsub, just keyed per-light instead of one global
@@ -1082,9 +1109,23 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
         await self._call_fire_command_verified(light_entity, light, desired_key, command)
 
     async def _call_fire_command(
-        self, light_entity: str, light: LightConfig, key: str, command: FireCommand
-    ) -> None:
-        """Issue the actual service call and log the result or failure."""
+        self,
+        light_entity: str,
+        light: LightConfig,
+        key: str,
+        command: FireCommand,
+        *,
+        from_send_retry: bool = False,
+    ) -> bool:
+        """Issue the actual service call and log the result or failure.
+
+        Returns whether the call went through. Any new command for a light
+        cancels that light's pending resend first (see
+        _schedule_send_retry), except the resend itself.
+        """
+        if not from_send_retry:
+            self._cancel_pending_send_retry(light_entity)
+            self._fire_generation[light_entity] = self._fire_generation.get(light_entity, 0) + 1
         try:
             await self.hass.services.async_call(
                 command.domain,
@@ -1110,6 +1151,71 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
             _LOGGER.error(
                 "ChromaCal: auto-fire error for %s: %s", light.name or light_entity, err
             )
+            return False
+        return True
+
+    def _cancel_all_send_retries(self) -> None:
+        for light_entity in list(self._send_retry_unsub):
+            self._cancel_pending_send_retry(light_entity)
+
+    def _cancel_pending_send_retry(self, light_entity: str) -> None:
+        unsub = self._send_retry_unsub.pop(light_entity, None)
+        if unsub is not None:
+            unsub()
+
+    def _schedule_send_retry(
+        self,
+        light_entity: str,
+        light: LightConfig,
+        key: str,
+        command: FireCommand,
+        attempt: int = 0,
+    ) -> None:
+        """Resend a command that never left HA, after
+        SEND_RETRY_DELAYS_SECONDS[attempt]. Gives up with a notification
+        once every delay has been tried: a light stuck in the wrong state
+        while the panel says otherwise must never stay quiet (Force White
+        is the one-tap "I need to see" override)."""
+        delay = SEND_RETRY_DELAYS_SECONDS[attempt]
+        generation = self._fire_generation.get(light_entity, 0)
+
+        async def _resend(_now: datetime) -> None:
+            self._send_retry_unsub.pop(light_entity, None)  # this timer just fired
+            _LOGGER.warning(
+                "ChromaCal: resending %s to %s (attempt %d of %d)",
+                key,
+                light.name or light_entity,
+                attempt + 1,
+                len(SEND_RETRY_DELAYS_SECONDS),
+            )
+            if await self._call_fire_command(
+                light_entity, light, key, command, from_send_retry=True
+            ):
+                persistent_notification.async_dismiss(
+                    self.hass, _send_failure_notification_id(light_entity)
+                )
+                return
+            if self._fire_generation.get(light_entity, 0) != generation:
+                return  # a newer command went out while this one was in flight
+            if attempt + 1 < len(SEND_RETRY_DELAYS_SECONDS):
+                self._schedule_send_retry(light_entity, light, key, command, attempt + 1)
+                return
+            persistent_notification.async_create(
+                self.hass,
+                (
+                    f"**{light.name or light_entity}** didn't get ChromaCal's "
+                    f"**{key.replace('_', ' ')}** command after "
+                    f"{len(SEND_RETRY_DELAYS_SECONDS) + 1} tries, so it may not be "
+                    "showing what the panel says. Check the light and its "
+                    "Zigbee/Wi-Fi connection, then press the button again."
+                ),
+                title="💡 ChromaCal: Light Didn't Respond",
+                notification_id=_send_failure_notification_id(light_entity),
+            )
+
+        self._send_retry_unsub[light_entity] = async_call_later(
+            self.hass, timedelta(seconds=delay), _resend
+        )
 
     async def _call_fire_command_verified(
         self, light_entity: str, light: LightConfig, key: str, command: FireCommand
@@ -1150,7 +1256,14 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
         from the original scheduled 'off' must not survive to misreport
         against a now-deliberately-on light.
         """
-        await self._call_fire_command(light_entity, light, key, command)
+        if await self._call_fire_command(light_entity, light, key, command):
+            persistent_notification.async_dismiss(
+                self.hass, _send_failure_notification_id(light_entity)
+            )
+        else:
+            # Independent of verify_enabled: verify is "did the light do
+            # it?", this is "did the command even leave HA?"
+            self._schedule_send_retry(light_entity, light, key, command)
 
         self._cancel_pending_verify(light_entity)
         self._cancel_pending_verify_off(light_entity)
@@ -1554,6 +1667,14 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
                     continue
 
                 command = build_fire_command(desired_key, light, segments, now)
+                if command is not None and was_overridden:
+                    # Coming back from Force White, Emergency, a Color
+                    # Override or Test Tonight: change over in a few seconds
+                    # instead of replaying the evening's fade-in (120 s on
+                    # some setups), which read as "the lights went dark,
+                    # then slowly came back in the wrong color". Same short
+                    # transition verify-and-retry uses.
+                    command = build_retry_command(command)
 
                 # Reseed the gate before the await, same reasoning as _auto_fire.
                 self._last_fire_key[light_entity] = desired_key
@@ -1781,8 +1902,14 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
         # re-read state and write it, without re-running _async_update_data.
         self.async_update_listeners()
 
-    async def async_stop_emergency(self) -> None:
-        """Cancel Emergency Mode and resume the real schedule immediately."""
+    async def async_stop_emergency(self, then_white_kelvin: int | None = None) -> None:
+        """Cancel Emergency Mode and resume the real schedule immediately.
+
+        then_white_kelvin: go straight to Force White at this Kelvin,
+        held until turned off, instead of resuming the schedule. One
+        command per light: a resume followed by a separate Force White
+        went out back to back and a busy Zigbee queue refused the second.
+        """
         if not self.emergency_active:
             return
         self.emergency_active = False
@@ -1794,7 +1921,10 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
             self._entry,
             options={**self._entry.options, CONF_EMERGENCY_WAS_ACTIVE: False},
         )
-        _LOGGER.warning("ChromaCal: Emergency Mode cancelled -- resuming schedule")
+        _LOGGER.warning(
+            "ChromaCal: Emergency Mode cancelled -- %s",
+            "going to Force White" if then_white_kelvin is not None else "resuming schedule",
+        )
 
         light_entities = [ld[CONF_ENTITY] for ld in self.lights if ld.get(CONF_ENTITY)]
         for light_entity in light_entities:
@@ -1808,6 +1938,12 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
         # happened to flush it. async_force_fire() below only re-fires the
         # physical lights -- it never calls this itself.
         self.async_update_listeners()
+        if then_white_kelvin is not None:
+            for light_entity in light_entities:
+                await self.async_fire_force_white(
+                    light_entity, then_white_kelvin, duration_minutes=0
+                )
+            return
         await self.async_force_fire(light_entities)
 
     async def async_fire_force_white(
@@ -1949,7 +2085,8 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
             self._verify_state.pop(light_entity, None)
             self.async_update_listeners()
         command = FireCommand("light", "turn_off", {"transition": 5})
-        await self._call_fire_command(light_entity, light, "turn_off_now", command)
+        if not await self._call_fire_command(light_entity, light, "turn_off_now", command):
+            self._schedule_send_retry(light_entity, light, "turn_off_now", command)
 
     async def async_toggle_test_tonight(self, light_entity: str) -> None:
         """Quick Controls' Test Tonight's Color: press to start a

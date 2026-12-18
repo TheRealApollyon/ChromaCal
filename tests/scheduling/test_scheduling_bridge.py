@@ -65,8 +65,23 @@ def test_build_light_config_reads_expected_keys():
     assert light.fade_out == 60
 
 
+def test_build_light_config_reads_warm_white_color_and_brightness():
+    light = build_light_config({"warmwhite_kelvin": 2200, "warmwhite_brightness": 30})
+    assert light.warmwhite_kelvin == 2200
+    assert light.warmwhite_brightness_pct == 30
+
+
+def test_build_light_config_ignores_out_of_range_warm_white_settings():
+    for bad in ({"warmwhite_kelvin": 99999}, {"warmwhite_kelvin": "warm"}, {"warmwhite_kelvin": None}):
+        assert build_light_config(bad).warmwhite_kelvin == 2700
+    for bad in ({"warmwhite_brightness": 0}, {"warmwhite_brightness": 250}, {"warmwhite_brightness": "dim"}):
+        assert build_light_config(bad).warmwhite_brightness_pct == 100
+
+
 def test_build_light_config_falls_back_to_defaults_for_missing_keys():
     light = build_light_config({})
+    assert light.warmwhite_kelvin == 2700  # lights saved before 2.14.2
+    assert light.warmwhite_brightness_pct == 100
     assert light.name == ""
     assert light.start_type == "sunset"
     assert light.start_time is None

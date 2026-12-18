@@ -160,6 +160,8 @@ class ChromaCalScheduleSensor(CoordinatorEntity[ChromaCalCoordinator], SensorEnt
             attrs["fade_out"] = light.fade_out
             attrs["warmwhite_time"] = normalize_hhmm(light.warmwhite_time)
             attrs["warmwhite_enabled"] = light.warmwhite_enabled
+            attrs["warmwhite_kelvin"] = light.warmwhite_kelvin
+            attrs["warmwhite_brightness"] = light.warmwhite_brightness_pct
             attrs["verify_enabled"] = light.verify_enabled
             attrs["verify_off_enabled"] = light.verify_off_enabled
             # Needed for Tonight's Schedule's "HA Fade-In Starts" row --

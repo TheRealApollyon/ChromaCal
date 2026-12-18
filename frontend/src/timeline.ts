@@ -292,10 +292,37 @@ export function effectiveWarmwhiteTime(light: LightCardModel): string | null {
   return best;
 }
 
-/** What Warm White looks like on the timeline: the fire path's default
- * 2700K (WARMWHITE_DEFAULT_KELVIN), as RGB. Warm White's color/kelvin isn't
- * configurable yet, so this matches every light. */
-export const WARM_WHITE_PREVIEW = { color: "#FFB46B", label: "Warm White (2700K)" };
+/** Roughly what a white light at `kelvin` looks like on screen (Tanner
+ * Helland's blackbody fit), so 2200K reads amber and 6500K reads
+ * blue-white. A preview, not a measurement. */
+export function kelvinToHex(kelvin: number): string {
+  const t = Math.min(Math.max(kelvin, 1000), 40000) / 100;
+  const red = t <= 66 ? 255 : 329.698727446 * Math.pow(t - 60, -0.1332047592);
+  const green =
+    t <= 66 ? 99.4708025861 * Math.log(t) - 161.1195681661 : 288.1221695283 * Math.pow(t - 60, -0.0755148492);
+  const blue = t >= 66 ? 255 : t <= 19 ? 0 : 138.5177312231 * Math.log(t - 10) - 305.0447927307;
+  const hex = (v: number) =>
+    Math.round(Math.min(Math.max(v, 0), 255))
+      .toString(16)
+      .padStart(2, "0");
+  return `#${hex(red)}${hex(green)}${hex(blue)}`.toUpperCase();
+}
+
+/** The default Warm White (2700K, WARMWHITE_DEFAULT_KELVIN), for lights
+ * whose schedule sensor predates the per-light setting. */
+export const WARM_WHITE_DEFAULT_KELVIN = 2700;
+
+/** What this light's Warm White looks like on the timeline, and its label:
+ * its own color temperature and, when dimmed, its brightness. */
+export function warmWhitePreview(light: {
+  warmwhiteKelvin: number | null;
+  warmwhiteBrightness: number | null;
+}): { color: string; label: string } {
+  const kelvin = light.warmwhiteKelvin ?? WARM_WHITE_DEFAULT_KELVIN;
+  const pct = light.warmwhiteBrightness ?? 100;
+  const label = pct < 100 ? `Warm White (${kelvin}K, ${pct}%)` : `Warm White (${kelvin}K)`;
+  return { color: kelvinToHex(kelvin), label };
+}
 
 /** The Warm White stretch between the effective cutover and Lights Off,
  * or null when Warm White is off or doesn't come before Lights Off. */
@@ -446,6 +473,6 @@ export function fadeInSpan(light: LightCardModel): { startTime: string; endTime:
   };
   // The sunset fade-in ramps up to warm white, and the colors come on at
   // the end of it; a plain color fade-in ramps straight into the color.
-  const color = light.sunsetFadeEnabled ? WARM_WHITE_PREVIEW.color : (first.colors[0] ?? "#888");
+  const color = light.sunsetFadeEnabled ? warmWhitePreview(light).color : (first.colors[0] ?? "#888");
   return { startTime: toHHMM(startMin), endTime: first.startTime, color };
 }

@@ -45,6 +45,13 @@ def hex_to_rgb(hex_color: str) -> tuple[int, int, int]:
     return int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
 
 
+def warmwhite_brightness_0_255(light: LightConfig) -> int:
+    """The light's Warm White brightness setting (percent) on HA's 0-255
+    `brightness` scale. Never 0: that would mean "off" to some bulbs."""
+    pct = light.warmwhite_brightness_pct or 100
+    return max(1, min(255, round(255 * pct / 100)))
+
+
 def event_color_index(
     event_name: str, segments: list[NightSegment], now: datetime
 ) -> int | None:
@@ -89,7 +96,11 @@ def build_fire_command(
         return FireCommand(
             "light",
             "turn_on",
-            {**color_data, "brightness": 255, "transition": max(fade_in, 30)},
+            {
+                **color_data,
+                "brightness": warmwhite_brightness_0_255(light),
+                "transition": max(fade_in, 30),
+            },
         )
 
     if key == "sunset_fade":

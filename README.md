@@ -43,7 +43,7 @@ Add more lights any time from the ChromaCal integration page (**Add light**). Th
 - **Skip** — skip an event permanently (⊘) or just tonight (🌙, resets at midnight). Both are always reversible.
 - **Custom colors** (🎨) — change any event's colors and they stick.
 - **Custom Events** — birthdays, anniversaries, game nights, a team's big game. One-off or yearly, all lights or just some, with an optional time window. Military Tribute and Memorial types load fitting colors automatically.
-- **Warm white cutoff** — switch to plain warm white at a set time before lights-off.
+- **Warm white cutoff** — switch to plain warm white at a set time before lights-off. Pick its color (2200K amber, which draws the fewest bugs, up to 4000K) and how bright it is, per light, so it can stay on as a dim safety light.
 - **Sunset fade-in** — an optional warm-white ramp that starts before sunset, replacing a separate automation.
 - **Verify and retry** — after turning a light on or off, ChromaCal checks it actually happened and retries if not. **Verify Off** can also check 30 minutes after off-time and send you a notification.
 - **Multiple lights** — each light keeps its own schedule. A glance strip shows every light's current event; ▲/▼ sets their order.
@@ -101,7 +101,7 @@ ChromaCal creates entities you can use in your own dashboards, automations and v
 | `switch.chromacal_emergency_mode` | Emergency Mode on/off |
 | `switch.chromacal_<event>_skip` / `..._skip_tonight` | Skip switches for tonight's events |
 
-Services (**Developer tools → Actions**, domain `chromacal`) include `force_white`, `fire_color_override`, `resume_light` (ends either one on a light), `set_tonight_pick`, `set_color_override`, `create_custom_event` and more.
+Services (**Developer tools → Actions**, domain `chromacal`) include `force_white`, `fire_color_override`, `resume_light` (ends either one on a light), `stop_emergency` (turns Emergency Mode off and can go straight to bright white), `set_tonight_pick`, `set_color_override`, `create_custom_event` and more.
 
 **Permissions:** services that change ChromaCal's saved settings (custom events, event colors, light order, House View) need an **administrator** account. Everyday controls (Force White, Test Color, Tonight's Pick, skips) work for every user.
 
@@ -135,7 +135,6 @@ Color-temperature-only lights get warm white and Force White; event colors are a
 
 - **Lights turn off before midnight.** The schedule covers one evening, so the off time has to be before 00:00.
 - **Some bulbs show paler colors.** ChromaCal sends RGB colors. Bulbs that only accept xy color (some Innr and other Zigbee bulbs) can look washed out, especially purples. Native xy support is planned.
-- **Warm white is fixed at 2700K** (a true warm white) for the warm-white cutoff. Force White lets you pick any temperature.
 - **Islamic dates are calculated estimates** and can differ by a day from local moon sighting.
 - **One ChromaCal per Home Assistant**, with any number of lights.
 

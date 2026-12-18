@@ -59,9 +59,16 @@ from .const import (
     CONF_VERIFY_OFF_NOTIFY_ON_SUCCESS,
     CONF_VERIFY_OFF_NOTIFY_SERVICE,
     CONF_VERIFY_RETRY_COUNT,
+    CONF_WARMWHITE_BRIGHTNESS,
     CONF_WARMWHITE_ENABLED,
+    CONF_WARMWHITE_KELVIN,
     CONF_WARMWHITE_TIME,
     CONF_ZONE,
+    DEFAULT_WARMWHITE_BRIGHTNESS,
+    DEFAULT_WARMWHITE_KELVIN,
+    WARMWHITE_BRIGHTNESS_MAX,
+    WARMWHITE_BRIGHTNESS_MIN,
+    WARMWHITE_KELVIN_OPTIONS,
     DEFAULT_END_TIME,
     DEFAULT_FADE_IN,
     DEFAULT_FADE_OUT,
@@ -200,6 +207,28 @@ def _light_schema(light: dict[str, Any] | None = None) -> vol.Schema:
                 CONF_WARMWHITE_ENABLED, default=light.get(CONF_WARMWHITE_ENABLED, True)
             ): selector.BooleanSelector(),
             vol.Required(
+                CONF_WARMWHITE_KELVIN,
+                default=str(light.get(CONF_WARMWHITE_KELVIN, DEFAULT_WARMWHITE_KELVIN)),
+            ): selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=[str(v) for v in WARMWHITE_KELVIN_OPTIONS],
+                    mode=selector.SelectSelectorMode.DROPDOWN,
+                    translation_key="warmwhite_kelvin",
+                )
+            ),
+            vol.Required(
+                CONF_WARMWHITE_BRIGHTNESS,
+                default=light.get(CONF_WARMWHITE_BRIGHTNESS, DEFAULT_WARMWHITE_BRIGHTNESS),
+            ): selector.NumberSelector(
+                selector.NumberSelectorConfig(
+                    min=WARMWHITE_BRIGHTNESS_MIN,
+                    max=WARMWHITE_BRIGHTNESS_MAX,
+                    step=5,
+                    unit_of_measurement="%",
+                    mode=selector.NumberSelectorMode.SLIDER,
+                )
+            ),
+            vol.Required(
                 CONF_VERIFY_ENABLED, default=light.get(CONF_VERIFY_ENABLED, True)
             ): selector.BooleanSelector(),
             vol.Required(
@@ -255,6 +284,12 @@ def _light_dict_from_input(user_input: dict[str, Any]) -> dict[str, Any]:
             user_input.get(CONF_WARMWHITE_TIME, DEFAULT_WARMWHITE_TIME)
         ),
         CONF_WARMWHITE_ENABLED: user_input[CONF_WARMWHITE_ENABLED],
+        CONF_WARMWHITE_KELVIN: int(
+            user_input.get(CONF_WARMWHITE_KELVIN, DEFAULT_WARMWHITE_KELVIN)
+        ),
+        CONF_WARMWHITE_BRIGHTNESS: int(
+            user_input.get(CONF_WARMWHITE_BRIGHTNESS, DEFAULT_WARMWHITE_BRIGHTNESS)
+        ),
         CONF_VERIFY_ENABLED: user_input[CONF_VERIFY_ENABLED],
         CONF_VERIFY_RETRY_COUNT: int(user_input[CONF_VERIFY_RETRY_COUNT]),
         CONF_VERIFY_CHECK_DELAY: int(user_input[CONF_VERIFY_CHECK_DELAY]),

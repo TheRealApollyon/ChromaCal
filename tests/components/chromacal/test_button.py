@@ -245,3 +245,29 @@ async def test_force_white_resumes_the_real_schedule_when_override_is_cleared(ha
     assert len(turn_on_calls) == calls_after_force_white + 1
     resumed_call = turn_on_calls[-1]
     assert resumed_call.data["rgb_color"] == [220, 20, 60]  # back to Independence Day
+    # Back in a few seconds, not a replay of the evening's fade-in.
+    assert resumed_call.data["transition"] == 5
+
+
+async def test_plain_catch_up_keeps_the_normal_fade(hass, freezer):
+    """Only a return from an override is quick; Catch Up on a light nothing
+    took over still uses the light's own fade-in."""
+    freezer.move_to("2026-07-04 21:00:00-05:00")
+    await hass.config.async_set_time_zone("America/Chicago")
+    hass.states.async_set(
+        "sun.sun", "below_horizon", {"next_setting": "2026-07-06T01:00:00+00:00"}
+    )
+    turn_on_calls = async_mock_service(hass, "light", "turn_on")
+
+    entry = await _setup_entry(hass, "test_catch_up_fade")
+    coordinator = entry.runtime_data
+    coordinator.sunset_hour = None
+    coordinator.sunset_date = None
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    coordinator._overridden_since_fire.discard(LIGHT_ENTITY)
+
+    await coordinator.async_force_fire([LIGHT_ENTITY])
+    await hass.async_block_till_done()
+
+    assert turn_on_calls[-1].data["transition"] == 30  # the light's fade_in

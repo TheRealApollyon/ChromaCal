@@ -207,6 +207,48 @@ async def test_verify_fields_can_be_set_explicitly(hass, freezer):
     assert back_yard.data[CONF_VERIFY_OFF_NOTIFY_SERVICE] == "notify.mobile_app_test_phone"
 
 
+async def test_warm_white_color_and_brightness_are_saved_and_default(hass, freezer):
+    """A dim amber Warm White is kept as chosen; a light added without
+    touching the new fields gets the old behavior (2700K, 100%)."""
+    freezer.move_to("2026-07-04 12:00:00-05:00")
+    await hass.config.async_set_time_zone("America/Chicago")
+    entry = await _setup_entry(hass, "test_warmwhite_fields")
+
+    for name, entity, extra in (
+        ("Back Yard", BACK_YARD_ENTITY, {"warmwhite_kelvin": "2200", "warmwhite_brightness": 30}),
+        ("Side Gate", "light.side_gate", {}),
+    ):
+        result = await hass.config_entries.subentries.async_init(
+            (entry.entry_id, LIGHT_SUBENTRY_TYPE),
+            context={"source": config_entries.SOURCE_USER},
+        )
+        result = await hass.config_entries.subentries.async_configure(
+            result["flow_id"],
+            {
+                CONF_NAME: name,
+                CONF_ENTITY: entity,
+                CONF_START_TYPE: "sunset",
+                CONF_FADE_IN: "30",
+                CONF_FADE_OUT: "120",
+                CONF_WARMWHITE_ENABLED: True,
+                **extra,
+            },
+        )
+        assert result["type"] is FlowResultType.CREATE_ENTRY
+        await hass.async_block_till_done()
+
+    live_entry = hass.config_entries.async_get_entry(entry.entry_id)
+    by_name = {s.data[CONF_NAME]: s.data for s in live_entry.subentries.values()}
+    assert by_name["Back Yard"]["warmwhite_kelvin"] == 2200
+    assert by_name["Back Yard"]["warmwhite_brightness"] == 30
+    assert by_name["Side Gate"]["warmwhite_kelvin"] == 2700
+    assert by_name["Side Gate"]["warmwhite_brightness"] == 100
+
+    light = entry.runtime_data.light_config_for(BACK_YARD_ENTITY)
+    assert light.warmwhite_kelvin == 2200
+    assert light.warmwhite_brightness_pct == 30
+
+
 async def test_removing_a_light_stops_it_being_scheduled_without_a_reload(hass, freezer):
     """The real gap found building this phase: HA's generic subentry-
     delete websocket command (config_entries/subentries/delete, what the

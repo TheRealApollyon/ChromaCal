@@ -32,6 +32,8 @@
           "sunset_fade_duration_sec": "Fade-in duration (seconds)",
           "warmwhite_time": "Warm white cutoff time",
           "warmwhite_enabled": "Enable warm white cutoff",
+          "warmwhite_kelvin": "Warm white color",
+          "warmwhite_brightness": "Warm white brightness",
           "verify_enabled": "Verify on/off after firing",
           "verify_retry_count": "Retry attempts",
           "verify_check_delay": "Initial check delay (seconds)",
@@ -90,6 +92,8 @@
             "sunset_fade_duration_sec": "Fade-in duration (seconds)",
             "warmwhite_time": "Warm white cutoff time",
             "warmwhite_enabled": "Enable warm white cutoff",
+            "warmwhite_kelvin": "Warm white color",
+            "warmwhite_brightness": "Warm white brightness",
             "verify_enabled": "Verify on/off after firing",
             "verify_retry_count": "Retry attempts",
             "verify_check_delay": "Initial check delay (seconds)",
@@ -115,6 +119,8 @@
             "sunset_fade_duration_sec": "Fade-in duration (seconds)",
             "warmwhite_time": "Warm white cutoff time",
             "warmwhite_enabled": "Enable warm white cutoff",
+            "warmwhite_kelvin": "Warm white color",
+            "warmwhite_brightness": "Warm white brightness",
             "verify_enabled": "Verify on/off after firing",
             "verify_retry_count": "Retry attempts",
             "verify_check_delay": "Initial check delay (seconds)",
@@ -184,6 +190,20 @@
         "duration_minutes": {
           "name": "Hold for (minutes)",
           "description": "Optional -- how long to stay white before resuming the schedule. 0 = until stopped. Defaults to 30."
+        }
+      }
+    },
+    "stop_emergency": {
+      "name": "Stop emergency mode",
+      "description": "Turns off Emergency Mode, like its switch. Can go straight to bright white instead of back to tonight's colors, so you can see after an emergency.",
+      "fields": {
+        "then": {
+          "name": "Then",
+          "description": "What the lights do next: tonight's colors, or bright white that stays on until you turn it off."
+        },
+        "kelvin": {
+          "name": "White color (Kelvin)",
+          "description": "Only used with bright white. 6500K is daylight."
         }
       }
     },
@@ -381,6 +401,22 @@
           "name": "Event ID",
           "description": "The custom event's id."
         }
+      }
+    }
+  },
+  "selector": {
+    "stop_emergency_then": {
+      "options": {
+        "schedule": "Back to tonight's colors",
+        "white": "Bright white until turned off"
+      }
+    },
+    "warmwhite_kelvin": {
+      "options": {
+        "2200": "2200K: amber, fewest bugs and least glare",
+        "2700": "2700K: warm white (like a classic bulb)",
+        "3000": "3000K: soft white",
+        "4000": "4000K: neutral white"
       }
     }
   }

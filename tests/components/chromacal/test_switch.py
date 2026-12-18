@@ -420,3 +420,58 @@ async def test_emergency_breadcrumb_flag_tracks_start_and_clean_stop(hass, freez
     await hass.services.async_call("switch", "turn_off", {"entity_id": entity_id}, blocking=True)
     await hass.async_block_till_done()
     assert entry.options.get(CONF_EMERGENCY_WAS_ACTIVE) is False
+
+
+async def _start_emergency_on_july_4th(hass, freezer, entry_id: str):
+    freezer.move_to("2026-07-04 21:00:00-05:00")
+    await hass.config.async_set_time_zone("America/Chicago")
+    hass.states.async_set(
+        "sun.sun", "below_horizon", {"next_setting": "2026-07-06T01:00:00+00:00"}
+    )
+    turn_on_calls = async_mock_service(hass, "light", "turn_on")
+    entry = await _setup_entry(hass, entry_id)
+    coordinator = entry.runtime_data
+    coordinator.sunset_hour = None
+    coordinator.sunset_date = None
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    registry = er.async_get(hass)
+    entity_id = _emergency_id(registry, entry.entry_id)
+    await hass.services.async_call("switch", "turn_on", {"entity_id": entity_id}, blocking=True)
+    await hass.async_block_till_done()
+    return coordinator, entity_id, turn_on_calls
+
+
+async def test_stop_emergency_then_white_goes_straight_to_held_white(hass, freezer):
+    coordinator, entity_id, turn_on_calls = await _start_emergency_on_july_4th(
+        hass, freezer, "test_stop_emergency_white"
+    )
+    calls_before = len(turn_on_calls)
+
+    await hass.services.async_call(
+        DOMAIN, "stop_emergency", {"then": "white"}, blocking=True
+    )
+    await hass.async_block_till_done()
+
+    assert hass.states.get(entity_id).state == "off"
+    assert coordinator.emergency_active is False
+    # Exactly one command per light, and it's daylight white -- no schedule
+    # resume racing it.
+    assert len(turn_on_calls) == calls_before + 1
+    assert turn_on_calls[-1].data["color_temp_kelvin"] == 6500
+    override = coordinator.override_for(LIGHT_ENTITY)
+    assert override.source == "force_white"
+    assert override.expires_at is None  # holds until turned off
+
+
+async def test_stop_emergency_defaults_to_tonights_colors(hass, freezer):
+    coordinator, entity_id, turn_on_calls = await _start_emergency_on_july_4th(
+        hass, freezer, "test_stop_emergency_schedule"
+    )
+
+    await hass.services.async_call(DOMAIN, "stop_emergency", {}, blocking=True)
+    await hass.async_block_till_done()
+
+    assert coordinator.emergency_active is False
+    assert LIGHT_ENTITY not in coordinator._manual_override
+    assert turn_on_calls[-1].data["rgb_color"] == [220, 20, 60]
