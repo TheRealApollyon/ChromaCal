@@ -61,6 +61,52 @@ EVENT_NOTES: dict[str, str] = {
         "a big meal, and give red envelopes of money, because red stands for "
         "good luck."
     ),
+    "Advent / Christmas Season": (
+        "Advent is the season of waiting before Christmas, starting four Sundays "
+        "before December 25. Many families light one more candle on an Advent "
+        "wreath each week, and Advent calendars with a little door for each day "
+        "go back to 1800s Germany."
+    ),
+    "Hanukkah": (
+        "Hanukkah lasts eight nights and remembers the rededication of the Temple "
+        "in Jerusalem. The story says one day's worth of oil kept the lamp lit "
+        "for eight days, so one more candle is lit on the menorah each night."
+    ),
+    "Yule (Winter Solstice)": (
+        "The winter solstice is the longest night of the year in the Northern "
+        "Hemisphere. From here the days grow longer again, which is why so many "
+        "cultures have marked it with fires, candles and evergreens: the light "
+        "comes back."
+    ),
+    "Christmas Eve": (
+        "On Christmas Eve 1914, during World War I, soldiers along parts of the "
+        "Western Front stopped fighting and sang carols across the trenches. In "
+        "some places they met in no man's land to trade small gifts. It became "
+        "known as the Christmas Truce."
+    ),
+    "Christmas Day": (
+        "Christmas celebrates the birth of Jesus. Holiday lights began as "
+        "candles on trees, until 1882, when Edward Johnson, a partner of Thomas "
+        "Edison, lit a tree with 80 electric bulbs he wired by hand in red, "
+        "white and blue."
+    ),
+    "Kwanzaa": (
+        "Kwanzaa was created in 1966 by Dr. Maulana Karenga to celebrate African "
+        "American culture and family. It runs December 26 to January 1, and each "
+        "night a candle is lit for one of seven principles, starting with "
+        "Umoja, unity."
+    ),
+    "Boxing Day": (
+        "Boxing Day, the day after Christmas, is often traced to the old British "
+        "custom of giving servants and tradespeople a Christmas box of money or "
+        "gifts. Today in the UK, Canada and Australia it's a day for family, "
+        "sports and sales."
+    ),
+    "New Year's Eve": (
+        "On New Year's Eve 1907, a lighted ball was lowered from the flagpole of "
+        "One Times Square in New York for the first time. A ball has marked "
+        "midnight there almost every year since."
+    ),
     "Black History Month": (
         "Historian Carter G. Woodson started Negro History Week in 1926, in the "
         "week of Abraham Lincoln's and Frederick Douglass's February birthdays. "

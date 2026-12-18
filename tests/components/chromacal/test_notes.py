@@ -16,6 +16,7 @@ from custom_components.chromacal.notes import (
     notes_for_date,
 )
 from custom_components.chromacal.scheduling import calendars
+from custom_components.chromacal.scheduling.dates import get_pagan_solstice_events
 from custom_components.chromacal.scheduling.models import HolidayEvent
 
 ENTRY_DATA = {
@@ -45,6 +46,7 @@ def _all_event_names() -> set[str]:
         names.update(event.name for event in calendar or ())
     names.update(event.name for event in calendars.GLOBAL_FLOATING)
     names.update(event.name for event in calendars.US_HOLIDAYS)  # the default region
+    names.update(event.name for event in get_pagan_solstice_events(2027))  # calculated
     return names
 
 
