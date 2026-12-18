@@ -38,10 +38,10 @@ EVENT_NOTES: dict[str, str] = {
         "than 2,000 years ago."
     ),
     "Epiphany / Three Kings' Day": (
-        "Epiphany comes 12 days after Christmas and remembers the wise men who "
-        "followed a star to the infant Jesus. In Mexico, Spain and Puerto Rico "
-        "it's Three Kings' Day, with gifts for children and a ring-shaped cake "
-        "hiding a tiny figure."
+        "Epiphany comes 12 days after Christmas. In Western churches it remembers "
+        "the wise men who followed a star to the infant Jesus. In Spain and much "
+        "of Latin America it's Three Kings' Day, with gifts for children and a "
+        "ring-shaped cake."
     ),
     "MLK Day": (
         "Dr. Martin Luther King Jr. was born on January 15, 1929. His holiday "
@@ -57,9 +57,9 @@ EVENT_NOTES: dict[str, str] = {
     ),
     "Lunar New Year": (
         "Lunar New Year begins on a new moon between January 21 and February "
-        "20. Families clean house to sweep out last year's bad luck, gather for "
-        "a big meal, and give red envelopes of money, because red stands for "
-        "good luck."
+        "20. Families clean house beforehand to sweep out last year's bad luck, "
+        "gather for a big meal, and give red envelopes of money, because red "
+        "stands for good luck."
     ),
     "Advent / Christmas Season": (
         "Advent is the season of waiting before Christmas, starting four Sundays "
@@ -73,10 +73,10 @@ EVENT_NOTES: dict[str, str] = {
         "for eight days, so one more candle is lit on the menorah each night."
     ),
     "Yule (Winter Solstice)": (
-        "The winter solstice is the longest night of the year in the Northern "
-        "Hemisphere. From here the days grow longer again, which is why so many "
-        "cultures have marked it with fires, candles and evergreens: the light "
-        "comes back."
+        "In the Northern Hemisphere the winter solstice is the longest night of "
+        "the year (south of the equator, it's the longest day). From here the "
+        "nights shorten, so many cultures marked it with fires, candles and "
+        "evergreens: the light comes back."
     ),
     "Christmas Eve": (
         "On Christmas Eve 1914, during World War I, soldiers along parts of the "
@@ -86,8 +86,8 @@ EVENT_NOTES: dict[str, str] = {
     ),
     "Christmas Day": (
         "Christmas celebrates the birth of Jesus. Holiday lights began as "
-        "candles on trees, until 1882, when Edward Johnson, a partner of Thomas "
-        "Edison, lit a tree with 80 electric bulbs he wired by hand in red, "
+        "candles on trees, until 1882, when Edward Johnson, who worked with "
+        "Thomas Edison, lit a tree with 80 electric bulbs he wired by hand in red, "
         "white and blue."
     ),
     "Kwanzaa": (
