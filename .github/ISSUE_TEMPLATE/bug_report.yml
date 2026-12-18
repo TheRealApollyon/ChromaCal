@@ -36,3 +36,12 @@ body:
       label: Relevant log lines
       description: Settings → System → Logs, filtered to "chromacal". Blank out any API keys, tokens, passwords or addresses before pasting.
       render: text
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics file (optional, but it helps a lot)
+      description: >-
+        Settings → Devices & services → ChromaCal → ⋮ → Download diagnostics,
+        then drag the file in here. It shows your settings and what ChromaCal
+        last did, with light names, entity ids, custom event names and
+        notification targets already removed.
