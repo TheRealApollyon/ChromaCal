@@ -156,3 +156,29 @@ async def test_a_month_long_observance_has_a_note_every_day(hass, freezer):
 
     events = [note["event"] for note in hass.states.get(sensor_id).attributes["notes"]]
     assert "Black History Month" in events
+
+
+async def test_skipping_a_holiday_tonight_hides_its_note(hass, freezer):
+    _entry, switch_id, sensor_id = await _setup(hass, freezer, "2027-01-18 12:00:00-06:00")
+    await hass.services.async_call("switch", "turn_on", {"entity_id": switch_id}, blocking=True)
+    await hass.async_block_till_done()
+    assert hass.states.get(sensor_id).state == EVENT_NOTES["MLK Day"]
+
+    skip_id = er.async_get(hass).async_get_entity_id(
+        "switch", DOMAIN, "test_notes_skip_tonight_MLK Day"
+    )
+    assert skip_id
+    await hass.services.async_call("switch", "turn_on", {"entity_id": skip_id}, blocking=True)
+    await hass.async_block_till_done()
+
+    assert hass.states.get(sensor_id).state == "unknown"
+
+
+async def test_a_category_that_is_off_has_no_notes(hass, freezer):
+    # The test entry turns on federal and heritage only, so Epiphany (a
+    # religious event) never gets a note, even with notes on.
+    _entry, switch_id, sensor_id = await _setup(hass, freezer, "2027-01-06 12:00:00-06:00")
+    await hass.services.async_call("switch", "turn_on", {"entity_id": switch_id}, blocking=True)
+    await hass.async_block_till_done()
+
+    assert hass.states.get(sensor_id).attributes["notes"] == []
