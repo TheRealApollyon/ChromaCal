@@ -47,6 +47,7 @@ Add more lights any time from the ChromaCal integration page (**Add light**). Th
 - **Sunset fade-in** — an optional warm-white ramp that starts before sunset, replacing a separate automation.
 - **Verify and retry** — after turning a light on or off, ChromaCal checks it actually happened and retries if not. **Verify Off** can also check 30 minutes after off-time and send you a notification.
 - **Multiple lights** — each light keeps its own schedule. A glance strip shows every light's current event; ▲/▼ sets their order.
+- **On This Day** (optional, off until you turn it on) — a short note about today's holiday on the panel, like why we celebrate it or how it started. Written for ChromaCal and checked against solid sources. Turn it on with the "Show a short note about each holiday" link under Upcoming Events.
 
 ### Quick Controls
 
@@ -99,6 +100,7 @@ ChromaCal creates entities you can use in your own dashboards, automations and v
 | `button.<light>_force_white`, `..._test_tonight_s_color`, `..._turn_off_now` | One-tap actions per light |
 | `button.chromacal_stop`, `..._catch_up_sync`, `..._21_gun_salute` | Actions across all lights |
 | `switch.chromacal_emergency_mode` | Emergency Mode on/off |
+| `switch.chromacal_on_this_day_notes` / `sensor.chromacal_today_s_note` | On This Day notes on/off, and today's note (for your own dashboard, or to read aloud) |
 | `switch.chromacal_<event>_skip` / `..._skip_tonight` | Skip switches for tonight's events |
 
 Services (**Developer tools → Actions**, domain `chromacal`) include `force_white`, `fire_color_override`, `resume_light` (ends either one on a light), `stop_emergency` (turns Emergency Mode off and can go straight to bright white), `set_tonight_pick`, `set_color_override`, `create_custom_event` and more.

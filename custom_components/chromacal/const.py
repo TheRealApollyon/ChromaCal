@@ -31,6 +31,8 @@ CONF_CUSTOM_EVENTS = "custom_events"
 # back to False. Emergency Mode's actual runtime state is never restored
 # from this -- it stays fresh/in-memory, same reasoning as tonight_skips.
 CONF_EMERGENCY_WAS_ACTIVE = "emergency_was_active"
+# On This Day notes (notes.py): off until the user turns the switch on.
+CONF_NOTES_ENABLED = "notes_enabled"
 
 # ── Lights are Config Subentries, not a data list ─────────
 # Stable subentry_id (HA-generated, a ULID) replaces light_entity as the

@@ -31,7 +31,7 @@ from typing import Any
 
 from homeassistant.components.switch import SwitchEntity
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import Platform
+from homeassistant.const import EntityCategory, Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import DeviceInfo
@@ -74,7 +74,12 @@ async def async_setup_entry(
         ChromaCalPermanentSkipSwitch(coordinator, entry.entry_id, name)
         for name in coordinator.get_all_event_names()
     )
-    async_add_entities([ChromaCalEmergencySwitch(coordinator, entry.entry_id)])
+    async_add_entities(
+        [
+            ChromaCalEmergencySwitch(coordinator, entry.entry_id),
+            ChromaCalNotesSwitch(coordinator, entry.entry_id),
+        ]
+    )
 
     # existing_tonight_names: whatever the entity registry already
     # remembers for THIS entry, purely so a stale name from BEFORE this
@@ -309,3 +314,32 @@ class ChromaCalEmergencySwitch(CoordinatorEntity[ChromaCalCoordinator], SwitchEn
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         await self.coordinator.async_stop_emergency()
+
+
+class ChromaCalNotesSwitch(CoordinatorEntity[ChromaCalCoordinator], SwitchEntity):
+    """On This Day: show a short note about today's holiday on the panel
+    and in the Today's Note sensor. Off by default; changes no lights."""
+
+    _attr_has_entity_name = True
+    _attr_name = "On This Day Notes"
+    _attr_icon = "mdi:book-open-variant"
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(self, coordinator: ChromaCalCoordinator, entry_id: str) -> None:
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{entry_id}_notes_enabled"
+        self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, entry_id)}, name="ChromaCal")
+
+    @property
+    def is_on(self) -> bool:
+        return self.coordinator.notes_enabled
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return {"role": "notes"}
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        self.coordinator.set_notes_enabled(True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        self.coordinator.set_notes_enabled(False)
