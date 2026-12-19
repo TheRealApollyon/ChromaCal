@@ -20,7 +20,6 @@ from typing import Any
 import voluptuous as vol
 
 import homeassistant.util.dt as dt_util
-from homeassistant.auth.permissions.const import POLICY_CONTROL
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
 from homeassistant.core import (
     HomeAssistant,
@@ -29,7 +28,6 @@ from homeassistant.core import (
     SupportsResponse,
     callback,
 )
-from homeassistant.exceptions import Unauthorized, UnknownUser
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_track_time_change, async_track_time_interval
@@ -107,6 +105,7 @@ from .scheduling.models import (
 )
 from .frontend import async_register_frontend, async_unregister_frontend
 from .house_files import async_register_house_file_views
+from .permissions import async_require_admin
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -325,13 +324,7 @@ def _admin_only(hass: HomeAssistant, handler):
     """Wrap a service handler so a call made by a non-admin user is refused."""
 
     async def _checked(call: ServiceCall):
-        user_id = call.context.user_id
-        if user_id:
-            user = await hass.auth.async_get_user(user_id)
-            if user is None:
-                raise UnknownUser(context=call.context, permission=POLICY_CONTROL, user_id=user_id)
-            if not user.is_admin:
-                raise Unauthorized(context=call.context)
+        await async_require_admin(hass, call.context)
         return await handler(call)
 
     return _checked

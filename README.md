@@ -40,7 +40,7 @@ Add more lights any time from the ChromaCal integration page (**Add light**). Th
 - **130+ events** across Federal, Military, Cultural, Heritage, Pride, Awareness, Religious and Pagan categories, plus your own.
 - **Split nights** — when several events share a date (June has a lot of them), the color window is split between them automatically.
 - **Tonight's Pick** (⭐) — let one event own the whole evening.
-- **Skip** — skip an event permanently (⊘) or just tonight (🌙, resets at midnight). Both are always reversible.
+- **Skip** — skip an event permanently (⊘) or just tonight (🌙, resets at midnight). Both are always reversible. Permanent skips need an administrator account.
 - **Custom colors** (🎨) — change any event's colors and they stick.
 - **Custom Events** — birthdays, anniversaries, game nights, a team's big game. One-off or yearly, all lights or just some, with an optional time window. Military Tribute and Memorial types load fitting colors automatically.
 - **Warm white cutoff** — switch to plain warm white at a set time before lights-off. Pick its color (2200K amber, which draws the fewest bugs, up to 4000K) and how bright it is, per light, so it can stay on as a dim safety light.
@@ -105,7 +105,7 @@ ChromaCal creates entities you can use in your own dashboards, automations and v
 
 Services (**Developer tools → Actions**, domain `chromacal`) include `force_white`, `fire_color_override`, `resume_light` (ends either one on a light), `stop_emergency` (turns Emergency Mode off and can go straight to bright white), `set_tonight_pick`, `set_color_override`, `create_custom_event` and more.
 
-**Permissions:** services that change ChromaCal's saved settings (custom events, event colors, light order, House View) need an **administrator** account. Everyday controls (Force White, Test Color, Tonight's Pick, skips) work for every user.
+**Permissions:** services that change ChromaCal's saved settings (custom events, event colors, permanent skips, On This Day notes, light order, House View) need an **administrator** account. Everyday controls (Force White, Test Color, Tonight's Pick, Skip Tonight, Emergency Mode) work for every user. Automations can use all of them.
 
 ---
 

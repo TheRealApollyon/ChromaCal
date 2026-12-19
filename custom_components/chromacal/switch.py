@@ -21,6 +21,10 @@ without bolting on a separate sensor; a switch's is_on gives that for
 free. Same reasoning that made the skip system a switch in the first
 place.
 
+Permanent skips and the notes switch are saved settings for the whole
+house, so only an admin (or an automation) can flip them. Skip Tonight and
+Emergency Mode stay open to everyone.
+
 All switches here are always reversible by construction -- a switch has both an on and off state, there's no separate
 one-way action.
 """
@@ -40,6 +44,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
 from .coordinator import ChromaCalCoordinator
+from .permissions import async_require_admin
 
 _PERMANENT_PREFIX = "_skip_"
 _TONIGHT_PREFIX = "_skip_tonight_"
@@ -197,9 +202,11 @@ class ChromaCalPermanentSkipSwitch(CoordinatorEntity[ChromaCalCoordinator], Swit
         return {"role": "skip", "scope": "permanent", "event_name": self._event_name}
 
     async def async_turn_on(self, **kwargs: Any) -> None:
+        await async_require_admin(self.hass, self._context)
         await self.coordinator.async_set_permanent_skip(self._event_name, True)
 
     async def async_turn_off(self, **kwargs: Any) -> None:
+        await async_require_admin(self.hass, self._context)
         await self.coordinator.async_set_permanent_skip(self._event_name, False)
 
 
@@ -244,9 +251,11 @@ class ChromaCalCustomEventSkipSwitch(CoordinatorEntity[ChromaCalCoordinator], Sw
         }
 
     async def async_turn_on(self, **kwargs: Any) -> None:
+        await async_require_admin(self.hass, self._context)
         await self.coordinator.async_set_permanent_skip(self._event_name, True)
 
     async def async_turn_off(self, **kwargs: Any) -> None:
+        await async_require_admin(self.hass, self._context)
         await self.coordinator.async_set_permanent_skip(self._event_name, False)
 
 
@@ -339,7 +348,9 @@ class ChromaCalNotesSwitch(CoordinatorEntity[ChromaCalCoordinator], SwitchEntity
         return {"role": "notes"}
 
     async def async_turn_on(self, **kwargs: Any) -> None:
+        await async_require_admin(self.hass, self._context)
         self.coordinator.set_notes_enabled(True)
 
     async def async_turn_off(self, **kwargs: Any) -> None:
+        await async_require_admin(self.hass, self._context)
         self.coordinator.set_notes_enabled(False)

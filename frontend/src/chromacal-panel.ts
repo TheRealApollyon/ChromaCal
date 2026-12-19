@@ -334,8 +334,8 @@ export class ChromaCalPanel extends LitElement {
     this._colorModalColors = [];
   }
 
-  /** Configuration-changing services (custom events, color overrides,
-   * light order, House View setup) are admin-only on the backend, so their
+  /** Configuration changes (custom events, color overrides, permanent
+   * skips, light order, House View setup) are admin-only on the backend, so their
    * controls are hidden for other users instead of failing on click.
    * Missing user info defaults to showing them; the backend enforces the
    * rule either way. */
@@ -550,7 +550,8 @@ export class ChromaCalPanel extends LitElement {
               </div>
             </details>
 
-            <details
+            ${this._isAdmin
+              ? html`<details
               class="collapsible-section"
               ?open=${this._manageSkipsOpen}
               @toggle=${(e: Event) => (this._manageSkipsOpen = (e.target as HTMLDetailsElement).open)}
@@ -569,7 +570,8 @@ export class ChromaCalPanel extends LitElement {
                   )
                   .map((skip) => this._renderSkipChip(skip))}
               </div>
-            </details>
+            </details>`
+              : nothing}
           </aside>
         </div>
 
@@ -1252,11 +1254,14 @@ export class ChromaCalPanel extends LitElement {
               🌙
             </button>`
           : nothing}
-        ${permSkip
+        ${permSkip && (this._isAdmin || permSkip.isOn)
           ? html`<button
               class="up-action-btn ${permSkip.isOn ? "active" : ""}"
+              ?disabled=${!this._isAdmin}
               @click=${() => this._toggleSwitch(permSkip.entityId, permSkip.isOn)}
-              title=${permSkip.isOn
+              title=${!this._isAdmin
+                ? "Skipped permanently -- an admin can turn it back on"
+                : permSkip.isOn
                 ? "Re-enable -- this event will run again"
                 : "Permanently skip this event"}
             >
