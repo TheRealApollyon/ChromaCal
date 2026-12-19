@@ -34,7 +34,7 @@ body:
     id: logs
     attributes:
       label: Relevant log lines
-      description: Settings → System → Logs, filtered to "chromacal". Blank out any API keys, tokens, passwords or addresses before pasting.
+      description: Settings → System → Logs, filtered to "chromacal". Logs show light names and times. Blank out those you want private, and any API keys, tokens, passwords or addresses.
       render: text
   - type: textarea
     id: diagnostics
@@ -43,5 +43,8 @@ body:
       description: >-
         Settings → Devices & services → ChromaCal → ⋮ → Download diagnostics,
         then drag the file in here. It shows your settings and what ChromaCal
-        last did, with light names, entity ids, custom event names and
-        notification targets already removed.
+        last did. ChromaCal leaves out light names, entity ids, notification
+        targets, sunset times, and the names and dates of your custom events.
+        It does include your region and which holiday categories are on, and
+        Home Assistant adds your time zone and system details. Have a look
+        through it first: issues here are public.
