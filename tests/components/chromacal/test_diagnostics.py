@@ -73,8 +73,8 @@ async def test_diagnostics_explain_the_setup_without_personal_details(hass, free
     assert result["region"] == "us"
     assert result["custom_events"][0]["event_type"] == "personal"
     assert result["custom_events"][0]["lights"] == []
-    assert result["tonight_pick"] == "**REDACTED**"
-    assert any(e["name"] == "Independence Day" for e in result["upcoming_events"])
+    assert result["tonight_pick_set"] is True
+    assert result["upcoming_events_count"] > 0
 
 
 async def _setup(hass, light_extra=None, attributes=None):
@@ -148,7 +148,6 @@ async def test_diagnostics_never_give_away_a_custom_event_date(hass, freezer):
     result = await async_get_config_entry_diagnostics(hass, entry)
 
     assert "2026-07-09" not in json.dumps(result, cls=JSONEncoder)
-    assert name not in [event["name"] for event in result["upcoming_events"]]
     (custom,) = result["custom_events"]
     assert not {"name", "id", "start_month", "start_day", "end_month", "end_day", "year",
                 "start_time", "end_time"} & set(custom)
@@ -168,3 +167,31 @@ async def test_diagnostics_leave_out_settings_nobody_approved(hass, freezer):
 
     assert "street_address" not in text and "Example Street" not in text
     assert "Grandmas Sparkle" not in text
+
+
+async def test_diagnostics_never_give_away_religion(hass, freezer):
+    # Category names, and any holiday's name, can show what someone believes.
+    freezer.move_to("2026-12-18 21:00:00-06:00")
+    await hass.config.async_set_time_zone("America/Chicago")
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={**ENTRY_DATA, "categories": {"federal": True, "religious": True, "personal": False}},
+        entry_id="test_diag",
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    coordinator = entry.runtime_data
+    names = set(coordinator.get_all_event_names())
+    skipped = next(event.name for event in coordinator.upcoming_events)
+    coordinator.skipped_events.add(skipped)
+    coordinator.tonight_skips.add(skipped)
+
+    result = await async_get_config_entry_diagnostics(hass, entry)
+    text = json.dumps(result, cls=JSONEncoder)
+
+    assert "religious" not in text
+    assert [name for name in names if name in text] == []
+    assert result["categories_on"] == sum(map(bool, coordinator.categories.values()))
+    assert result["skipped_events_count"] == 1
+    assert result["tonight_skips_count"] == 1

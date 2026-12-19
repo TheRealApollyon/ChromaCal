@@ -7,8 +7,9 @@ Left out on purpose, because removing names alone isn't enough:
 - Sunset, and every time that follows from it (schedule windows, when a
   light was last checked, when an override ends). Sunset plus the date
   narrows down where a home is.
-- Dates of custom events, including in the upcoming list. A hidden name
-  next to a real date still gives away a birthday.
+- Names and dates of custom events. A date alone can give away a birthday.
+- Which holiday categories are on, and the name of any holiday (skipped,
+  picked or upcoming). Those can show someone's religion. Counts only.
 
 Nothing is sent anywhere; Home Assistant saves the file and the user decides
 whether to share it. Home Assistant adds its own system details to the file,
@@ -89,11 +90,6 @@ async def async_get_config_entry_diagnostics(
 ) -> dict[str, Any]:
     coordinator = entry.runtime_data
     integration = await async_get_integration(hass, DOMAIN)
-    # Names can clash after a region change; the custom event stays private.
-    public_names = set(coordinator.get_all_event_names()) - {
-        event.name for event in coordinator.custom_events
-    }
-
     light_ids = {
         light.get(CONF_ENTITY, ""): f"light_{index}"
         for index, light in enumerate(coordinator.lights, start=1)
@@ -102,13 +98,14 @@ async def async_get_config_entry_diagnostics(
     return {
         "version": str(integration.version),
         "region": coordinator.region,
-        "categories": dict(coordinator.categories),
+        "categories_on": sum(bool(on) for on in coordinator.categories.values()),
+        "categories_total": len(coordinator.categories),
         "emergency_active": coordinator.emergency_active,
         "notes_enabled": coordinator.notes_enabled,
-        "tonight_pick": _public_or_redacted(coordinator.tonight_pick, public_names),
-        "skipped_events": _public_names(coordinator.skipped_events, public_names),
-        "tonight_skips": _public_names(coordinator.tonight_skips, public_names),
-        "color_overrides": _public_names(coordinator.color_overrides, public_names),
+        "tonight_pick_set": coordinator.tonight_pick is not None,
+        "skipped_events_count": len(coordinator.skipped_events),
+        "tonight_skips_count": len(coordinator.tonight_skips),
+        "color_overrides_count": len(coordinator.color_overrides),
         "custom_events": [
             {
                 "event_type": event.event_type,
@@ -133,23 +130,8 @@ async def async_get_config_entry_diagnostics(
             "has_3d": bool(coordinator.house_view_paths.get("3d")),
             "markers": len(coordinator.house_view_markers),
         },
-        # Custom events are dropped, not just renamed: their place in a
-        # dated list would still give the date away.
-        "upcoming_events": [
-            {"date": event.date.isoformat(), "name": event.name}
-            for event in coordinator.upcoming_events[:15]
-            if event.name in public_names
-        ],
+        "upcoming_events_count": len(coordinator.upcoming_events),
     }
-
-
-def _public_or_redacted(name: str | None, public_names: set[str]) -> str | None:
-    """Built-in holiday names are public; anything else is the user's own."""
-    return name if name is None or name in public_names else REDACTED
-
-
-def _public_names(names: Any, public_names: set[str]) -> list[str]:
-    return sorted(name if name in public_names else REDACTED for name in names)
 
 
 def _light_diagnostics(
