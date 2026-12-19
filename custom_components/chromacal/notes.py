@@ -64,8 +64,8 @@ EVENT_NOTES: dict[str, str] = {
     "Advent / Christmas Season": (
         "Advent is the season of waiting before Christmas, starting four Sundays "
         "before December 25. Many families light one more candle on an Advent "
-        "wreath each week, and Advent calendars with a little door for each day "
-        "go back to 1800s Germany."
+        "wreath each Sunday. Counting down with an Advent calendar began with "
+        "German Lutherans in the 1800s."
     ),
     "Hanukkah": (
         "Hanukkah lasts eight nights and remembers the rededication of the Temple "
@@ -111,6 +111,40 @@ EVENT_NOTES: dict[str, str] = {
         "Historian Carter G. Woodson started Negro History Week in 1926, in the "
         "week of Abraham Lincoln's and Frederick Douglass's February birthdays. "
         "It grew into Black History Month, recognized nationally in 1976."
+    ),
+}
+
+# Where each note's facts were checked. A test fails if a note has no source.
+NOTE_SOURCES: dict[str, tuple[str, ...]] = {
+    "New Year's Day": (
+        "https://en.wikipedia.org/wiki/Janus",
+        "https://en.wikipedia.org/wiki/New_Year%27s_Day",
+    ),
+    "Epiphany / Three Kings' Day": (
+        "https://en.wikipedia.org/wiki/Epiphany_(holiday)",
+        "https://en.wikipedia.org/wiki/King_cake",
+    ),
+    "MLK Day": ("https://en.wikipedia.org/wiki/Martin_Luther_King_Jr._Day",),
+    "Australia Day": ("https://en.wikipedia.org/wiki/Australia_Day",),
+    "Lunar New Year": (
+        "https://en.wikipedia.org/wiki/Chinese_New_Year",
+        "https://en.wikipedia.org/wiki/Red_envelope",
+    ),
+    "Advent / Christmas Season": (
+        "https://en.wikipedia.org/wiki/Advent",
+        "https://en.wikipedia.org/wiki/Advent_wreath",
+        "https://en.wikipedia.org/wiki/Advent_calendar",
+    ),
+    "Hanukkah": ("https://en.wikipedia.org/wiki/Hanukkah",),
+    "Yule (Winter Solstice)": ("https://en.wikipedia.org/wiki/Winter_solstice",),
+    "Christmas Eve": ("https://en.wikipedia.org/wiki/Christmas_truce",),
+    "Christmas Day": ("https://en.wikipedia.org/wiki/Edward_Hibberd_Johnson",),
+    "Kwanzaa": ("https://en.wikipedia.org/wiki/Kwanzaa",),
+    "Boxing Day": ("https://en.wikipedia.org/wiki/Boxing_Day",),
+    "New Year's Eve": ("https://www.timessquarenyc.org/nye/nye-history-times-square-ball",),
+    "Black History Month": (
+        "https://asalh.org/about-us/origins-of-black-history-month/",
+        "https://en.wikipedia.org/wiki/Black_History_Month",
     ),
 }
 

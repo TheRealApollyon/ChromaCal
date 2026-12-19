@@ -13,6 +13,7 @@ from custom_components.chromacal.notes import (
     DAILY_NOTES,
     EVENT_NOTES,
     MAX_NOTE_LENGTH,
+    NOTE_SOURCES,
     notes_for_date,
 )
 from custom_components.chromacal.scheduling import calendars
@@ -62,6 +63,12 @@ def test_every_note_belongs_to_a_real_event():
     names = _all_event_names()
     assert set(EVENT_NOTES) <= names
     assert set(DAILY_NOTES) <= names
+
+
+def test_every_note_has_a_source():
+    assert set(NOTE_SOURCES) == set(EVENT_NOTES) | set(DAILY_NOTES)
+    for sources in NOTE_SOURCES.values():
+        assert sources and all(url.startswith("https://") for url in sources)
 
 
 def test_every_note_fits_in_a_sensor_state():
