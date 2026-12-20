@@ -45,6 +45,7 @@ import type { HouseViewMarker, HouseViewModel, LightCardModel } from "./grouping
 // runtime module only loads when _ensureThree() actually runs.
 import type * as THREE from "three";
 import type { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { modelLoadingManager } from "./model-urls";
 import type { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
 const DOMAIN = "chromacal";
@@ -348,13 +349,13 @@ export class ChromaCalHouseView extends LitElement {
 
   /**
    * Delete the public www/ original after Make it private. The server only
-   * does this for a file byte-for-byte the same as the private copy.
+   * does this if the private copy holds the same picture or model.
    */
   private async _removeWwwOriginal(): Promise<void> {
     const done = this._privateDone;
     if (!done || !this.hass?.fetchWithAuth) return;
     const name = done.path.slice("/local/".length);
-    if (!confirm(`Delete ${name} from your www folder? ChromaCal keeps using its private copy.`)) return;
+    if (!confirm(`Delete ${name} from your www folder? ChromaCal keeps its private copy, but a photo's date, location and any video in it are not in that copy.`)) return;
     const resp = await this.hass.fetchWithAuth(REMOVE_WWW_ORIGINAL_URL, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -800,7 +801,12 @@ export class ChromaCalHouseView extends LitElement {
   private async _loadGltf(path: string): Promise<void> {
     const url = await this._sourceUrl(path);
     return new Promise((resolve, reject) => {
-      const loader = new this._GLTFLoaderCtor!();
+      const loader = new this._GLTFLoaderCtor!(
+        modelLoadingManager(this._threeMod!, () => {
+          this._loadError =
+            "This model asked for a file from another address. ChromaCal blocked it for your privacy, so part of the model may look plain or be missing.";
+        }),
+      );
       loader.load(
         url,
         (gltf) => {
