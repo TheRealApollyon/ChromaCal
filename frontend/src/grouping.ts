@@ -264,6 +264,20 @@ export interface GlobalControlsModel {
   emergencyOn: boolean;
 }
 
+
+export interface DayNoteModel {
+  event: string;
+  icon: string;
+  text: string;
+}
+
+/** On This Day: the switch (off by default) and today's notes. */
+export interface NotesModel {
+  switchEntityId: string | null;
+  enabled: boolean;
+  notes: DayNoteModel[];
+}
+
 export interface PanelViewModel {
   globals: GlobalControlsModel;
   lights: LightCardModel[];
@@ -272,6 +286,7 @@ export interface PanelViewModel {
   upcomingEvents: UpcomingEventModel[];
   customEvents: CustomEventModel[];
   houseView: HouseViewModel;
+  notes: NotesModel;
 }
 
 function ownEntityIds(hass: HomeAssistant): string[] {
@@ -304,6 +319,7 @@ export function buildViewModel(hass: HomeAssistant): PanelViewModel {
   const permanentSkips: SkipModel[] = [];
   let upcomingEventsEntityId: string | null = null;
   let houseViewEntityId: string | null = null;
+  const notes: NotesModel = { switchEntityId: null, enabled: false, notes: [] };
 
   for (const entityId of ids) {
     const state = hass.states[entityId];
@@ -332,7 +348,10 @@ export function buildViewModel(hass: HomeAssistant): PanelViewModel {
 
     if (domain === "switch") {
       const role = attrs.role as string | undefined;
-      if (role === "emergency_mode") {
+      if (role === "notes") {
+        notes.switchEntityId = entityId;
+        notes.enabled = state.state === "on";
+      } else if (role === "emergency_mode") {
         globals.emergencyEntityId = entityId;
         globals.emergencyOn = state.state === "on";
       } else if (role === "skip" && typeof attrs.event_name === "string") {
@@ -350,6 +369,11 @@ export function buildViewModel(hass: HomeAssistant): PanelViewModel {
     if (domain === "sensor") {
       if (attrs.role === "upcoming_events") {
         upcomingEventsEntityId = entityId;
+      } else if (attrs.role === "today_note") {
+        const raw = Array.isArray(attrs.notes) ? (attrs.notes as Partial<DayNoteModel>[]) : [];
+        notes.notes = raw
+          .filter((n) => typeof n.event === "string" && typeof n.text === "string")
+          .map((n) => ({ event: String(n.event), icon: String(n.icon ?? ""), text: String(n.text) }));
       } else if (attrs.role === "house_view") {
         houseViewEntityId = entityId;
       } else if (typeof attrs.light_entity === "string") {
@@ -487,5 +511,14 @@ export function buildViewModel(hass: HomeAssistant): PanelViewModel {
     })),
   };
 
-  return { globals, lights, tonightSkips, permanentSkips, upcomingEvents, customEvents, houseView };
+  return {
+    globals,
+    lights,
+    tonightSkips,
+    permanentSkips,
+    upcomingEvents,
+    customEvents,
+    houseView,
+    notes,
+  };
 }

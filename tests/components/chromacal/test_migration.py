@@ -189,3 +189,32 @@ async def test_fresh_install_has_no_migration_to_do(hass, freezer):
     live_entry = hass.config_entries.async_get_entry(entry.entry_id)
     assert live_entry.version == 2
     assert len(live_entry.subentries) == 1
+
+
+async def test_renamed_event_keeps_its_skip_colors_and_switch(hass):
+    from homeassistant.helpers import entity_registry as er
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+    from custom_components.chromacal.const import DOMAIN
+
+    old = "Ramadan (final days)"
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        version=2,
+        data={"region": "us", "categories": {"religious": True}},
+        options={"skipped_events": [old, "Diwali"], "color_overrides": {old: ["#112233"]}},
+        entry_id="renamed",
+    )
+    entry.add_to_hass(hass)
+    registry = er.async_get(hass)
+    before = registry.async_get_or_create(
+        "switch", DOMAIN, f"renamed_skip_{old}", config_entry=entry, suggested_object_id="my_ramadan"
+    )
+
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert entry.options["skipped_events"] == ["Diwali", "Ramadan"]
+    assert entry.options["color_overrides"] == {"Ramadan": ["#112233"]}
+    assert registry.async_get_entity_id("switch", DOMAIN, "renamed_skip_Ramadan") == before.entity_id
+    assert hass.states.get(before.entity_id).state == "on"

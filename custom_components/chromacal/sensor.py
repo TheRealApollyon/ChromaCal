@@ -17,6 +17,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
 from .coordinator import ChromaCalCoordinator
+from .notes import MAX_NOTE_LENGTH, DayNote
 from .scheduling.engine import normalize_hhmm
 from .scheduling.models import CustomEvent
 
@@ -46,6 +47,7 @@ async def async_setup_entry(
         [
             ChromaCalUpcomingEventsSensor(coordinator, entry.entry_id),
             ChromaCalHouseViewSensor(coordinator, entry.entry_id),
+            ChromaCalTodayNoteSensor(coordinator, entry.entry_id),
         ]
     )
 
@@ -320,4 +322,39 @@ class ChromaCalHouseViewSensor(CoordinatorEntity[ChromaCalCoordinator], SensorEn
             "path_2d": self.coordinator.house_view_paths["2d"],
             "path_3d": self.coordinator.house_view_paths["3d"],
             "markers": list(self.coordinator.house_view_markers),
+        }
+
+
+class ChromaCalTodayNoteSensor(CoordinatorEntity[ChromaCalCoordinator], SensorEntity):
+    """On This Day: today's note, for the panel and for anyone who wants it
+    on a dashboard or read aloud. Empty while the On This Day Notes switch
+    is off or today has no note."""
+
+    _attr_has_entity_name = True
+    _attr_name = "Today's Note"
+    _attr_icon = "mdi:book-open-variant"
+    _unrecorded_attributes = frozenset({"notes"})
+
+    def __init__(self, coordinator: ChromaCalCoordinator, entry_id: str) -> None:
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{entry_id}_today_note"
+        self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, entry_id)}, name="ChromaCal")
+
+    def _notes(self) -> list[DayNote]:
+        return self.coordinator.today_notes if self.coordinator.notes_enabled else []
+
+    @property
+    def native_value(self) -> str | None:
+        notes = self._notes()
+        return notes[0].text[:MAX_NOTE_LENGTH] if notes else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return {
+            "role": "today_note",
+            "enabled": self.coordinator.notes_enabled,
+            "notes": [
+                {"event": note.event, "icon": note.icon, "text": note.text}
+                for note in self._notes()
+            ],
         }

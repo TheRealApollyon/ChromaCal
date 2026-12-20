@@ -36,17 +36,18 @@ Add more lights any time from the ChromaCal integration page (**Add light**). Th
 
 ## ✨ What it does
 
-- **Zero maintenance** — Easter, Thanksgiving, Mardi Gras, Islamic and Jewish holidays, solstices and equinoxes are all calculated, not hard-coded, so it never needs a yearly update.
+- **Zero maintenance** — Easter, Thanksgiving and Mardi Gras are calculated, and Islamic, Jewish, Hindu and Lunar New Year dates are built in through 2035, so there are no dates to update each year.
 - **130+ events** across Federal, Military, Cultural, Heritage, Pride, Awareness, Religious and Pagan categories, plus your own.
 - **Split nights** — when several events share a date (June has a lot of them), the color window is split between them automatically.
 - **Tonight's Pick** (⭐) — let one event own the whole evening.
-- **Skip** — skip an event permanently (⊘) or just tonight (🌙, resets at midnight). Both are always reversible.
+- **Skip** — skip an event permanently (⊘) or just tonight (🌙, resets at midnight). Both are always reversible. Permanent skips need an administrator account.
 - **Custom colors** (🎨) — change any event's colors and they stick.
 - **Custom Events** — birthdays, anniversaries, game nights, a team's big game. One-off or yearly, all lights or just some, with an optional time window. Military Tribute and Memorial types load fitting colors automatically.
 - **Warm white cutoff** — switch to plain warm white at a set time before lights-off. Pick its color (2200K amber, which draws the fewest bugs, up to 4000K) and how bright it is, per light, so it can stay on as a dim safety light.
 - **Sunset fade-in** — an optional warm-white ramp that starts before sunset, replacing a separate automation.
 - **Verify and retry** — after turning a light on or off, ChromaCal checks it actually happened and retries if not. **Verify Off** can also check 30 minutes after off-time and send you a notification.
 - **Multiple lights** — each light keeps its own schedule. A glance strip shows every light's current event; ▲/▼ sets their order.
+- **On This Day** (optional, off until you turn it on) — a short note about today's holiday on the panel, like why we celebrate it or how it started. Written for ChromaCal and checked against solid sources. Turn it on with the "Show a short note about each holiday" link under Upcoming Events.
 
 ### Quick Controls
 
@@ -99,11 +100,12 @@ ChromaCal creates entities you can use in your own dashboards, automations and v
 | `button.<light>_force_white`, `..._test_tonight_s_color`, `..._turn_off_now` | One-tap actions per light |
 | `button.chromacal_stop`, `..._catch_up_sync`, `..._21_gun_salute` | Actions across all lights |
 | `switch.chromacal_emergency_mode` | Emergency Mode on/off |
+| `switch.chromacal_on_this_day_notes` / `sensor.chromacal_today_s_note` | On This Day notes on/off, and today's note (for your own dashboard, or to read aloud) |
 | `switch.chromacal_<event>_skip` / `..._skip_tonight` | Skip switches for tonight's events |
 
 Services (**Developer tools → Actions**, domain `chromacal`) include `force_white`, `fire_color_override`, `resume_light` (ends either one on a light), `stop_emergency` (turns Emergency Mode off and can go straight to bright white), `set_tonight_pick`, `set_color_override`, `create_custom_event` and more.
 
-**Permissions:** services that change ChromaCal's saved settings (custom events, event colors, light order, House View) need an **administrator** account. Everyday controls (Force White, Test Color, Tonight's Pick, skips) work for every user.
+**Permissions:** services that change ChromaCal's saved settings (custom events, event colors, permanent skips, On This Day notes, light order, House View) need an **administrator** account. Everyday controls (Force White, Test Color, Tonight's Pick, Skip Tonight, Emergency Mode) work for every user. Automations can use all of them.
 
 ---
 
@@ -113,7 +115,7 @@ Services (**Developer tools → Actions**, domain `chromacal`) include `force_wh
 
 **International:** Canada, UK, Australia/NZ, Europe, Asia-Pacific, Latin America, and global Islamic, Jewish, Hindu and Lunar calendars.
 
-**Calculated dates:** Easter (Meeus/Jones/Butcher), nth-weekday holidays, Islamic calendar estimates, the Jewish calendar, and astronomical solstices and equinoxes.
+**Dates that move:** Easter and nth-weekday holidays are calculated. Islamic, Jewish, Hindu and Lunar New Year dates come from a table checked two independent ways, through 2035; solstices and equinoxes come from a table too. Jewish and Islamic holidays begin at sundown, so their lights start the evening before the date on most calendars.
 
 ---
 
@@ -135,7 +137,7 @@ Color-temperature-only lights get warm white and Force White; event colors are a
 
 - **Lights turn off before midnight.** The schedule covers one evening, so the off time has to be before 00:00.
 - **Some bulbs show paler colors.** ChromaCal sends RGB colors. Bulbs that only accept xy color (some Innr and other Zigbee bulbs) can look washed out, especially purples. Native xy support is planned.
-- **Islamic dates are calculated estimates** and can differ by a day from local moon sighting.
+- **Islamic dates are estimates** and can differ by a day from local moon sighting.
 - **One ChromaCal per Home Assistant**, with any number of lights.
 
 ---
@@ -177,7 +179,7 @@ If that changes how you weigh this project, that's a completely fair call to mak
 
 ## 🤝 Contributing
 
-Issues and pull requests are welcome. Please include your Home Assistant version and ChromaCal version with bug reports.
+Issues and pull requests are welcome. The easiest way to report a bug is the **Report a problem** link at the bottom of the ChromaCal panel: it opens the bug form with your versions filled in. Attaching a diagnostics file (**Settings → Devices & services → ChromaCal → ⋮ → Download diagnostics**) helps a lot; personal details like light names are removed from it. Spot a mistake in an On This Day note? Report it the same way.
 
 **Developing:** the integration is in `custom_components/chromacal/`. The sidebar panel and card are built from `frontend/` (see [frontend/README.md](frontend/README.md)); the built files in `custom_components/chromacal/panel_dist/` are committed. Run the tests with `pip install -r requirements_test.txt` and `python -m pytest`.
 <!-- ha-marketplace:exclude-end -->

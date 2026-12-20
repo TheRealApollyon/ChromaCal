@@ -288,3 +288,21 @@ async def test_removing_a_light_stops_it_being_scheduled_without_a_reload(hass, 
     # anything this integration has to implement).
     assert registry.async_get(sensor_entity_id) is None
     assert hass.states.get(sensor_entity_id) is None
+
+
+def test_light_picker_offers_lights_only():
+    # Every command ChromaCal sends is light.turn_on/turn_off, so a switch
+    # picked here would never actually switch (HACS review, Dec 2026).
+    import pytest
+    import voluptuous as vol
+    from homeassistant.helpers import selector
+
+    from custom_components.chromacal.config_flow import _light_schema
+
+    entity_selector = next(
+        value for key, value in _light_schema().schema.items() if str(key) == "entity"
+    )
+    assert isinstance(entity_selector, selector.EntitySelector)
+    assert entity_selector.config["domain"] in ("light", ["light"])
+    with pytest.raises(vol.Invalid):
+        entity_selector("switch.garage_outlet")

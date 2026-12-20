@@ -61,6 +61,7 @@ from .const import (
     CONF_COLOR_OVERRIDES,
     CONF_CUSTOM_EVENTS,
     CONF_EMERGENCY_WAS_ACTIVE,
+    CONF_NOTES_ENABLED,
     CONF_ENTITY,
     CONF_HOUSE_VIEW_MARKERS,
     CONF_HOUSE_VIEW_MODE,
@@ -76,6 +77,7 @@ from .const import (
     MAX_COLOR_OVERRIDE_COLORS,
 )
 from .light_order import ordered_light_subentries
+from .notes import DayNote, notes_for_date
 from .scheduling.actions import (
     EMERGENCY_TRANSITION,
     build_force_white_command,
@@ -137,12 +139,12 @@ def _idle_phase_command(
 ) -> tuple[str, FireCommand]:
     """Where a light should be when an override ends in a phase the
     schedule doesn't fire on its own: off in the daytime ('pre'), warm
-    white from sunset until the colours start ('warmup', the part a
+    white from sunset until the colors start ('warmup', the part a
     sunset automation normally lights)."""
     if desired_key == "warmup":
         command = build_fire_command("warmwhite", light, segments, now)
-        assert command is not None  # 'warmwhite' always builds a command
-        return "warmwhite", command
+        if command is not None:  # 'warmwhite' always builds one; checked, not assumed
+            return "warmwhite", command
     # A short fade, like Turn Off Now: the schedule's own slow Lights Off
     # fade would look as if the Stop press did nothing.
     return "off", FireCommand("light", "turn_off", {"transition": 5})
@@ -366,6 +368,10 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
         # cheap and a category/skip change should show up immediately
         # rather than waiting for local midnight.
         self.upcoming_events: list[UpcomingEvent] = []
+        # On This Day: today's notes, recomputed with upcoming_events.
+        # Always computed; the switch only decides whether they're shown.
+        self.today_notes: list[DayNote] = []
+        self.notes_enabled: bool = bool(entry.options.get(CONF_NOTES_ENABLED, False))
         # Manual override: suppresses auto-fire and the color-cycle recheck
         # for a light, ported from v1's _schedOverride. See ManualOverride
         # for the source/expiry shape. In-memory only, like tonight_skips
@@ -575,6 +581,14 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
         config = build_schedule_config(self.region, self.categories)
         holidays = get_enabled_holidays(config, dt_util.now().year)
         return all_event_names(holidays)
+
+    def set_notes_enabled(self, enabled: bool) -> None:
+        """Turn On This Day notes on or off. Display only: no light changes."""
+        self.notes_enabled = enabled
+        self.hass.config_entries.async_update_entry(
+            self._entry, options={**self._entry.options, CONF_NOTES_ENABLED: enabled}
+        )
+        self.async_update_listeners()
 
     async def async_set_permanent_skip(self, event_name: str, skipped: bool) -> None:
         """Skip (or restore) an event permanently. Always reversible --
@@ -1011,7 +1025,18 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
         config = self._schedule_config()
         holidays = get_enabled_holidays(config, now.year)
         upcoming_customs = tuple(self.custom_events) if self.categories.get("personal") else ()
-        self.upcoming_events = get_upcoming_events(now, holidays, upcoming_customs)
+        self.upcoming_events = get_upcoming_events(
+            now,
+            holidays,
+            upcoming_customs,
+            next_year_holidays=get_enabled_holidays(config, now.year + 1),
+        )
+        # Notes follow the user's choices: only their region and categories
+        # (holidays is already filtered), and nothing they skipped, for
+        # good or just tonight.
+        self.today_notes = notes_for_date(
+            now.date(), holidays, self.skipped_events | self.tonight_skips
+        )
 
         result: dict[str, LightSchedule] = {}
         for light_data in self.lights:

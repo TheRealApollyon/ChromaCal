@@ -127,10 +127,8 @@ class DateOverride:
 def build_floating_dates(year: int) -> dict[str, dict[str, DateOverride]]:
     """Build the per-region floating-date override map for `year`.
 
-    Pattern: region key (US/CA/UK/AU/EU) -> holiday name -> resolved DateOverride.
-    Regions not listed here (APAC/LATAM/GLOBAL) have no floating dates to
-    resolve — their calendars are either all-fixed-date or already
-    approximate (GLOBAL_FLOATING), matching v1.
+    Pattern: region key (US/CA/UK/AU/LATAM/EU) -> holiday name -> resolved DateOverride.
+    APAC has only fixed dates. Lunar-calendar holidays are in moving.py.
     """
     easter = get_easter_date(year)
 
@@ -181,6 +179,15 @@ def build_floating_dates(year: int) -> dict[str, dict[str, DateOverride]]:
             "Easter Saturday": off(-1),
             "Easter Sunday": DateOverride(easter.month, easter.day, easter.day),
             "Easter Monday": off(1),
+            # Most states; Queensland and Western Australia differ.
+            "King's Birthday": DateOverride(6, nth_weekday(year, 6, 1, 2), nth_weekday(year, 6, 1, 2)),
+        },
+        "LATAM": {
+            "Constitution Day (Mexico)": DateOverride(2, nth_weekday(year, 2, 1, 1), nth_weekday(year, 2, 1, 1)),
+            "Benito Juárez Birthday": DateOverride(3, nth_weekday(year, 3, 1, 3), nth_weekday(year, 3, 1, 3)),
+            "Holy Thursday": off(-3),
+            "Good Friday": off(-2),
+            "Revolution Day (Mexico)": DateOverride(11, nth_weekday(year, 11, 1, 3), nth_weekday(year, 11, 1, 3)),
         },
         "EU": {
             "Good Friday": off(-2),

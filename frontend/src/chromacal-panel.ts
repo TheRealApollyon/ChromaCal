@@ -334,8 +334,8 @@ export class ChromaCalPanel extends LitElement {
     this._colorModalColors = [];
   }
 
-  /** Configuration-changing services (custom events, color overrides,
-   * light order, House View setup) are admin-only on the backend, so their
+  /** Configuration changes (custom events, color overrides, permanent
+   * skips, light order, House View setup) are admin-only on the backend, so their
    * controls are hidden for other users instead of failing on click.
    * Missing user info defaults to showing them; the backend enforces the
    * rule either way. */
@@ -484,6 +484,7 @@ export class ChromaCalPanel extends LitElement {
             ${this._renderGlanceStrip(model)}
             ${this._renderLightGrid(model)}
 
+            ${this._renderNotes(model)}
             <section class="upcoming-section">
               <div class="upcoming-header">
                 <h2>Upcoming Events</h2>
@@ -497,6 +498,7 @@ export class ChromaCalPanel extends LitElement {
                 : html`<div class="upcoming-list">
                     ${model.upcomingEvents.map((event) => this._renderUpcomingRow(event, model))}
                   </div>`}
+              ${this._renderNotesOffer(model)}
             </section>
 
             <details
@@ -548,7 +550,8 @@ export class ChromaCalPanel extends LitElement {
               </div>
             </details>
 
-            <details
+            ${this._isAdmin
+              ? html`<details
               class="collapsible-section"
               ?open=${this._manageSkipsOpen}
               @toggle=${(e: Event) => (this._manageSkipsOpen = (e.target as HTMLDetailsElement).open)}
@@ -567,7 +570,8 @@ export class ChromaCalPanel extends LitElement {
                   )
                   .map((skip) => this._renderSkipChip(skip))}
               </div>
-            </details>
+            </details>`
+              : nothing}
           </aside>
         </div>
 
@@ -578,11 +582,23 @@ export class ChromaCalPanel extends LitElement {
         <footer>
           <strong>Honor your heritage. Light your home.</strong> ·
           ChromaCal <span>v${this._panelVersion()}</span> ·
-          <a href="https://github.com/TheRealApollyon/chromacal" target="_blank" rel="noopener">GitHub</a> ·
+          <a href="https://github.com/TheRealApollyon/ChromaCal" target="_blank" rel="noopener">GitHub</a> ·
+          <a href=${this._reportProblemUrl()} target="_blank" rel="noopener">Report a problem</a> ·
           <span>${this._clockText}</span>
         </footer>
       </div>
     `;
+  }
+
+  /** GitHub's bug form with the versions filled in. Opens in the user's
+   * browser; nothing is sent until they choose to submit it there. */
+  private _reportProblemUrl(): string {
+    const params = new URLSearchParams({ template: "bug_report.yml" });
+    const version = this._panelVersion();
+    if (version) params.set("chromacal_version", version);
+    const haVersion = this.hass?.config?.version;
+    if (haVersion) params.set("ha_version", haVersion);
+    return `https://github.com/TheRealApollyon/ChromaCal/issues/new?${params.toString()}`;
   }
 
   private _renderColorModal() {
@@ -1142,6 +1158,47 @@ export class ChromaCalPanel extends LitElement {
     });
   }
 
+  /** On This Day: a short note about today's holiday. Hidden unless the
+   * On This Day Notes switch is on and today has a note. */
+  private _renderNotes(model: PanelViewModel) {
+    const { notes } = model;
+    if (!notes.enabled || notes.notes.length === 0) return nothing;
+    return html`
+      <section class="notes-card" aria-label="On this day">
+        <div class="notes-header">
+          <h2>On This Day</h2>
+          ${this._isAdmin
+            ? html`<button
+                class="link-btn"
+                @click=${() => this._toggleSwitch(notes.switchEntityId, true)}
+                title="Stop showing daily notes"
+              >
+                Hide notes
+              </button>`
+            : nothing}
+        </div>
+        ${notes.notes.map(
+          (note) => html`<div class="note">
+            <div class="note-event"><span aria-hidden="true">${note.icon}</span> ${note.event}</div>
+            <p class="note-text">${note.text}</p>
+          </div>`,
+        )}
+      </section>
+    `;
+  }
+
+  /** The one line that tells people notes exist, for admins, while off. */
+  private _renderNotesOffer(model: PanelViewModel) {
+    const { notes } = model;
+    if (notes.enabled || !notes.switchEntityId || !this._isAdmin) return nothing;
+    return html`<button
+      class="link-btn notes-offer"
+      @click=${() => this._toggleSwitch(notes.switchEntityId, false)}
+    >
+      📖 Show a short note about each holiday
+    </button>`;
+  }
+
   private _renderUpcomingRow(event: UpcomingEventModel, model: PanelViewModel) {
     const permSkip = event.permanentSkip;
     const nightSkip = event.tonightSkip;
@@ -1197,11 +1254,14 @@ export class ChromaCalPanel extends LitElement {
               🌙
             </button>`
           : nothing}
-        ${permSkip
+        ${permSkip && (this._isAdmin || permSkip.isOn)
           ? html`<button
               class="up-action-btn ${permSkip.isOn ? "active" : ""}"
+              ?disabled=${!this._isAdmin}
               @click=${() => this._toggleSwitch(permSkip.entityId, permSkip.isOn)}
-              title=${permSkip.isOn
+              title=${!this._isAdmin
+                ? "Skipped permanently -- an admin can turn it back on"
+                : permSkip.isOn
                 ? "Re-enable -- this event will run again"
                 : "Permanently skip this event"}
             >
@@ -2632,6 +2692,55 @@ export class ChromaCalPanel extends LitElement {
         max-width: 150px;
         text-align: center;
         cursor: pointer;
+      }
+
+      .notes-card {
+        margin-top: 20px;
+        padding: 16px;
+        border: 1px solid var(--cc-border);
+        border-left: 4px solid var(--cc-accent2);
+        border-radius: var(--cc-radius);
+        background: var(--cc-s1);
+      }
+
+      .notes-header {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 12px;
+      }
+
+      .notes-header h2 {
+        margin: 0 0 8px;
+      }
+
+      .note + .note {
+        margin-top: 12px;
+      }
+
+      .note-event {
+        font-weight: 600;
+      }
+
+      .note-text {
+        margin: 4px 0 0;
+        line-height: 1.5;
+        font-size: 15px;
+      }
+
+      .link-btn {
+        background: none;
+        border: none;
+        padding: 4px 0;
+        color: var(--cc-accent);
+        font: inherit;
+        font-size: 14px;
+        cursor: pointer;
+        text-decoration: underline;
+      }
+
+      .notes-offer {
+        margin-top: 10px;
       }
 
       .upcoming-section {

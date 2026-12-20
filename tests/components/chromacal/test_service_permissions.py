@@ -7,6 +7,7 @@ from __future__ import annotations
 import pytest
 from homeassistant.core import Context
 from homeassistant.exceptions import Unauthorized
+from homeassistant.setup import async_setup_component
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_mock_service
 
 from custom_components.chromacal import ADMIN_SERVICES
@@ -121,3 +122,92 @@ async def test_read_only_user_can_still_force_white(hass, entry, hass_read_only_
     )
     await hass.async_block_till_done()
     assert any(c.data.get("entity_id") == LIGHT_ENTITY for c in calls)
+
+
+# Saved settings that are switches rather than services. Skip Tonight and
+# Emergency Mode are deliberately missing: everyone may use those.
+ADMIN_SWITCHES = ("permanent", "custom", "notes")
+
+
+@pytest.fixture
+async def regular_user(hass, hass_admin_user):
+    """A normal "Users" account: may control every entity, but isn't an admin.
+
+    Needs hass_admin_user first: Home Assistant makes the first account the
+    owner, which would quietly turn this one into an admin.
+    """
+    user = await hass.auth.async_create_user("Regular", group_ids=["system-users"])
+    assert not user.is_admin
+    return user
+
+
+async def _admin_switch(hass, entry, which: str) -> str:
+    if which == "custom":
+        await entry.runtime_data.async_create_custom_event(dict(GAME_NIGHT))
+        await hass.async_block_till_done()
+    wanted = {
+        "permanent": {"role": "skip", "scope": "permanent", "event_name": "Christmas Day"},
+        "custom": {"role": "skip", "scope": "permanent", "event_name": "Game Night"},
+        "notes": {"role": "notes"},
+    }[which]
+    (entity_id,) = [
+        state.entity_id
+        for state in hass.states.async_all("switch")
+        if wanted.items() <= state.attributes.items()
+    ]
+    return entity_id
+
+
+@pytest.mark.parametrize("which", ADMIN_SWITCHES)
+@pytest.mark.parametrize(
+    ("domain", "service"),
+    [("switch", "turn_on"), ("switch", "toggle"), ("homeassistant", "turn_on")],
+)
+async def test_regular_user_cannot_flip_a_saved_setting_on(
+    hass, entry, regular_user, which, domain, service
+):
+    assert await async_setup_component(hass, "homeassistant", {})
+    entity_id = await _admin_switch(hass, entry, which)
+    before = dict(entry.options)
+
+    with pytest.raises(Unauthorized):
+        await hass.services.async_call(
+            domain, service, {"entity_id": entity_id}, blocking=True, context=Context(user_id=regular_user.id)
+        )
+
+    assert hass.states.get(entity_id).state == "off"
+    assert dict(entry.options) == before
+
+
+@pytest.mark.parametrize("which", ADMIN_SWITCHES)
+async def test_admin_and_automations_flip_saved_settings_and_users_cannot_undo_it(
+    hass, entry, hass_admin_user, regular_user, which
+):
+    entity_id = await _admin_switch(hass, entry, which)
+
+    async def flip(service: str, context: Context) -> str:
+        await hass.services.async_call(
+            "switch", service, {"entity_id": entity_id}, blocking=True, context=context
+        )
+        await hass.async_block_till_done()
+        return hass.states.get(entity_id).state
+
+    assert await flip("turn_on", Context(user_id=hass_admin_user.id)) == "on"
+    with pytest.raises(Unauthorized):
+        await flip("turn_off", Context(user_id=regular_user.id))
+    assert hass.states.get(entity_id).state == "on"
+    assert await flip("turn_off", Context()) == "off"
+
+
+async def test_regular_user_can_still_skip_tonight(hass, entry, regular_user):
+    await entry.runtime_data.async_create_custom_event(dict(GAME_NIGHT))
+    await hass.async_block_till_done()
+    (entity_id, *_) = [
+        state.entity_id
+        for state in hass.states.async_all("switch")
+        if state.attributes.get("scope") == "tonight"
+    ]
+    await hass.services.async_call(
+        "switch", "turn_on", {"entity_id": entity_id}, blocking=True, context=Context(user_id=regular_user.id)
+    )
+    assert hass.states.get(entity_id).state == "on"

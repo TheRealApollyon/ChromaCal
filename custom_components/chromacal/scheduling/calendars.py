@@ -175,7 +175,6 @@ EU_HOLIDAYS: tuple[H, ...] = (
 # ── ASIA-PACIFIC ─────────────────────────────────────────────────────────────
 APAC_HOLIDAYS: tuple[H, ...] = (
     H(1, 1, 1, "New Year's Day", "federal", "🎆", ("#FF0000", "#FFFFFF"), "holiday"),
-    H(1, 28, 31, "Lunar New Year", "cultural", "🧧", ("#FF0000", "#FFD700"), "holiday", "ANNUAL late Jan/Feb"),
     H(2, 6, 6, "Waitangi Day (NZ)", "federal", "🇳🇿", ("#00247D", "#FFFFFF", "#CC142B"), "holiday"),
     H(2, 11, 11, "National Foundation Day (JP)", "federal", "🇯🇵", ("#BC002D", "#FFFFFF"), "holiday"),
     H(4, 25, 25, "ANZAC Day (AU/NZ)", "military", "🌺", ("#DC143C", "#FFD700"), "vigil"),
@@ -203,11 +202,13 @@ LATAM_HOLIDAYS: tuple[H, ...] = (
     H(12, 25, 25, "Christmas Day", "religious", "🎄", ("#DC143C", "#00A01E"), "holiday"),
 )
 
-# ── GLOBAL FLOATING (approximate — the real fix for these is Phase v2-calendar-sync) ─
+# ── GLOBAL ───────────────────────────────────────────────────────────────────
+# The lunar-calendar holidays below get their real dates from moving.py; the
+# month and days here are only placeholders for those.
 GLOBAL_FLOATING: tuple[H, ...] = (
     H(1, 29, 31, "Lunar New Year", "cultural", "🧧", ("#FF0000", "#FFD700"), "holiday", "ANNUAL late Jan/early Feb"),
     H(3, 30, 30, "Eid al-Fitr", "religious", "🌙", ("#00563F", "#FFD700", "#FFFFFF"), "holiday", "ANNUAL varies (Islamic calendar)"),
-    H(4, 1, 30, "Ramadan (final days)", "religious", "🌙", ("#00563F", "#FFD700"), "awareness", "ANNUAL 30-day fast, dates vary"),
+    H(4, 1, 30, "Ramadan", "religious", "🌙", ("#00563F", "#FFD700"), "awareness", "ANNUAL 30-day fast, dates vary"),
     H(6, 6, 7, "Eid al-Adha", "religious", "🌙", ("#00563F", "#FFD700", "#FFFFFF"), "holiday", "ANNUAL varies (Islamic calendar)"),
     H(9, 22, 22, "Rosh Hashanah", "religious", "✡️", ("#003CB3", "#FFFFFF", "#FFD700"), "holiday", "ANNUAL varies Sep-Oct"),
     H(10, 1, 1, "Yom Kippur", "religious", "✡️", ("#003CB3", "#FFFFFF"), "vigil", "ANNUAL 10 days after Rosh Hashanah"),

@@ -142,7 +142,7 @@ def _light_schema(light: dict[str, Any] | None = None) -> vol.Schema:
             vol.Optional(CONF_ZONE, default=light.get(CONF_ZONE, "")): selector.TextSelector(),
             vol.Required(
                 CONF_ENTITY, default=light.get(CONF_ENTITY, vol.UNDEFINED)
-            ): selector.EntitySelector(selector.EntitySelectorConfig(domain=["light", "switch"])),
+            ): selector.EntitySelector(selector.EntitySelectorConfig(domain="light")),
             vol.Required(
                 CONF_START_TYPE,
                 default=(

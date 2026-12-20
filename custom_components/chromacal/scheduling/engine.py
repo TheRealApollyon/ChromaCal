@@ -18,6 +18,7 @@ from datetime import date, datetime, timedelta
 from .calendars import GLOBAL_FLOATING, REGION_CALENDARS, US_HOLIDAYS
 from .dates import build_floating_dates, get_pagan_solstice_events
 from .models import CustomEvent, HolidayEvent, NightSegment, SegmentEvent, UpcomingEvent
+from .moving import MOVING_HOLIDAYS, moving_ranges
 
 _PERSONAL_ICONS = {
     "tribute": "🎖️",
@@ -171,7 +172,7 @@ class LightConfig:
 
 
 def get_enabled_holidays(config: ScheduleConfig, year: int) -> list[HolidayEvent]:
-    """Regional calendar (with floating dates resolved) + GLOBAL_FLOATING +
+    """Regional calendar and GLOBAL_FLOATING (with this year's dates) +
     this year's pagan solstice/equinox events, filtered to enabled categories,
     with any user color overrides applied last."""
     floating = build_floating_dates(year)
@@ -185,7 +186,16 @@ def get_enabled_holidays(config: ScheduleConfig, year: int) -> list[HolidayEvent
         return dc_replace(h, month=override.month, day_start=override.day_start, day_end=override.day_end)
 
     resolved = [apply_date_override(h) for h in base]
-    merged = [*resolved, *GLOBAL_FLOATING, *get_pagan_solstice_events(year)]
+    floating_events = [
+        dc_replace(h, month=month, day_start=first, day_end=last)
+        for h in GLOBAL_FLOATING
+        for month, first, last in (
+            moving_ranges(h.name, year)
+            if h.name in MOVING_HOLIDAYS
+            else [(h.month, h.day_start, h.day_end)]
+        )
+    ]
+    merged = [*resolved, *floating_events, *get_pagan_solstice_events(year)]
     merged = [h for h in merged if config.categories.get(h.category)]
 
     def apply_color_override(h: HolidayEvent) -> HolidayEvent:
@@ -240,6 +250,7 @@ def get_upcoming_events(
     holidays: list[HolidayEvent],
     custom_events: tuple[CustomEvent, ...] = (),
     days: int = 45,
+    next_year_holidays: list[HolidayEvent] | None = None,
 ) -> list[UpcomingEvent]:
     """Every enabled holiday/custom event landing in the next `days` days.
 
@@ -257,6 +268,10 @@ def get_upcoming_events(
       custom_event_active_on, which handles year wrap, one-time events and
       Feb 29 correctly.
 
+    `holidays` holds this year's dates. Days past December 31 use
+    `next_year_holidays`, or MLK Day and the like would show on this
+    year's date.
+
     Like get_candidates_for_date, deliberately does NOT filter by skip
     status -- see UpcomingEvent's own docstring for why.
     """
@@ -264,7 +279,8 @@ def get_upcoming_events(
     events: list[UpcomingEvent] = []
     for i in range(days + 1):
         d = today + timedelta(days=i)
-        for h in holidays:
+        dated = next_year_holidays if d.year > today.year and next_year_holidays is not None else holidays
+        for h in dated:
             if h.month != d.month or not (h.day_start <= d.day <= h.day_end):
                 continue
             if h.day_start != h.day_end and d.day > h.day_start and i > 0:

@@ -20,7 +20,6 @@ from typing import Any
 import voluptuous as vol
 
 import homeassistant.util.dt as dt_util
-from homeassistant.auth.permissions.const import POLICY_CONTROL
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
 from homeassistant.core import (
     HomeAssistant,
@@ -29,7 +28,6 @@ from homeassistant.core import (
     SupportsResponse,
     callback,
 )
-from homeassistant.exceptions import Unauthorized, UnknownUser
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_track_time_change, async_track_time_interval
@@ -68,10 +66,12 @@ from .const import (
     ATTR_Y,
     ATTR_Z,
     CONF_CATEGORIES,
+    CONF_COLOR_OVERRIDES,
     CONF_ENTITY,
     CONF_LIGHTS,
     CONF_NAME,
     CONF_REGION,
+    CONF_SKIPPED_EVENTS,
     DOMAIN,
     LIGHT_SUBENTRY_TYPE,
     MOVE_LIGHT_DIRECTIONS,
@@ -107,6 +107,7 @@ from .scheduling.models import (
 )
 from .frontend import async_register_frontend, async_unregister_frontend
 from .house_files import async_register_house_file_views
+from .permissions import async_require_admin
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -325,13 +326,7 @@ def _admin_only(hass: HomeAssistant, handler):
     """Wrap a service handler so a call made by a non-admin user is refused."""
 
     async def _checked(call: ServiceCall):
-        user_id = call.context.user_id
-        if user_id:
-            user = await hass.auth.async_get_user(user_id)
-            if user is None:
-                raise UnknownUser(context=call.context, permission=POLICY_CONTROL, user_id=user_id)
-            if not user.is_admin:
-                raise Unauthorized(context=call.context)
+        await async_require_admin(hass, call.context)
         return await handler(call)
 
     return _checked
@@ -398,8 +393,36 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ChromaCalConfigEntry) 
     return True
 
 
+# Built-in events that got a new name: old -> new. Names are the key for
+# skips and colors, so those have to follow.
+_RENAMED_EVENTS = {"Ramadan (final days)": "Ramadan"}
+
+
+def _apply_event_renames(hass: HomeAssistant, entry: ChromaCalConfigEntry) -> None:
+    """Keep a user's skip, colors and switch when a built-in event is renamed."""
+    options = dict(entry.options)
+    registry = er.async_get(hass)
+    for old, new in _RENAMED_EVENTS.items():
+        skipped = options.get(CONF_SKIPPED_EVENTS, [])
+        if old in skipped:
+            options[CONF_SKIPPED_EVENTS] = sorted({new if n == old else n for n in skipped})
+        colors = options.get(CONF_COLOR_OVERRIDES, {})
+        if old in colors:
+            renamed = {name: value for name, value in colors.items() if name != old}
+            options[CONF_COLOR_OVERRIDES] = {new: colors[old], **renamed}
+        entity_id = registry.async_get_entity_id(
+            "switch", DOMAIN, f"{entry.entry_id}_skip_{old}"
+        )
+        new_unique_id = f"{entry.entry_id}_skip_{new}"
+        if entity_id and not registry.async_get_entity_id("switch", DOMAIN, new_unique_id):
+            registry.async_update_entity(entity_id, new_unique_id=new_unique_id)
+    if options != dict(entry.options):
+        hass.config_entries.async_update_entry(entry, options=options)
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: ChromaCalConfigEntry) -> bool:
     """Set up ChromaCal from a config entry."""
+    _apply_event_renames(hass, entry)
     coordinator = ChromaCalCoordinator(
         hass,
         entry,
