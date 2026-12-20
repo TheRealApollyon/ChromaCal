@@ -295,7 +295,7 @@ async def test_force_fire_one_lights_failure_does_not_block_the_others(hass, fre
     # And the failure was logged loudly, not silently -- mentions the
     # specific light that failed.
     error_records = [r for r in caplog.records if r.levelno >= logging.ERROR]
-    assert any("light.back_yard" in r.getMessage() for r in error_records)
+    assert any("light 2" in r.getMessage() for r in error_records)
     assert any("force-fire failed" in r.getMessage() for r in error_records)
 
 

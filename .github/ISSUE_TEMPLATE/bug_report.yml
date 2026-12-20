@@ -34,7 +34,7 @@ body:
     id: logs
     attributes:
       label: Relevant log lines
-      description: Settings → System → Logs, filtered to "chromacal". Logs show light names and times, and the sunset time can hint at where you live. Blank out those you want private, and any API keys, tokens, passwords or addresses.
+      description: Settings → System → Logs, filtered to "chromacal". ChromaCal's own lines use numbers instead of light names, but other lines can name your lights, and the time on a line can match your sunset, which can hint at where you live. Blank out what you want private, and any API keys, tokens, passwords or addresses.
       render: text
   - type: textarea
     id: diagnostics
