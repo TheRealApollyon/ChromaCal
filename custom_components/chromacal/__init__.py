@@ -382,11 +382,7 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ChromaCalConfigEntry) 
                 new_unique_id=new_unique_id,
                 config_subentry_id=subentry.subentry_id,
             )
-            _LOGGER.info(
-                "ChromaCal: migrated %s unique_id for %s -- entity_id unchanged",
-                domain,
-                entity_id,
-            )
+            _LOGGER.info("ChromaCal: migrated a %s unique_id -- entity_id unchanged", domain)
 
     new_data = {key: value for key, value in entry.data.items() if key != CONF_LIGHTS}
     hass.config_entries.async_update_entry(entry, data=new_data, version=2)
@@ -589,7 +585,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ChromaCalConfigEntry) ->
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     await async_register_frontend(hass)
-    async_register_house_file_views(hass)
+    await async_register_house_file_views(hass)
 
     return True
 

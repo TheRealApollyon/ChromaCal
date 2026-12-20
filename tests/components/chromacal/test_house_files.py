@@ -23,6 +23,7 @@ from custom_components.chromacal.house_files import (
     HOUSE_FILES_URL,
     REMOVE_WWW_ORIGINAL_URL,
     files_dir,
+    is_stored_name,
     safe_file_name,
 )
 from custom_components.chromacal.photo_privacy import remove_hidden_details
@@ -439,3 +440,53 @@ async def test_www_original_can_go_once_its_cleaned_copy_is_stored(hass, entry, 
     resp = await client.post(REMOVE_WWW_ORIGINAL_URL, json={"path": "/local/house.jpg", "copy": copy})
     assert resp.status == 200
     assert not target.exists()
+
+
+# ── Names that were saved but then refused everywhere ──────────────────────
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "a..b.png", "a...png", "..a.png", "a. .b.png", "a.%2e.b.png", "..png", "é..é.jpg",
+        "A" * 200 + ".png", "a" * 75 + ".b.png", "a" * 74 + "..b.webp", "-.-.-.glb",
+    ],
+)
+def test_every_name_we_give_is_a_name_we_accept(raw):
+    name = safe_file_name(raw)
+    assert name is not None and is_stored_name(name), name
+    assert is_safe_house_view_path(f"{HOUSE_FILES_URL}/{name}")
+
+
+async def test_a_file_with_two_dots_can_be_listed_shown_and_deleted(hass, entry, hass_client):
+    client = await hass_client()
+    body = await (await client.post(HOUSE_FILES_URL, data=_form("a..b.png", PNG))).json()
+    assert body["name"] == "a.b.png"
+    listed = await (await client.get(HOUSE_FILES_URL)).json()
+    assert [f["name"] for f in listed["uploaded"]] == ["a.b.png"]
+    assert (await client.get(body["url"])).status == 200
+    assert (await client.delete(body["url"])).status == 200
+    assert list(files_dir(hass).iterdir()) == []
+
+
+async def test_files_stuck_by_older_versions_are_fixed_at_startup(hass, tmp_path):
+    hass.config.config_dir = str(tmp_path)
+    folder = files_dir(hass)
+    folder.mkdir(parents=True)
+    (folder / "a..b.png").write_bytes(PNG + b"stuck")
+    (folder / "a.b.png").write_bytes(PNG)  # already taken: must not be replaced
+    (folder / ("c" * 75 + "..png")).write_bytes(PNG)
+    (folder / (".upload-" + "0" * 32)).write_bytes(b"half a file")  # power loss
+    (folder / "notes.txt").write_text("not ours")
+
+    entry = MockConfigEntry(domain=DOMAIN, data=ENTRY_DATA, entry_id="test_tidy")
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert sorted(p.name for p in folder.iterdir()) == [
+        "a.b-2.png", "a.b.png", "c" * 75 + ".png", "notes.txt",
+    ]
+    assert (folder / "a.b.png").read_bytes() == PNG
+    assert (folder / "a.b-2.png").read_bytes() == PNG + b"stuck"
+    assert len(house_files._list_stored(folder)) == 3

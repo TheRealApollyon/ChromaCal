@@ -18,6 +18,7 @@ script) and no .gltf (it points at side files these views won't serve).
 
 from __future__ import annotations
 
+import logging
 import os
 import shutil
 from pathlib import Path
@@ -82,6 +83,11 @@ _WWW_SAFE = re.compile(r"^[A-Za-z0-9._~/ %()+-]+$")
 # A stored name: what safe_file_name() produces.
 _STORED_NAME = re.compile(r"^[a-z0-9][a-z0-9._-]{0,%d}$" % (MAX_NAME_LENGTH - 1))
 
+# An upload still being written; see HouseFilesView.post.
+_PARTIAL_UPLOAD = re.compile(r"\.upload-[0-9a-f]{32}")
+
+_LOGGER = logging.getLogger(__name__)
+
 _DATA_REGISTERED = f"{DOMAIN}_house_files_registered"
 
 
@@ -101,7 +107,8 @@ def safe_file_name(raw: str) -> str | None:
     if not dot or f".{ext}" not in _ALLOWED:
         return None
     stem = re.sub(r"[^a-z0-9._-]+", "-", stem).strip("-._") or "house"
-    stem = stem[: MAX_NAME_LENGTH - len(ext) - 1]
+    stem = re.sub(r"\.{2,}", ".", stem)  # is_stored_name refuses ".."
+    stem = stem[: MAX_NAME_LENGTH - len(ext) - 1].rstrip("-._")
     return f"{stem}.{ext}"
 
 
@@ -111,6 +118,36 @@ def is_stored_name(name: str) -> bool:
         and ".." not in name
         and Path(name).suffix in _ALLOWED
     )
+
+
+def tidy_files(folder: Path) -> None:
+    """Once per start, before uploads are possible: fix files no list shows.
+
+    Before 2.15.1 a name like "a..b.png" was saved but then refused
+    everywhere, so it took up room and couldn't be deleted. Those get a name
+    that works. An upload cut off by a power loss leaves a hidden partial
+    file; those are removed. Anything else in the folder is left alone.
+    """
+    try:
+        paths = sorted(folder.iterdir()) if folder.is_dir() else []
+    except OSError:
+        paths = []
+    for path in paths:
+        try:
+            if path.is_symlink() or not path.is_file():
+                continue
+            if _PARTIAL_UPLOAD.fullmatch(path.name):
+                path.unlink()
+            elif ".." in path.name and (name := safe_file_name(path.name)):
+                target = folder / name
+                number = 2
+                while target.exists():
+                    stem, _, ext = name.rpartition(".")
+                    target = folder / f"{stem[: MAX_NAME_LENGTH - 10]}-{number}.{ext}"
+                    number += 1
+                path.rename(target)
+        except OSError:
+            _LOGGER.warning("ChromaCal: couldn't tidy up a House View file")
 
 
 def _matches_type(name: str, head: bytes) -> bool:
@@ -397,11 +434,12 @@ class RemoveWwwOriginalView(HomeAssistantView):
         return self.json({"deleted": path})
 
 
-def async_register_house_file_views(hass: HomeAssistant) -> None:
+async def async_register_house_file_views(hass: HomeAssistant) -> None:
     """Register the views once per HA run (HTTP views can't be removed)."""
     if hass.data.get(_DATA_REGISTERED):
         return
+    hass.data[_DATA_REGISTERED] = True
+    await hass.async_add_executor_job(tidy_files, files_dir(hass))
     hass.http.register_view(HouseFilesView())
     hass.http.register_view(HouseFileView())
     hass.http.register_view(RemoveWwwOriginalView())
-    hass.data[_DATA_REGISTERED] = True
