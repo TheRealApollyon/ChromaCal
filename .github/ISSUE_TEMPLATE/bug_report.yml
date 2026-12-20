@@ -27,14 +27,14 @@ body:
     id: what_happened
     attributes:
       label: What happened, and what did you expect?
-      description: Include the date and time, which light, and what the panel showed.
+      description: Include the date, which light, and what the panel showed. Say "at sunset" instead of the exact sunset or Lights On time, and cover those times in screenshots. With the date, they can hint at where you live.
     validations:
       required: true
   - type: textarea
     id: logs
     attributes:
       label: Relevant log lines
-      description: Settings → System → Logs, filtered to "chromacal". Logs show light names and times. Blank out those you want private, and any API keys, tokens, passwords or addresses.
+      description: Settings → System → Logs, filtered to "chromacal". Logs show light names and times, and the sunset time can hint at where you live. Blank out those you want private, and any API keys, tokens, passwords or addresses.
       render: text
   - type: textarea
     id: diagnostics
