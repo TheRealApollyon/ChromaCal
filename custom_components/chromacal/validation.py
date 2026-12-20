@@ -8,6 +8,7 @@ an unrelated service or load content from somewhere else.
 from __future__ import annotations
 
 import re
+from urllib.parse import unquote
 
 # House View files must be served by this HA instance from /config/www/,
 # which HA exposes at /local/. No other origin, no scheme, no traversal.
@@ -31,12 +32,13 @@ def is_safe_house_view_path(path: str) -> bool:
     uploaded through ChromaCal (/api/chromacal/house_files/<name>)."""
     if path == "":
         return True
-    if _HOUSE_VIEW_UPLOAD_PATH.match(path):
+    if _HOUSE_VIEW_UPLOAD_PATH.fullmatch(path):
         return ".." not in path
-    if not _HOUSE_VIEW_PATH.match(path):
+    if not _HOUSE_VIEW_PATH.fullmatch(path):
         return False
-    segments = path.split("/")
-    return ".." not in segments and "//" not in path
+    # Browsers read %2E%2E as "..", so check the path the way they see it.
+    decoded = unquote(path)
+    return not {".", ".."} & set(re.split(r"[/\\]", decoded)) and "//" not in decoded
 
 
 def house_view_kind(path: str) -> str | None:
@@ -49,4 +51,4 @@ def house_view_kind(path: str) -> str | None:
 
 def is_valid_notify_service(service: str) -> bool:
     """True for "" (no extra notification) or notify.<name>."""
-    return service == "" or bool(_NOTIFY_SERVICE.match(service))
+    return service == "" or bool(_NOTIFY_SERVICE.fullmatch(service))

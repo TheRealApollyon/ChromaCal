@@ -7,9 +7,13 @@ admin can add, list or delete them.
 
 from __future__ import annotations
 
+import io
 from pathlib import Path
+import struct
+import zlib
 
 import aiohttp
+from PIL import Image
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
@@ -21,6 +25,7 @@ from custom_components.chromacal.house_files import (
     files_dir,
     safe_file_name,
 )
+from custom_components.chromacal.photo_privacy import remove_hidden_details
 from custom_components.chromacal.validation import is_safe_house_view_path
 
 LIGHT_ENTITY = "light.front_porch"
@@ -45,7 +50,21 @@ ENTRY_DATA = {
     ],
 }
 
-PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
+def _chunk(kind, body):
+    return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+
+
+def _png(shade=0):
+    """A real 1x1 picture."""
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + _chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 0, 0, 0, 0))
+        + _chunk(b"IDAT", zlib.compress(bytes([0, shade])))
+        + _chunk(b"IEND", b"")
+    )
+
+
+PNG = _png()
 GLB = b"glTF\x02\x00\x00\x00" + b"\x00" * 64
 
 
@@ -141,12 +160,12 @@ async def test_all_uploads_together_are_capped(hass, entry, hass_client, monkeyp
     """Uploading again and again can't fill the disk."""
     monkeypatch.setattr(house_files, "MAX_TOTAL_BYTES", 200)
     client = await hass_client()
-    assert (await client.post(HOUSE_FILES_URL, data=_form("a.png", PNG + b"\x00" * 60))).status == 200
-    resp = await client.post(HOUSE_FILES_URL, data=_form("b.png", PNG + b"\x00" * 60))
+    assert (await client.post(HOUSE_FILES_URL, data=_form("a.glb", GLB + b"\x00" * 60))).status == 200
+    resp = await client.post(HOUSE_FILES_URL, data=_form("b.glb", GLB + b"\x00" * 60))
     assert resp.status == 413
-    assert sorted(p.name for p in files_dir(hass).iterdir()) == ["a.png"]
-    # Replacing a.png with a same-size file is fine: it doesn't add up.
-    assert (await client.post(HOUSE_FILES_URL, data=_form("a.png", PNG + b"\x01" * 60))).status == 200
+    assert sorted(p.name for p in files_dir(hass).iterdir()) == ["a.glb"]
+    # Replacing a.glb with a same-size file is fine: it doesn't add up.
+    assert (await client.post(HOUSE_FILES_URL, data=_form("a.glb", GLB + b"\x01" * 60))).status == 200
 
 
 async def test_upload_refused_when_the_disk_is_nearly_full(hass, entry, hass_client, monkeypatch):
@@ -231,6 +250,12 @@ async def test_house_view_can_point_at_an_uploaded_file(hass, entry):
     [
         "/api/chromacal/house_files/../secrets.yaml",
         "/api/chromacal/house_files/House.png",
+        "/api/chromacal/house_files/house.png\n",
+        "/local/house.png\n",
+        "/local/%2e%2e/api/house.png",
+        "/local/.%2E/api/house.png",
+        "/local/%2E%2E%2Fapi/house.png",
+        "/local/a%5C..%5Chouse.png",
         "/api/other/house.png",
         "https://example.com/house.glb",
     ],
@@ -264,7 +289,7 @@ async def test_removes_the_www_original_once_it_is_safely_copied(hass, entry, ha
 async def test_keeps_a_www_file_that_differs_from_the_copy(hass, entry, hass_client):
     client = await hass_client()
     target, copy = await _www_with_private_copy(hass, client)
-    target.write_bytes(PNG + b"changed since")
+    target.write_bytes(_png(shade=255))
     resp = await client.post(REMOVE_WWW_ORIGINAL_URL, json={"path": "/local/house.png", "copy": copy})
     assert resp.status == 409
     assert target.exists()
@@ -332,3 +357,85 @@ async def test_remove_www_original_rejects_a_bad_copy_name(hass, entry, hass_cli
         resp = await client.post(REMOVE_WWW_ORIGINAL_URL, json={"path": "/local/house.png", "copy": copy})
         assert resp.status == 400
     assert target.exists()
+
+
+# ── Hidden details in photos ───────────────────────────────────────────────
+
+
+def _photo(fmt: str, orientation: int = 6) -> bytes:
+    """A real photo with a GPS position, a date and a camera name in it."""
+    image = Image.new("RGB", (48, 32))
+    image.putdata([(x * 5, y * 7, 90) for y in range(32) for x in range(48)])
+    exif = Image.Exif()
+    exif[0x0112] = orientation
+    exif[0x010F] = "SecretCamera"
+    exif[0x0132] = "2026:12:19 22:00:00"
+    exif.get_ifd(0x8825).update({1: "N", 2: (12.0, 34.0, 56.0), 3: "E", 4: (65.0, 43.0, 21.0)})
+    out = io.BytesIO()
+    extra = {"lossless": True, "xmp": b"<x>SecretPlace</x>"} if fmt == "WEBP" else {}
+    image.save(out, fmt, exif=exif, **extra)
+    return out.getvalue()
+
+
+@pytest.mark.parametrize(("fmt", "name"), [("JPEG", "a.jpg"), ("PNG", "a.png"), ("WEBP", "a.webp")])
+async def test_photos_lose_location_and_date_but_look_the_same(hass, entry, hass_client, fmt, name):
+    photo = _photo(fmt)
+    before = Image.open(io.BytesIO(photo))
+    assert before.getexif().get_ifd(0x8825)  # the test photo really has a position
+    assert b"SecretCamera" in photo
+
+    client = await hass_client()
+    resp = await client.post(HOUSE_FILES_URL, data=_form(name, photo))
+    assert resp.status == 200
+    stored = (files_dir(hass) / name).read_bytes()
+    assert (await resp.json())["size"] == len(stored)
+
+    after = Image.open(io.BytesIO(stored))
+    assert dict(after.getexif()) == {0x0112: 6}  # which way up, and nothing else
+    assert not after.getexif().get_ifd(0x8825)
+    assert b"Secret" not in stored
+    assert after.convert("RGB").tobytes() == before.convert("RGB").tobytes()
+
+
+def test_jpeg_drops_comments_unknown_blocks_and_a_video_after_the_picture():
+    photo = _photo("JPEG", orientation=1)
+    extra = b"".join(
+        b"\xff" + bytes([marker]) + struct.pack(">H", 8) + b"Secret" for marker in (0xFE, 0xED, 0xE5)
+    )
+    stored = remove_hidden_details(".jpg", photo[:2] + extra + photo[2:] + b"SecretVideo")
+    assert b"Secret" not in stored
+    assert stored.endswith(b"\xff\xd9")
+    assert not dict(Image.open(io.BytesIO(stored)).getexif())
+
+
+def test_progressive_jpeg_and_color_profile_survive():
+    out = io.BytesIO()
+    image = Image.effect_noise((200, 150), 60).convert("RGB")
+    image.save(out, "JPEG", progressive=True, icc_profile=b"profile" * 20, quality=90)
+    stored = Image.open(io.BytesIO(remove_hidden_details(".jpg", out.getvalue())))
+    assert stored.info["icc_profile"] == b"profile" * 20
+    assert stored.convert("RGB").tobytes() == Image.open(out).convert("RGB").tobytes()
+
+
+@pytest.mark.parametrize(
+    ("name", "body"),
+    [
+        ("a.jpg", b"\xff\xd8\xff" + b"\x00" * 40),
+        ("a.jpg", b"\xff\xd8\xff\xe1\xff\xff"),
+        ("a.png", PNG[:-20]),
+        ("a.webp", b"RIFF\xff\xff\x00\x00WEBPVP8 "),
+    ],
+)
+async def test_a_picture_that_cannot_be_cleaned_is_refused(hass, entry, hass_client, name, body):
+    client = await hass_client()
+    assert (await client.post(HOUSE_FILES_URL, data=_form(name, body))).status == 400
+    assert list(files_dir(hass).iterdir()) == []
+
+
+async def test_www_original_can_go_once_its_cleaned_copy_is_stored(hass, entry, hass_client):
+    client = await hass_client()
+    target, copy = await _www_with_private_copy(hass, client, "house.jpg", _photo("JPEG"))
+    assert (files_dir(hass) / copy).read_bytes() != target.read_bytes()
+    resp = await client.post(REMOVE_WWW_ORIGINAL_URL, json={"path": "/local/house.jpg", "copy": copy})
+    assert resp.status == 200
+    assert not target.exists()

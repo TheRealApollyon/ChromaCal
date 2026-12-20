@@ -7,17 +7,17 @@ below, which require a signed-in HA user -- so a photo or 3D model of
 someone's house isn't readable by anyone who can reach their HA address.
 
 The one thing done outside that folder: after "Make it private", the
-public www/ original can be deleted, but only if it is byte-for-byte the
-private copy (RemoveWwwOriginalView).
+public www/ original can be deleted, but only if the private copy
+holds the same picture or model (RemoveWwwOriginalView).
 
 Only plain image files and self-contained .glb models are accepted, each
-checked by its first bytes, not just its name. No SVG (it can carry
+checked by its first bytes, not just its name. Pictures lose
+their hidden details (GPS position, dates) on the way in. No SVG (it can carry
 script) and no .gltf (it points at side files these views won't serve).
 """
 
 from __future__ import annotations
 
-import filecmp
 import os
 import shutil
 from pathlib import Path
@@ -32,6 +32,7 @@ from homeassistant.components.http import KEY_HASS, KEY_HASS_USER, HomeAssistant
 from homeassistant.core import HomeAssistant
 
 from .const import DOMAIN
+from .photo_privacy import UnreadablePicture, remove_hidden_details
 
 HOUSE_FILES_URL = "/api/chromacal/house_files"
 # Deletes the public www/ original once a private copy exists ("Make it
@@ -106,7 +107,7 @@ def safe_file_name(raw: str) -> str | None:
 
 def is_stored_name(name: str) -> bool:
     return (
-        bool(_STORED_NAME.match(name))
+        bool(_STORED_NAME.fullmatch(name))
         and ".." not in name
         and Path(name).suffix in _ALLOWED
     )
@@ -126,6 +127,28 @@ def _matches_type(name: str, head: bytes) -> bool:
     if ext == ".glb":
         return head.startswith(b"glTF")
     return False
+
+
+def _clean_picture(path: Path, suffix: str) -> int:
+    """Remove a new upload's hidden details. Returns its size afterwards."""
+    data = path.read_bytes()
+    clean = remove_hidden_details(suffix, data)
+    if clean != data:
+        path.write_bytes(clean)
+    return len(clean)
+
+
+def _is_safely_copied(original: Path, copy: Path) -> bool:
+    """True if the private copy is the same file, or the same picture
+    without its hidden details."""
+    stored = copy.read_bytes()
+    data = original.read_bytes()
+    if data == stored:
+        return True
+    try:
+        return remove_hidden_details(original.suffix.lower(), data) == stored
+    except UnreadablePicture:
+        return False
 
 
 def _list_stored(folder: Path) -> list[dict[str, Any]]:
@@ -160,7 +183,7 @@ def _list_www(www: Path) -> list[dict[str, Any]]:
                 continue
             path = Path(current) / name
             rel = path.relative_to(www).as_posix()
-            if not _WWW_SAFE.match(rel):
+            if not _WWW_SAFE.fullmatch(rel):
                 continue
             try:
                 if path.stat().st_size < _WWW_MIN_BYTES:
@@ -175,14 +198,14 @@ def _list_www(www: Path) -> list[dict[str, Any]]:
 
 def _remove_www_original(www: Path, local_path: str, copy: Path) -> int:
     """Delete www/<file> only if it's a plain picture/model file inside www/
-    (no symlink anywhere on the way) and byte-for-byte the same as the
-    private copy. Returns an HTTP status."""
+    (no symlink anywhere on the way) and the private copy holds the
+    same picture or model. Returns an HTTP status."""
     if not local_path.startswith("/local/"):
         return 400
     rel = unquote(local_path[len("/local/") :])
     parts = rel.split("/")
     if (
-        not _WWW_SAFE.match(rel)
+        not _WWW_SAFE.fullmatch(rel)
         or any(part in ("", ".", "..") or part.startswith(".") for part in parts)
         or Path(rel).suffix.lower() not in _WWW_EXTENSIONS
     ):
@@ -196,7 +219,7 @@ def _remove_www_original(www: Path, local_path: str, copy: Path) -> int:
         return 400  # outside www/, or reached through a symlink
     if not os.path.isfile(target_real) or not copy.is_file():
         return 404
-    if not filecmp.cmp(target_real, copy, shallow=False):
+    if not _is_safely_copied(Path(target_real), copy):
         return 409  # not the same file: never delete something that isn't safely copied
     os.unlink(target_real)
     return 200
@@ -285,6 +308,12 @@ class HouseFilesView(HomeAssistantView):
                 raise web.HTTPBadRequest(
                     text="That file's contents don't match its type. Re-export it and try again."
                 )
+            try:
+                size = await hass.async_add_executor_job(_clean_picture, temp, Path(name).suffix)
+            except UnreadablePicture as err:
+                raise web.HTTPBadRequest(
+                    text="ChromaCal couldn't read that picture. Save it again as a PNG or JPG and try again."
+                ) from err
             await hass.async_add_executor_job(os.replace, temp, folder / name)
         except BaseException:
             await hass.async_add_executor_job(handle.close)
@@ -336,7 +365,7 @@ class HouseFileView(HomeAssistantView):
 class RemoveWwwOriginalView(HomeAssistantView):
     """POST {"path": "/local/...", "copy": "<uploaded name>"}: after "Make it
     private", delete the public original from www/. Admin only, and only a
-    file that is exactly the same as the private copy -- this can't remove
+    file whose picture or model is safely in the private copy -- this can't remove
     anything that isn't already safely stored, or anything outside www/."""
 
     url = REMOVE_WWW_ORIGINAL_URL
