@@ -66,10 +66,12 @@ from .const import (
     ATTR_Y,
     ATTR_Z,
     CONF_CATEGORIES,
+    CONF_COLOR_OVERRIDES,
     CONF_ENTITY,
     CONF_LIGHTS,
     CONF_NAME,
     CONF_REGION,
+    CONF_SKIPPED_EVENTS,
     DOMAIN,
     LIGHT_SUBENTRY_TYPE,
     MOVE_LIGHT_DIRECTIONS,
@@ -391,8 +393,36 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ChromaCalConfigEntry) 
     return True
 
 
+# Built-in events that got a new name: old -> new. Names are the key for
+# skips and colors, so those have to follow.
+_RENAMED_EVENTS = {"Ramadan (final days)": "Ramadan"}
+
+
+def _apply_event_renames(hass: HomeAssistant, entry: ChromaCalConfigEntry) -> None:
+    """Keep a user's skip, colors and switch when a built-in event is renamed."""
+    options = dict(entry.options)
+    registry = er.async_get(hass)
+    for old, new in _RENAMED_EVENTS.items():
+        skipped = options.get(CONF_SKIPPED_EVENTS, [])
+        if old in skipped:
+            options[CONF_SKIPPED_EVENTS] = sorted({new if n == old else n for n in skipped})
+        colors = options.get(CONF_COLOR_OVERRIDES, {})
+        if old in colors:
+            renamed = {name: value for name, value in colors.items() if name != old}
+            options[CONF_COLOR_OVERRIDES] = {new: colors[old], **renamed}
+        entity_id = registry.async_get_entity_id(
+            "switch", DOMAIN, f"{entry.entry_id}_skip_{old}"
+        )
+        new_unique_id = f"{entry.entry_id}_skip_{new}"
+        if entity_id and not registry.async_get_entity_id("switch", DOMAIN, new_unique_id):
+            registry.async_update_entity(entity_id, new_unique_id=new_unique_id)
+    if options != dict(entry.options):
+        hass.config_entries.async_update_entry(entry, options=options)
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: ChromaCalConfigEntry) -> bool:
     """Set up ChromaCal from a config entry."""
+    _apply_event_renames(hass, entry)
     coordinator = ChromaCalCoordinator(
         hass,
         entry,

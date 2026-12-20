@@ -1025,7 +1025,12 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
         config = self._schedule_config()
         holidays = get_enabled_holidays(config, now.year)
         upcoming_customs = tuple(self.custom_events) if self.categories.get("personal") else ()
-        self.upcoming_events = get_upcoming_events(now, holidays, upcoming_customs)
+        self.upcoming_events = get_upcoming_events(
+            now,
+            holidays,
+            upcoming_customs,
+            next_year_holidays=get_enabled_holidays(config, now.year + 1),
+        )
         # Notes follow the user's choices: only their region and categories
         # (holidays is already filtered), and nothing they skipped, for
         # good or just tonight.

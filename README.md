@@ -36,7 +36,7 @@ Add more lights any time from the ChromaCal integration page (**Add light**). Th
 
 ## ✨ What it does
 
-- **Zero maintenance** — Easter, Thanksgiving, Mardi Gras, Islamic and Jewish holidays, solstices and equinoxes are all calculated, not hard-coded, so it never needs a yearly update.
+- **Zero maintenance** — Easter, Thanksgiving and Mardi Gras are calculated, and Islamic, Jewish, Hindu and Lunar New Year dates are built in through 2035, so there are no dates to update each year.
 - **130+ events** across Federal, Military, Cultural, Heritage, Pride, Awareness, Religious and Pagan categories, plus your own.
 - **Split nights** — when several events share a date (June has a lot of them), the color window is split between them automatically.
 - **Tonight's Pick** (⭐) — let one event own the whole evening.
@@ -115,7 +115,7 @@ Services (**Developer tools → Actions**, domain `chromacal`) include `force_wh
 
 **International:** Canada, UK, Australia/NZ, Europe, Asia-Pacific, Latin America, and global Islamic, Jewish, Hindu and Lunar calendars.
 
-**Calculated dates:** Easter (Meeus/Jones/Butcher), nth-weekday holidays, Islamic calendar estimates, the Jewish calendar, and astronomical solstices and equinoxes.
+**Dates that move:** Easter and nth-weekday holidays are calculated. Islamic, Jewish, Hindu and Lunar New Year dates come from a table checked two independent ways, through 2035; solstices and equinoxes come from a table too. Jewish and Islamic holidays begin at sundown, so their lights start the evening before the date on most calendars.
 
 ---
 
@@ -137,7 +137,7 @@ Color-temperature-only lights get warm white and Force White; event colors are a
 
 - **Lights turn off before midnight.** The schedule covers one evening, so the off time has to be before 00:00.
 - **Some bulbs show paler colors.** ChromaCal sends RGB colors. Bulbs that only accept xy color (some Innr and other Zigbee bulbs) can look washed out, especially purples. Native xy support is planned.
-- **Islamic dates are calculated estimates** and can differ by a day from local moon sighting.
+- **Islamic dates are estimates** and can differ by a day from local moon sighting.
 - **One ChromaCal per Home Assistant**, with any number of lights.
 
 ---
