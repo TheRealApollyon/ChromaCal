@@ -409,6 +409,27 @@ def test_jpeg_drops_comments_unknown_blocks_and_a_video_after_the_picture():
     assert not dict(Image.open(io.BytesIO(stored)).getexif())
 
 
+@pytest.mark.timeout(20)
+def test_a_damaged_jpeg_full_of_ff_bytes_is_cleaned_quickly():
+    """The search for the next marker once took hours on these, and all of
+    Home Assistant waited for it."""
+    photo = _photo("JPEG", orientation=1)
+    run = b"\xff" * 2_000_000
+    for tail in (b"", b"\x00", b"\xd9"):
+        stored = remove_hidden_details(".jpg", photo[:-2] + run + tail)
+        assert b"Secret" not in stored
+        assert stored.endswith(b"\xff\xd9")
+
+
+def test_a_comment_after_extra_ff_bytes_is_still_dropped():
+    photo = _photo("JPEG", orientation=1)
+    comment = b"\xff\xff\xff\xfe" + struct.pack(">H", 8) + b"Secret"
+    stored = remove_hidden_details(".jpg", photo[:-2] + comment + photo[-2:])
+    assert b"Secret" not in stored
+    same = Image.open(io.BytesIO(stored)).convert("RGB").tobytes()
+    assert same == Image.open(io.BytesIO(photo)).convert("RGB").tobytes()
+
+
 def test_progressive_jpeg_and_color_profile_survive():
     out = io.BytesIO()
     image = Image.effect_noise((200, 150), 60).convert("RGB")

@@ -23,7 +23,9 @@ _WEBP_KEEP = {b"VP8 ", b"VP8L", b"VP8X", b"ALPH", b"ANIM", b"ANMF", b"ICCP"}
 _WEBP_EXIF_FLAG = 0x08
 _WEBP_XMP_FLAG = 0x04
 # The next real marker inside JPEG picture data (FF00 and FFD0-FFD7 are data).
-_JPEG_MARKER = re.compile(rb"\xff+[^\x00\xd0-\xd7\xff]")
+# No "+" after the FF: on a long run of FF bytes the search would take hours,
+# and Home Assistant can do nothing else meanwhile.
+_JPEG_MARKER = re.compile(rb"\xff[^\x00\xd0-\xd7\xff]")
 _ORIENTATION_TAG = 0x0112
 
 
@@ -149,10 +151,11 @@ def _webp(data: bytes) -> bytes:
             kept.append((kind, _orientation_only(orientation)))
             has_orientation = True
         pos += 8 + length + (length & 1)
-    out = b""
+    parts: list[bytes] = []
     for kind, body in kept:
         if kind == b"VP8X":  # its flags say which details are in the file
             flags = body[0] & ~(_WEBP_EXIF_FLAG | _WEBP_XMP_FLAG)
             body = bytes([flags | (_WEBP_EXIF_FLAG if has_orientation else 0)]) + body[1:]
-        out += kind + struct.pack("<I", len(body)) + body + b"\x00" * (len(body) & 1)
+        parts.append(kind + struct.pack("<I", len(body)) + body + b"\x00" * (len(body) & 1))
+    out = b"".join(parts)
     return b"RIFF" + struct.pack("<I", len(out) + 4) + b"WEBP" + out
