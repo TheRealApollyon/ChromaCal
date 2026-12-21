@@ -3,3 +3,6 @@ pytest-homeassistant-custom-component==0.13.375
 # the frontend component's own async_setup imports hass_frontend directly,
 # and manifest.json declares "frontend" as a real dependency.
 home-assistant-frontend==20261125.5
+# Home Assistant's own pin for this release. habluetooth 10 removed something
+# the test harness needs, and every test errors without it. Test tools only.
+habluetooth==7.1.2
