@@ -2115,7 +2115,7 @@ export class ChromaCalPanel extends LitElement {
       }
 
       .light-grid.narrow {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
       }
 
       /* ── Glance strip ── */
@@ -3283,15 +3283,9 @@ export class ChromaCalPanel extends LitElement {
  * Lights & Categories" link pattern already used elsewhere, not
  * duplicated into a card.
  *
- * Deliberately always compact, not size-aware: HA's panel resolver feeds
- * `narrow` based on the app shell's own viewport, but a Lovelace card
- * gets no equivalent signal -- there's no such thing as "this card is
- * narrow" independent of how wide a column the user happened to give it.
- * This sets `narrow = true` unconditionally in the constructor rather
- * than adding a ResizeObserver, so a card placed in a wide dashboard
- * column still renders compact rows even with room to spare. A known,
- * deliberate v1 limitation -- a size-aware version could layer on top of
- * this later without touching the rendering it reuses.
+ * Always compact rows, however wide the card is (`narrow` is set in the
+ * constructor). In a narrow column, container queries in its styles move
+ * Force White under the light's name.
  */
 @customElement("chromacal-card")
 export class ChromaCalCard extends ChromaCalPanel {
@@ -3320,13 +3314,58 @@ export class ChromaCalCard extends ChromaCalPanel {
     return Math.max(1, buildViewModel(this.hass).lights.length);
   }
 
-  getGridOptions(): { rows: number; columns: number; min_rows: number } {
-    const rows = this.hass ? Math.max(1, buildViewModel(this.hass).lights.length) : 1;
-    // 6 of 12 columns is just a sensible starting default (half-width,
-    // a multiple of 3 per HA's own Sections-editor guidance) -- the user
-    // can freely resize it in the Sections view editor afterward.
-    return { rows, columns: 6, min_rows: 1 };
+  /** Sections view: a section's full width (12 columns), and as tall as its
+   * rows need. People can still resize it; it stays readable at half width. */
+  getGridOptions(): { rows: "auto"; columns: number; min_columns: number } {
+    return { rows: "auto", columns: 12, min_columns: 6 };
   }
+
+  static styles = [
+    ...ChromaCalPanel.styles,
+    css`
+      /* The dashboard already spaces its cards: no panel margin around ours. */
+      :host {
+        padding: 0;
+        background: none;
+      }
+
+      .card-content {
+        container-type: inline-size;
+      }
+
+      /* Too narrow for one line: the button goes under the name, full width. */
+      @container (max-width: 280px) {
+        .light-card.compact {
+          flex-wrap: wrap;
+        }
+
+        .light-card.compact .force-white-btn {
+          flex: 1 0 100%;
+          min-height: 40px;
+        }
+      }
+
+      @container (max-width: 180px) {
+        .light-grid.narrow {
+          margin: 0 -8px;
+        }
+
+        .light-card.compact {
+          gap: 8px;
+          padding: 10px;
+        }
+
+        .orb.compact {
+          width: 24px;
+          height: 24px;
+        }
+
+        .event-name-headline.compact {
+          font-size: 13px;
+        }
+      }
+    `,
+  ];
 
   render() {
     if (!this.hass) return nothing;
