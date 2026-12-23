@@ -55,6 +55,7 @@ from .const import (
     ATTR_MODE,
     ATTR_NAME,
     ATTR_OVERRIDE_FILL,
+    ATTR_COPY_MARKERS_FROM,
     ATTR_PATH,
     ATTR_PRIORITY,
     ATTR_REPEAT,
@@ -191,6 +192,8 @@ SET_HOUSE_VIEW_SCHEMA = vol.Schema(
     {
         vol.Required(ATTR_MODE): _HOUSE_VIEW_MODE,
         vol.Required(ATTR_PATH): vol.All(cv.string, vol.Length(max=255)),
+        # Only compared with saved markers' own file, never opened.
+        vol.Optional(ATTR_COPY_MARKERS_FROM): vol.All(cv.string, vol.Length(max=255)),
     }
 )
 
@@ -478,7 +481,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ChromaCalConfigEntry) ->
         await coordinator.async_reset_color_override(call.data[ATTR_EVENT_NAME])
 
     async def _async_set_house_view(call: ServiceCall) -> None:
-        await coordinator.async_set_house_view(call.data[ATTR_MODE], call.data[ATTR_PATH])
+        await coordinator.async_set_house_view(
+            call.data[ATTR_MODE],
+            call.data[ATTR_PATH],
+            copy_markers_from=call.data.get(ATTR_COPY_MARKERS_FROM),
+        )
 
     async def _async_add_house_marker(call: ServiceCall) -> None:
         await coordinator.async_add_house_marker(

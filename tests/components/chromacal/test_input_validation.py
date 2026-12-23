@@ -151,7 +151,7 @@ async def test_marker_coordinates_must_be_finite(hass, entry):
 async def test_marker_count_is_capped(hass, entry):
     coordinator = entry.runtime_data
     coordinator.house_view_markers = [
-        {"id": str(i), "mode": "2d", "x": 0.1, "y": 0.1, "z": None, "light_entity": None}
+        {"id": str(i), "mode": "2d", "file": "", "x": 0.1, "y": 0.1, "z": None, "light_entity": None}
         for i in range(MAX_HOUSE_MARKERS)
     ]
     with pytest.raises(ServiceValidationError):

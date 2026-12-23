@@ -125,6 +125,7 @@ from .scheduling.verify import (
 from .validation import (
     MAX_CUSTOM_EVENTS,
     MAX_HOUSE_MARKERS,
+    MAX_SAVED_HOUSE_MARKERS,
     house_view_kind,
     is_safe_house_view_path,
     is_valid_notify_service,
@@ -340,7 +341,10 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
             if kind is not None:
                 self.house_view_paths[kind] = legacy
         self.house_view_markers: list[dict[str, Any]] = [
-            dict(marker) for marker in entry.options.get(CONF_HOUSE_VIEW_MARKERS, [])
+            # Before 2.15.2 a marker didn't say which file it was placed on:
+            # it belongs to the one in use now.
+            {**marker, "file": marker.get("file", self.house_view_paths.get(marker["mode"], ""))}
+            for marker in entry.options.get(CONF_HOUSE_VIEW_MARKERS, [])
         ]
         # Skip-tonight: matches v1's CFG.tonightSkips, but flattened to a
         # single in-memory set + a date guard (the coordinator only ever
@@ -832,13 +836,52 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
         """The default view's file (what 2.13 and older read)."""
         return self.house_view_paths.get(self.house_view_mode, "")
 
-    async def async_set_house_view(self, mode: str, path: str) -> None:
+    @property
+    def shown_house_markers(self) -> list[dict[str, Any]]:
+        """The markers placed on the picture and the model in use now."""
+        return [
+            marker
+            for marker in self.house_view_markers
+            if marker["file"] == self.house_view_paths.get(marker["mode"], "")
+        ]
+
+    @property
+    def other_house_marker_files(self) -> list[dict[str, Any]]:
+        """Files not in use now that have markers saved, so the panel can
+        offer to copy them."""
+        counts: dict[tuple[str, str], int] = {}
+        for marker in self.house_view_markers:
+            if marker["file"] and marker["file"] != self.house_view_paths.get(marker["mode"], ""):
+                key = (marker["mode"], marker["file"])
+                counts[key] = counts.get(key, 0) + 1
+        return [{"mode": mode, "path": path, "count": n} for (mode, path), n in counts.items()]
+
+    def _check_marker_room(self, on_file: int, adding: int) -> None:
+        if on_file + adding > MAX_HOUSE_MARKERS:
+            raise ServiceValidationError(
+                f"House View supports up to {MAX_HOUSE_MARKERS} markers on one picture or model. "
+                "Remove one first."
+            )
+        if len(self.house_view_markers) + adding > MAX_SAVED_HOUSE_MARKERS:
+            raise ServiceValidationError(
+                f"House View can save up to {MAX_SAVED_HOUSE_MARKERS} markers in all. "
+                "Remove some from a picture or model you don't use."
+            )
+
+    async def async_set_house_view(
+        self, mode: str, path: str, copy_markers_from: str | None = None
+    ) -> None:
         """Set the file for one view (2D picture or 3D model), and make that
         view the default for screens that haven't picked their own.
 
         The path must be a file this HA instance serves from /config/www/
         (a /local/... path), so House View can't be pointed at another
-        site or used to probe one."""
+        site or used to probe one.
+
+        Each file keeps its own markers. copy_markers_from names another
+        file of the same kind whose markers this one should start with; it
+        does nothing if this file already has some, so a double tap can't
+        double them."""
         path = path.strip()
         if not is_safe_house_view_path(path):
             raise ServiceValidationError(
@@ -853,6 +896,26 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
                 if kind == "3d"
                 else "3D Model needs a .glb or .gltf file; use pictures with 2D Picture."
             )
+        markers = self.house_view_markers
+        if path and not self.house_view_paths[mode]:
+            # Saved before 2.15.2 with no file chosen: they go with this one.
+            markers = [
+                {**marker, "file": path} if marker["mode"] == mode and not marker["file"] else marker
+                for marker in markers
+            ]
+        if (
+            path
+            and copy_markers_from
+            and not any(m["mode"] == mode and m["file"] == path for m in markers)
+        ):
+            copies = [
+                {**marker, "id": uuid.uuid4().hex, "file": path}
+                for marker in markers
+                if marker["mode"] == mode and marker["file"] == copy_markers_from
+            ]
+            self._check_marker_room(0, len(copies))
+            markers = [*markers, *copies]
+        self.house_view_markers = markers
         self.house_view_mode = mode
         self.house_view_paths[mode] = path
         self._persist_house_view()
@@ -881,13 +944,14 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
         about rebuilding. Closing that "safe by accident" gap now rather
         than leaving it as the one remaining spot in this codebase
         relying on it."""
-        if len(self.house_view_markers) >= MAX_HOUSE_MARKERS:
-            raise ServiceValidationError(
-                f"House View supports up to {MAX_HOUSE_MARKERS} markers. Remove one first."
-            )
+        file = self.house_view_paths[mode]
+        self._check_marker_room(
+            sum(m["mode"] == mode and m["file"] == file for m in self.house_view_markers), 1
+        )
         new_marker = {
             "id": uuid.uuid4().hex,
             "mode": mode,
+            "file": file,
             "x": x,
             "y": y,
             "z": z,
@@ -952,11 +1016,13 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
         await self.async_refresh()  # same reasoning as async_set_permanent_skip above
 
     async def async_set_house_marker_sizes(self, mode: str, size: float) -> None:
-        """Give every marker placed in one mode (2D or 3D) the same size --
+        """Give every marker on the picture or model in use the same size --
         the panel's "Use for all", so lining up a row of lights doesn't
         mean sizing each marker by hand. One save, not one per marker."""
         self.house_view_markers = [
-            {**marker, "size": size} if marker["mode"] == mode else marker
+            {**marker, "size": size}
+            if marker["mode"] == mode and marker["file"] == self.house_view_paths[mode]
+            else marker
             for marker in self.house_view_markers
         ]
         self._persist_house_view()

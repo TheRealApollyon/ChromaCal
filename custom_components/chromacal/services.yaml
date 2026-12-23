@@ -37,6 +37,10 @@ set_house_view:
       required: true
       selector:
         text:
+    copy_markers_from:
+      required: false
+      selector:
+        text:
 
 add_house_marker:
   fields:

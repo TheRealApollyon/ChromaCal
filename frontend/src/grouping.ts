@@ -252,7 +252,10 @@ export interface HouseViewModel {
   /** Each view's own saved file. */
   path2d: string;
   path3d: string;
+  /** Markers on the picture and the model in use now. */
   markers: HouseViewMarker[];
+  /** Other files with markers saved, to offer copying them. */
+  otherMarkerFiles: { mode: "2d" | "3d"; path: string; count: number }[];
 }
 
 export interface GlobalControlsModel {
@@ -491,7 +494,7 @@ export function buildViewModel(hass: HomeAssistant): PanelViewModel {
   const houseViewAttrs = (houseViewEntityId
     ? hass.states[houseViewEntityId]?.attributes
     : undefined) as
-    | { mode?: "2d" | "3d"; path?: string; path_2d?: string; path_3d?: string; markers?: RawHouseViewMarker[] }
+    | { mode?: "2d" | "3d"; path?: string; path_2d?: string; path_3d?: string; markers?: RawHouseViewMarker[]; other_marker_files?: HouseViewModel["otherMarkerFiles"] }
     | undefined;
   const houseView: HouseViewModel = {
     mode: houseViewAttrs?.mode ?? "2d",
@@ -499,6 +502,7 @@ export function buildViewModel(hass: HomeAssistant): PanelViewModel {
     // Older backends only send `path`, for the default view.
     path2d: houseViewAttrs?.path_2d ?? (houseViewAttrs?.mode !== "3d" ? (houseViewAttrs?.path ?? "") : ""),
     path3d: houseViewAttrs?.path_3d ?? (houseViewAttrs?.mode === "3d" ? (houseViewAttrs?.path ?? "") : ""),
+    otherMarkerFiles: houseViewAttrs?.other_marker_files ?? [],
     markers: (houseViewAttrs?.markers ?? []).map((m) => ({
       id: m.id,
       mode: m.mode,

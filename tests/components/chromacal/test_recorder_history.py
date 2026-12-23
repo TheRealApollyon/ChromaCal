@@ -72,6 +72,7 @@ async def test_marker_and_event_lists_stay_out_of_history(hass):
     assert history[house] and history[upcoming]
     for state in history[house]:
         assert "markers" not in state.attributes
+        assert "other_marker_files" not in state.attributes
         assert state.attributes["role"] == "house_view"
     for state in history[upcoming]:
         assert "events" not in state.attributes

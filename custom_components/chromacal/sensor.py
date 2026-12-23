@@ -302,7 +302,9 @@ class ChromaCalHouseViewSensor(CoordinatorEntity[ChromaCalCoordinator], SensorEn
     # The marker list is the panel's live data, not history: keep it out
     # of HA's database, which would store a new copy on every marker drag
     # (about 6 KB with 40 markers) and warns past 16 KB.
-    _unrecorded_attributes = frozenset({"markers", "path", "path_2d", "path_3d"})
+    _unrecorded_attributes = frozenset(
+        {"markers", "other_marker_files", "path", "path_2d", "path_3d"}
+    )
 
     def __init__(self, coordinator: ChromaCalCoordinator, entry_id: str) -> None:
         super().__init__(coordinator)
@@ -311,7 +313,7 @@ class ChromaCalHouseViewSensor(CoordinatorEntity[ChromaCalCoordinator], SensorEn
 
     @property
     def native_value(self) -> int:
-        return len(self.coordinator.house_view_markers)
+        return len(self.coordinator.shown_house_markers)
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
@@ -321,7 +323,11 @@ class ChromaCalHouseViewSensor(CoordinatorEntity[ChromaCalCoordinator], SensorEn
             "path": self.coordinator.house_view_path,
             "path_2d": self.coordinator.house_view_paths["2d"],
             "path_3d": self.coordinator.house_view_paths["3d"],
-            "markers": list(self.coordinator.house_view_markers),
+            "markers": [
+                {key: value for key, value in marker.items() if key != "file"}
+                for marker in self.coordinator.shown_house_markers
+            ],
+            "other_marker_files": self.coordinator.other_house_marker_files,
         }
 
 
