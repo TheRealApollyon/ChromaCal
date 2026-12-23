@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 import json
 from datetime import datetime
 
@@ -48,18 +49,22 @@ async def test_diagnostics_explain_the_setup_without_personal_details(hass, free
     freezer.move_to("2026-07-04 21:00:00-05:00")
     await hass.config.async_set_time_zone("America/Chicago")
     hass.states.async_set("light.grandmas_porch", "on", {"color_mode": "rgb", "rgb_color": [255, 0, 0]})
+    hass.states.async_set(
+        "sun.sun", "below_horizon", {"next_setting": "2026-07-06T01:30:00+00:00"}
+    )
     entry = MockConfigEntry(domain=DOMAIN, data=ENTRY_DATA, entry_id="test_diag")
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
     await entry.runtime_data.async_create_custom_event(
-        {"name": "Grandmas Birthday", "colors": ["#123456"], "start_month": 7,
+        {"name": "Grandmas Birthday", "mode": "override", "colors": ["#123456"], "start_month": 7,
          "start_day": 4, "end_month": 7, "end_day": 4}
     )
     await hass.services.async_call(
         DOMAIN, "set_tonight_pick", {"event_name": "Grandmas Birthday"}, blocking=True
     )
 
+    await entry.runtime_data.async_refresh()
     result = await async_get_config_entry_diagnostics(hass, entry)
     text = json.dumps(result, cls=JSONEncoder)
 
@@ -71,7 +76,8 @@ async def test_diagnostics_explain_the_setup_without_personal_details(hass, free
     assert light["notify_service_set"] is True
     assert light["settings"]["end_time"] == "23:00"
     assert result["region"] == "us"
-    assert result["custom_events"][0]["event_type"] == "personal"
+    assert "event_type" not in text  # a type alone can say memorial or a religion
+    assert any(s["is_custom"] for s in light["tonight"]["segments"])
     assert result["custom_events"][0]["lights"] == []
     assert result["tonight_pick_set"] is True
     assert result["upcoming_events_count"] > 0
@@ -195,3 +201,16 @@ async def test_diagnostics_never_give_away_religion(hass, freezer):
     assert result["categories_on"] == sum(map(bool, coordinator.categories.values()))
     assert result["skipped_events_count"] == 1
     assert result["tonight_skips_count"] == 1
+
+
+async def test_diagnostics_never_say_what_kind_of_event_it_is(hass, freezer):
+    freezer.move_to("2026-07-04 21:00:00-05:00")
+    entry = await _setup(hass)
+    coordinator = entry.runtime_data
+    schedule = coordinator.data["light.grandmas_porch"]
+    for kind in ("vigil", "sacred", "pagan_solstice", "memorial"):
+        segment = schedule.segments[0]
+        changed = replace(segment, event=replace(segment.event, event_type=kind))
+        coordinator.data["light.grandmas_porch"] = replace(schedule, segments=[changed])
+        text = json.dumps(await async_get_config_entry_diagnostics(hass, entry), cls=JSONEncoder)
+        assert kind not in text

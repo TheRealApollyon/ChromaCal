@@ -42,6 +42,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import re
 import uuid
 from collections.abc import Callable, Coroutine, Iterable
 from dataclasses import dataclass
@@ -132,6 +133,14 @@ from .validation import (
 # Desired-fire-keys that mean "do nothing" -- an existing sunset/sunrise
 # automation is assumed to handle these phases, matching v1.
 _NO_FIRE_KEYS = ("pre", "warmup")
+
+# Looks like light.front_porch or notify.mobile_app_someones_phone.
+_ENTITY_LIKE = re.compile(r"\b[a-z][a-z0-9_]*\.[a-z0-9_]+\b")
+
+
+def _key_kind(key: str) -> str:
+    """A fire key for the log: "event:Christmas Day" becomes "event"."""
+    return key.partition(":")[0]
 
 
 def _idle_phase_command(
@@ -1055,13 +1064,10 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
                 subentry_id=light_data.get(CONF_SUBENTRY_ID, ""),
             )
             if current is not None:
-                _LOGGER.info(
-                    "ChromaCal: %s -> %s (%s tier, %.2fh-%.2fh)",
-                    light.name or light_entity,
-                    current.event.name,
-                    current.event.event_type,
-                    current.start_hour,
-                    current.end_hour,
+                _LOGGER.debug(
+                    "ChromaCal: %s has an event now (%s)",
+                    self._log_id(light_entity),
+                    "custom" if current.is_custom else "built in",
                 )
 
             await self._auto_fire(light_entity, light, segments, sunset_hour, now)
@@ -1104,7 +1110,7 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
             )
             _LOGGER.info(
                 "ChromaCal: %s auto-fire initialized, observing (no fire on first load)",
-                light.name or light_entity,
+                self._log_id(light_entity),
             )
             return
 
@@ -1133,6 +1139,31 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
 
         await self._call_fire_command_verified(light_entity, light, desired_key, command)
 
+    # People paste logs into public bug reports, so log lines never hold a
+    # light's or event's name, a phone's name, or a schedule time (a start
+    # can be the exact sunset, which hints at where a home is).
+
+    def _log_id(self, light_entity: str) -> str:
+        """"light 2" for the log: the same number as in diagnostics."""
+        for index, light in enumerate(self.lights, start=1):
+            if light.get(CONF_ENTITY) == light_entity:
+                return f"light {index}"
+        return "a removed light"
+
+    def _error_for_log(self, err: Exception) -> str:
+        """An error's text without light names, entity ids or phone names."""
+        details = {
+            detail: self._log_id(light.get(CONF_ENTITY, ""))
+            for light in self.lights
+            for detail in (light.get(CONF_ENTITY), light.get(CONF_NAME))
+            if detail
+        }
+        text = str(err)
+        # Longest first, so "Porch" can't leave half of "Front Porch" behind.
+        for detail in sorted(details, key=len, reverse=True):
+            text = text.replace(detail, details[detail])
+        return f"{type(err).__name__}: {_ENTITY_LIKE.sub('<entity>', text)}"
+
     async def _call_fire_command(
         self,
         light_entity: str,
@@ -1159,12 +1190,11 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
                 blocking=True,
             )
             _LOGGER.info(
-                "ChromaCal: fired %s.%s on %s (%s) -> %s",
+                "ChromaCal: fired %s.%s on %s (%s)",
                 command.domain,
                 command.service,
-                light.name or light_entity,
-                key,
-                command.service_data,
+                self._log_id(light_entity),
+                _key_kind(key),
             )
         except HomeAssistantError as err:
             # Mirrors v1's catch(e) around fireScheduledCommand -- a failed
@@ -1174,7 +1204,9 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
             # service-call failure) should still surface loudly rather than
             # being swallowed.
             _LOGGER.error(
-                "ChromaCal: auto-fire error for %s: %s", light.name or light_entity, err
+                "ChromaCal: auto-fire error for %s: %s",
+                self._log_id(light_entity),
+                self._error_for_log(err),
             )
             return False
         return True
@@ -1208,8 +1240,8 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
             self._send_retry_unsub.pop(light_entity, None)  # this timer just fired
             _LOGGER.warning(
                 "ChromaCal: resending %s to %s (attempt %d of %d)",
-                key,
-                light.name or light_entity,
+                _key_kind(key),
+                self._log_id(light_entity),
                 attempt + 1,
                 len(SEND_RETRY_DELAYS_SECONDS),
             )
@@ -1349,7 +1381,7 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
         if self._is_overridden(light_entity):
             _LOGGER.info(
                 "ChromaCal: skipping Verify Off check for %s -- a manual override is active",
-                light.name or light_entity,
+                self._log_id(light_entity),
             )
             return
 
@@ -1384,10 +1416,9 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
             # The config flow rejects these; this guards settings saved
             # before that check existed.
             _LOGGER.warning(
-                "ChromaCal: ignoring Verify Off notify target %s for %s -- "
+                "ChromaCal: ignoring Verify Off notify target for %s -- "
                 "only notify.* services are allowed",
-                service,
-                light.name or light_entity,
+                self._log_id(light_entity),
             )
             return
         domain, _, svc = service.partition(".")
@@ -1397,10 +1428,9 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
             )
         except HomeAssistantError as err:
             _LOGGER.error(
-                "ChromaCal: Verify Off notify service %s failed for %s: %s",
-                service,
-                light.name or light_entity,
-                err,
+                "ChromaCal: Verify Off notify service failed for %s: %s",
+                self._log_id(light_entity),
+                self._error_for_log(err),
             )
 
     async def _run_verify_check(
@@ -1438,7 +1468,7 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
 
         _LOGGER.warning(
             "ChromaCal: verify failed for %s (wanted %s, got %s) -- retrying, %d attempt(s) left",
-            light.name or light_entity,
+            self._log_id(light_entity),
             "on" if command.service == "turn_on" else "off",
             actual_state,
             attempts_left,
@@ -1714,7 +1744,7 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
             except Exception:
                 _LOGGER.exception(
                     "ChromaCal: force-fire failed resolving %s -- other lights still processed",
-                    light_entity,
+                    self._log_id(light_entity),
                 )
 
     def async_fire_and_forget(

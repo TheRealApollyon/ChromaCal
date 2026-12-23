@@ -8,8 +8,9 @@ Left out on purpose, because removing names alone isn't enough:
   light was last checked, when an override ends). Sunset plus the date
   narrows down where a home is.
 - Names and dates of custom events. A date alone can give away a birthday.
-- Which holiday categories are on, and the name of any holiday (skipped,
-  picked or upcoming). Those can show someone's religion. Counts only.
+- Which holiday categories are on, and the name or type of any holiday (skipped,
+  picked, upcoming or on now). Those can show someone's religion, or that a
+  custom event is a memorial. Only counts, and whether an event is custom.
 
 Nothing is sent anywhere; Home Assistant saves the file and the user decides
 whether to share it. Home Assistant adds its own system details to the file,
@@ -108,7 +109,6 @@ async def async_get_config_entry_diagnostics(
         "color_overrides_count": len(coordinator.color_overrides),
         "custom_events": [
             {
-                "event_type": event.event_type,
                 "mode": event.mode,
                 "override_fill": event.override_fill,
                 "priority": event.priority,
@@ -162,7 +162,6 @@ def _light_diagnostics(
             "sunset_known": schedule.sunset_hour is not None,
             "segments": [
                 {
-                    "event_type": segment.event.event_type,
                     "is_custom": segment.is_custom,
                     "is_pick": segment.is_pick,
                     "is_current": segment == schedule.current_segment,

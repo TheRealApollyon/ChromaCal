@@ -158,7 +158,10 @@ v2 replaces the single HTML file, the Blueprint and the access token entirely. T
 - ChromaCal runs entirely inside your Home Assistant. It makes no internet connections, has no cloud service, and collects no analytics.
 - It needs no access token, and stores its settings in Home Assistant like any other integration.
 - **House View files:** pictures and models you **upload** in House View are stored privately in `config/chromacal/house_view/` and are only shown to people signed in to your Home Assistant. Only an administrator can upload, list or delete them, and only real `.png`/`.jpg`/`.webp`/`.gif` pictures and `.glb` models are accepted (checked by their contents, not just the name). They're included in your normal HA backups.
+- **Photo details:** phones save where and when a photo was taken inside the photo. ChromaCal removes that from `.png`, `.jpg` and `.webp` pictures you upload. Pictures uploaded before 2.15.1 still have it: upload them again to clean them.
+- **3D models** can ask for files from other websites. ChromaCal blocks that, so opening House View never contacts anyone.
 - Files you put in HA's `config/www/` folder yourself are different: Home Assistant serves everything there at `/local/` **without a login**, so anyone who can reach your HA address and guesses the file name can view it. If your HA is reachable from the internet, use **Upload** for photos or models of your home instead of `www`.
+- **Event names:** the names of holidays and your custom events show in ChromaCal's sensors, so everyone signed in to your Home Assistant can see them, and Home Assistant's history can save them. Pick names you're fine with the household seeing.
 
 Found a security problem? Please report it privately; see [SECURITY.md](SECURITY.md).
 
