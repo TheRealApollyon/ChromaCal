@@ -209,7 +209,7 @@ async def test_a_bulb_that_never_confirms_is_named(hass, freezer):
     await _advance(hass, freezer, 16)
     assert len(tries) == 2
     notes = hass.data["persistent_notification"]
-    note = notes[f"{DOMAIN}_white_followup_{GROUP}"]
+    note = notes[f"{DOMAIN}_group_followup_{GROUP}"]
     assert "B Right" in note["message"]
     assert "A Left" not in note["message"]
 
@@ -369,3 +369,68 @@ async def test_an_old_check_cannot_recolor_over_a_slow_force_white(hass, freezer
     await hass.async_block_till_done()
     assert calls
     assert all("rgb_color" not in call.data for call in calls)
+
+
+# ── Ending Force White ──────────────────────────────────────────────────
+
+
+async def _morning_with_real_bulbs(hass, freezer, entry_id, *, deaf=()):
+    """A 9 AM group whose bulbs keep state. A group command reaches every
+    bulb except the `deaf` ones."""
+    entry, _, _ = await _setup(hass, freezer, entry_id, at="2026-07-04 09:00:00-05:00")
+    hook = {}
+
+    async def _handle(call):
+        ids = _as_list(call.data["entity_id"])
+        if ids[0] in BULBS and "single" in hook:
+            await hook.pop("single")()
+        targets = [b for b in BULBS if b not in deaf] if GROUP in ids else ids
+        for bulb in targets:
+            hass.states.async_set(bulb, call.service.removeprefix("turn_"))
+
+    hass.services.async_register("light", "turn_on", _handle)
+    hass.services.async_register("light", "turn_off", _handle)
+    return entry.runtime_data, hook
+
+
+def _lit(hass) -> list[str]:
+    return [b for b in BULBS if hass.states.get(b).state == "on"]
+
+
+async def test_stop_white_wins_over_bulb_commands_still_being_sent(hass, freezer):
+    coordinator, hook = await _morning_with_real_bulbs(hass, freezer, "stop_race")
+    await coordinator.async_fire_force_white(GROUP, duration_minutes=0)
+
+    async def _press_stop():
+        await coordinator.async_resume_light(GROUP)
+
+    hook["single"] = _press_stop
+    await _advance(hass, freezer, 6)
+    assert "single" not in hook  # it really happened mid-send
+    assert _lit(hass) == []
+
+
+async def test_stop_white_turns_off_a_bulb_that_missed_the_group_command(hass, freezer):
+    coordinator, _ = await _morning_with_real_bulbs(hass, freezer, "stop_deaf", deaf=RIGHTS[:1])
+    await coordinator.async_fire_force_white(GROUP, duration_minutes=0)
+    await _advance(hass, freezer, 6)
+    assert _lit(hass) == BULBS
+    await coordinator.async_resume_light(GROUP)
+    await _advance(hass, freezer, 12)
+    assert _lit(hass) == []
+
+
+async def test_a_late_off_cannot_beat_a_new_force_white(hass, freezer):
+    coordinator, hook = await _morning_with_real_bulbs(hass, freezer, "off_race", deaf=RIGHTS[:1])
+    await coordinator.async_fire_force_white(GROUP, duration_minutes=0)
+    await _advance(hass, freezer, 6)
+    await coordinator.async_turn_off_now(GROUP)
+
+    async def _press_white():
+        await coordinator.async_fire_force_white(GROUP, duration_minutes=0)
+
+    hook["single"] = _press_white
+    await _advance(hass, freezer, 12)
+    assert "single" not in hook
+    await _advance(hass, freezer, 6)
+    assert _lit(hass) == BULBS
