@@ -178,6 +178,8 @@ def _clean_picture(path: Path, suffix: str) -> int:
 def _is_safely_copied(original: Path, copy: Path) -> bool:
     """True if the private copy is the same file, or the same picture
     without its hidden details."""
+    if original.stat().st_size > MAX_UPLOAD_BYTES:
+        return False  # too big to have been uploaded, so don't read it all
     stored = copy.read_bytes()
     data = original.read_bytes()
     if data == stored:
