@@ -331,6 +331,7 @@ ATTR_SIZE = "size"
 # Which part of the 3D model a marker lights up: child indexes from the
 # model's root, e.g. "0/12/3". None means the marker is drawn as a dot.
 ATTR_PART = "part"
+ATTR_ALSO_AT = "also_at"
 # A marker's size is a multiplier of the default dot (1.0), which is
 # itself scaled to the picture or model, so the same setting looks the
 # same on any house file.

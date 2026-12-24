@@ -33,6 +33,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_track_time_change, async_track_time_interval
 
 from .const import (
+    ATTR_ALSO_AT,
     ATTR_ALL_LIGHTS,
     ATTR_COLOR,
     ATTR_COLORS,
@@ -212,6 +213,22 @@ ADD_HOUSE_MARKER_SCHEMA = vol.Schema(
         vol.Optional(ATTR_SIZE): _MARKER_SIZE,
         vol.Optional(ATTR_LIGHT_ENTITY): cv.entity_domain("light"),
         vol.Optional(ATTR_PART): _MARKER_PART,
+        # More spots for the same light and size, saved in one step: the
+        # panel's "Add all" for matching parts of a 3D model.
+        vol.Optional(ATTR_ALSO_AT): vol.All(
+            cv.ensure_list,
+            vol.Length(max=MAX_HOUSE_MARKERS),
+            [
+                vol.Schema(
+                    {
+                        vol.Required(ATTR_X): _COORD,
+                        vol.Required(ATTR_Y): _COORD,
+                        vol.Optional(ATTR_Z): _COORD,
+                        vol.Optional(ATTR_PART): _MARKER_PART,
+                    }
+                )
+            ],
+        ),
     }
 )
 
@@ -500,6 +517,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ChromaCalConfigEntry) ->
             size=call.data.get(ATTR_SIZE),
             light_entity=call.data.get(ATTR_LIGHT_ENTITY),
             part=call.data.get(ATTR_PART),
+            also_at=call.data.get(ATTR_ALSO_AT, ()),
         )
 
     async def _async_assign_house_marker(call: ServiceCall) -> None:

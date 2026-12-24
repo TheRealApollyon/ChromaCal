@@ -950,10 +950,13 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
         size: float | None = None,
         light_entity: str | None = None,
         part: str | None = None,
+        also_at: Iterable[dict[str, Any]] = (),
     ) -> None:
         """Drop a new, unassigned marker -- matches v1's addMarker(). Uses
         a generated id rather than list position -- see
-        CONF_HOUSE_VIEW_MARKERS for why.
+        CONF_HOUSE_VIEW_MARKERS for why. also_at adds more spots with the
+        same light and size in the same save: all of them, or none if
+        there isn't room.
 
         Rebuilds the list fresh (`[*old, new]`) rather than `.append()`,
         matching `async_assign_house_marker`'s reasoning -- `.append()`
@@ -964,25 +967,30 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
         than leaving it as the one remaining spot in this codebase
         relying on it."""
         file = self.house_view_paths[mode]
+        spots = [{"x": x, "y": y, "z": z, "part": part}, *also_at]
         self._check_marker_room(
-            sum(m["mode"] == mode and m["file"] == file for m in self.house_view_markers), 1
+            sum(m["mode"] == mode and m["file"] == file for m in self.house_view_markers),
+            len(spots),
         )
-        new_marker = {
-            "id": uuid.uuid4().hex,
-            "mode": mode,
-            "file": file,
-            "x": x,
-            "y": y,
-            "z": z,
-            "light_entity": light_entity,
-        }
-        # Only stored when given, so markers saved before these existed
-        # and new plain markers look the same.
-        if size is not None:
-            new_marker["size"] = size
-        if part is not None:
-            new_marker["part"] = part
-        self.house_view_markers = [*self.house_view_markers, new_marker]
+        added = []
+        for spot in spots:
+            new_marker = {
+                "id": uuid.uuid4().hex,
+                "mode": mode,
+                "file": file,
+                "x": spot["x"],
+                "y": spot["y"],
+                "z": spot.get("z"),
+                "light_entity": light_entity,
+            }
+            # Only stored when given, so markers saved before these existed
+            # and new plain markers look the same.
+            if size is not None:
+                new_marker["size"] = size
+            if spot.get("part") is not None:
+                new_marker["part"] = spot["part"]
+            added.append(new_marker)
+        self.house_view_markers = [*self.house_view_markers, *added]
         self._persist_house_view()
         await self.async_refresh()  # same reasoning as async_set_permanent_skip above
 

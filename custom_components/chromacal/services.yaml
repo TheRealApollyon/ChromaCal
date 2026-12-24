@@ -85,6 +85,10 @@ add_house_marker:
       required: false
       selector:
         text:
+    also_at:
+      required: false
+      selector:
+        object:
 
 assign_house_marker:
   fields:

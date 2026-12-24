@@ -58,7 +58,13 @@ function liveMarkerColor(hass: HomeAssistant, lightEntity: string | null): { col
   if (!state) return { color: "#888888", isOn: false };
   const isOn = state.state === "on";
   if (!isOn) return { color: "#333333", isOn: false };
-  const rgb = state.attributes.rgb_color as number[] | undefined;
+  // A group whose bulbs differ reports a blend that no bulb is showing (red
+  // and green make orange), so show its first bulb that's on instead.
+  const source =
+    groupMembers(hass, lightEntity)
+      .map((id) => hass.states[id])
+      .find((s) => s?.state === "on" && Array.isArray(s.attributes.rgb_color)) ?? state;
+  const rgb = source.attributes.rgb_color as number[] | undefined;
   return { color: rgb ? `rgb(${rgb.join(",")})` : "#f59e0b", isOn: true };
 }
 
@@ -71,6 +77,17 @@ const MARKER_3D_RADIUS_SHARE = 0.0065;
 /** A part lights up only if it's at most this share of the model's size:
  * a lantern or lamp shade does, a wall or a one-piece model doesn't. */
 const LIT_PART_MAX_SHARE = 0.05;
+/** How close two parts' sizes must be to count as the same fixture, as a
+ * share of the longest side. */
+const MATCH_TOLERANCE = 0.03;
+/** Same limit as MAX_HOUSE_MARKERS in validation.py. */
+const MAX_MARKERS_PER_FILE = 100;
+interface PartSpot {
+  x: number;
+  y: number;
+  z: number;
+  part: string;
+}
 /** Files uploaded through ChromaCal: private, served only to signed-in users. */
 const UPLOAD_URL = "/api/chromacal/house_files";
 const REMOVE_WWW_ORIGINAL_URL = "/api/chromacal/house_files_remove_www_original";
@@ -146,6 +163,9 @@ export class ChromaCalHouseView extends LitElement {
   private _loaded3dPath: string | null = null; // which path the current 3D scene was built from
   private _modelScale = 10; // the loaded model's largest dimension
   private _drag3dId: string | null = null;
+  /** Parts that match the one just clicked, offered to add in one go. */
+  @state() private _matches: PartSpot[] = [];
+  private _matchOutlines: THREE.Box3Helper[] = [];
   /** Files to pick from (admins only): uploaded (private) and in www/ (public). */
   @state() private _files: { uploaded: HouseFile[]; www: HouseFile[]; maxBytes: number } | null = null;
   @state() private _uploading = false;
@@ -881,7 +901,7 @@ export class ChromaCalHouseView extends LitElement {
   }
 
   /** Casts a ray from the pointer into the scene. */
-  private _rayFrom(e: PointerEvent): boolean {
+  private _rayFrom(e: { clientX: number; clientY: number }): boolean {
     if (!this._renderer || !this._raycaster || !this._camera || !this._threeMod) return false;
     const rect = this._renderer.domElement.getBoundingClientRect();
     const x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
@@ -936,6 +956,86 @@ export class ChromaCalHouseView extends LitElement {
     return null;
   }
 
+  /** The part's own size and triangle count: equal for copies of the same
+   * fixture, wherever they are and whichever way they're turned. */
+  private _partShape(mesh: THREE.Mesh): { sides: number[]; points: number } {
+    const THREE = this._threeMod!;
+    if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+    const size = mesh.geometry.boundingBox!.getSize(new THREE.Vector3());
+    size.multiply(mesh.getWorldScale(new THREE.Vector3()));
+    const { index, attributes } = mesh.geometry;
+    return {
+      sides: [size.x, size.y, size.z].map(Math.abs).sort((a, b) => a - b),
+      points: index?.count ?? attributes.position.count,
+    };
+  }
+
+  /** Parts that look like this one and have no marker yet: the other strips
+   * of a roofline, the other path lights. */
+  private _findMatches(path: string): PartSpot[] {
+    const THREE = this._threeMod;
+    const clicked = this._partAt(path);
+    if (!THREE || !clicked || !this._model3d) return [];
+    const want = this._partShape(clicked);
+    const slack = want.sides[2] * MATCH_TOLERANCE;
+    const markers = this.model.markers.filter((m) => m.mode === "3d");
+    const taken = new Set([path, ...markers.map((m) => this._markerPart(m))]);
+    const found: PartSpot[] = [];
+    this._model3d.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh || !mesh.visible) return;
+      const shape = this._partShape(mesh);
+      if (shape.points !== want.points) return;
+      if (shape.sides.some((side, i) => Math.abs(side - want.sides[i]) > slack)) return;
+      const part = this._litPartPath(mesh);
+      if (!part || taken.has(part)) return;
+      const { x, y, z } = new THREE.Box3().setFromObject(mesh).getCenter(new THREE.Vector3());
+      found.push({ x, y, z, part });
+    });
+    // The clicked part's own marker needs a place too.
+    return found.slice(0, Math.max(0, MAX_MARKERS_PER_FILE - markers.length - 1));
+  }
+
+  /** Offers the matching parts and outlines them in the view, so it's clear
+   * which ones "Add all" means. */
+  private _offerMatches(matches: PartSpot[]): void {
+    this._clearMatches();
+    const THREE = this._threeMod;
+    if (!THREE || !this._scene || !matches.length) return;
+    this._matches = matches;
+    for (const { part } of matches) {
+      const mesh = this._partAt(part);
+      if (!mesh) continue;
+      const box = new THREE.Box3().setFromObject(mesh).expandByScalar(this._modelScale * 0.002);
+      const outline = new THREE.Box3Helper(box, new THREE.Color(0x03a9f4));
+      this._scene.add(outline);
+      this._matchOutlines.push(outline);
+    }
+  }
+
+  private _clearMatches(): void {
+    for (const outline of this._matchOutlines) {
+      outline.removeFromParent();
+      outline.dispose();
+    }
+    this._matchOutlines = [];
+    if (this._matches.length) this._matches = [];
+  }
+
+  private _addMatches(): void {
+    // Skip any that got a marker on another screen in the meantime.
+    const taken = new Set(this.model.markers.map((m) => m.part));
+    const [first, ...rest] = this._matches.filter((m) => !taken.has(m.part));
+    this._clearMatches();
+    if (!first) return;
+    this._callService("add_house_marker", {
+      mode: "3d",
+      ...first,
+      light_entity: this._placeLight || undefined,
+      also_at: rest,
+    });
+  }
+
   private _onCanvasPointerDown(e: PointerEvent): void {
     if (!this._canEdit || !this._rayFrom(e)) return;
     const id = this._markerUnderPointer();
@@ -974,15 +1074,37 @@ export class ChromaCalHouseView extends LitElement {
     this._updateMarker(id, { x, y, z, part });
   }
 
+  /** A fixture just beside the click. A roof strip or path light can be a
+   * few pixels wide, too thin to hit exactly, above all with a finger. */
+  private _nearMiss(e: PointerEvent): { hit: THREE.Intersection; part: string } | null {
+    for (const reach of e.pointerType === "touch" ? [5, 10, 16] : [4, 8]) {
+      for (let i = 0; i < 8; i++) {
+        const angle = (i * Math.PI) / 4;
+        const spot = { clientX: e.clientX + reach * Math.cos(angle), clientY: e.clientY + reach * Math.sin(angle) };
+        if (!this._rayFrom(spot)) return null;
+        const hit = this._raycaster!.intersectObject(this._model3d!, true)[0];
+        const part = hit && this._litPartPath(hit.object);
+        // Not one that already has a marker: that would light it twice.
+        if (part && !this.model.markers.some((m) => m.mode === "3d" && this._markerPart(m) === part)) {
+          return { hit, part };
+        }
+      }
+    }
+    return null;
+  }
+
   private _onCanvasClick(e: PointerEvent): void {
     if (!this._canEdit || !this._model3d || !this._rayFrom(e)) return;
-    const hit = this._raycaster!.intersectObject(this._model3d, true)[0];
+    let hit = this._raycaster!.intersectObject(this._model3d, true)[0];
     if (!hit) return;
+    let part = this._litPartPath(hit.object);
+    if (!part) {
+      const near = this._nearMiss(e);
+      if (near) ({ hit, part } = near);
+    }
     const p = hit.point;
-    this._addMarker("3d", p.x, p.y, p.z, {
-      part: this._litPartPath(hit.object),
-      lightEntity: this._placeLight || null,
-    });
+    this._addMarker("3d", p.x, p.y, p.z, { part, lightEntity: this._placeLight || null });
+    this._offerMatches(part ? this._findMatches(part) : []);
   }
 
   /** Reconciles marker meshes against `this.model.markers` -- called
@@ -1121,6 +1243,7 @@ export class ChromaCalHouseView extends LitElement {
         else mat?.dispose();
       });
     }
+    this._clearMatches();
     for (const lit of this._litParts.values()) {
       const originals = Array.isArray(lit.original) ? lit.original : [lit.original];
       originals.forEach((m) => m.dispose()); // the scene walk above freed the glow
@@ -1486,6 +1609,7 @@ export class ChromaCalHouseView extends LitElement {
           </label>`
         : nothing}
       ${this._renderViewer()}
+      ${this._renderMatches()}
       ${this._path && this._canEdit
         ? html`<p class="hv-hint">
             💡 Pick a light next to <b>Placing</b>, then click each spot on the picture or model where it
@@ -1495,6 +1619,25 @@ export class ChromaCalHouseView extends LitElement {
       ${this._renderMarkerList()}
       ${this._renderHelp()}
     `;
+  }
+
+  private _renderMatches() {
+    const count = this._matches.length;
+    if (!count || !this._canEdit || this._mode !== "3d") return nothing;
+    const light = this._placeLight;
+    const name = light && this.hass?.states[light]?.attributes.friendly_name;
+    return html`<div class="hv-matches" role="status">
+      <span>
+        <b>${count === 1 ? "1 more part looks" : `${count} more parts look`} like that one.</b>
+        ${count === 1 ? "It's" : "They're"} outlined in blue. Add ${count === 1 ? "it" : "them all"}${name
+          ? html` to <b>${name}</b>`
+          : nothing}?
+      </span>
+      <button class="control-btn hv-matches-add" @click=${() => this._addMatches()}>
+        ${count === 1 ? "Add it" : `Add all ${count}`}
+      </button>
+      <button class="control-btn" @click=${() => this._clearMatches()}>No thanks</button>
+    </div>`;
   }
 
   private _renderSetupControls() {
@@ -1676,7 +1819,8 @@ export class ChromaCalHouseView extends LitElement {
             </li>
             <li>
               In 3D, click right on a lantern, lamp shade or path light and the fixture itself glows with
-              the light's color. Walls and windows get a dot instead.
+              the light's color. Walls and windows get a dot instead. If the model has more just like it,
+              you can add them all at once.
             </li>
             <li>Drag a marker to move it. Size changes how big it is; <b>Use for all</b> copies that size to every marker.</li>
             <li><b>Duplicate</b> adds another marker like this one beside it -- handy for a row of path lights.</li>
@@ -1968,6 +2112,27 @@ export class ChromaCalHouseView extends LitElement {
       color: var(--cc-red);
       font-size: 12px;
       margin: 0 0 8px;
+    }
+
+    .hv-matches {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      margin: 8px 0;
+      padding: 10px 12px;
+      border: 1px solid var(--cc-accent);
+      border-radius: 8px;
+      background: var(--cc-s2);
+    }
+
+    .hv-matches > span {
+      flex: 1 1 220px;
+    }
+
+    .hv-matches-add {
+      border-color: var(--cc-accent);
+      color: var(--cc-accent);
     }
 
     .hv-hint {

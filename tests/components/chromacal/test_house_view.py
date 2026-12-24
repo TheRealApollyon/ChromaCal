@@ -659,3 +659,52 @@ async def test_a_bad_list_of_markers_is_refused(hass, service, ids):
     await _setup_entry(hass, "test_bad_marker_list")
     with pytest.raises(vol.Invalid):
         await hass.services.async_call(DOMAIN, service, {ATTR_MARKER_ID: ids}, blocking=True)
+
+
+async def _add_many(hass, also_at, **data):
+    await hass.services.async_call(
+        DOMAIN,
+        SERVICE_ADD_HOUSE_MARKER,
+        {ATTR_MODE: "3d", ATTR_X: 0, ATTR_Y: 0, ATTR_Z: 0, "also_at": also_at, **data},
+        blocking=True,
+    )
+
+
+async def test_matching_parts_are_added_in_one_save(hass):
+    coordinator = (await _setup_entry(hass, "house_also_at")).runtime_data
+    await _add_many(
+        hass,
+        [{"x": 1, "y": 2, "z": 3, "part": "8"}, {"x": 4, "y": 5, "z": 6}],
+        part="7",
+        size=2,
+        light_entity=LIGHT_ENTITY,
+    )
+    markers = coordinator.house_view_markers
+    assert [m.get("part") for m in markers] == ["7", "8", None]
+    assert [(m["x"], m["y"], m["z"]) for m in markers] == [(0, 0, 0), (1, 2, 3), (4, 5, 6)]
+    assert all(m["light_entity"] == LIGHT_ENTITY and m["size"] == 2 for m in markers)
+    assert len({m["id"] for m in markers}) == 3
+
+
+async def test_matching_parts_over_the_limit_add_nothing(hass):
+    coordinator = (await _setup_entry(hass, "house_also_at_full")).runtime_data
+    with pytest.raises(ServiceValidationError):
+        await _add_many(hass, [{"x": 1, "y": 1}] * 100)
+    assert coordinator.house_view_markers == []
+
+
+@pytest.mark.parametrize(
+    "also_at",
+    [
+        [{"x": 1, "y": 1}] * 101,
+        [{"x": 1}],
+        [{"x": float("nan"), "y": 1}],
+        [{"x": 1, "y": 1, "part": "../secrets"}],
+        [{"x": 1, "y": 1, "file": "/local/other.glb"}],
+    ],
+)
+async def test_bad_matching_parts_are_refused(hass, also_at):
+    coordinator = (await _setup_entry(hass, "house_also_at_bad")).runtime_data
+    with pytest.raises(vol.Invalid):
+        await _add_many(hass, also_at)
+    assert coordinator.house_view_markers == []
