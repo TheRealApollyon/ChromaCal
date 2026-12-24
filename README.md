@@ -62,7 +62,7 @@ Every light has one-tap controls in the panel:
 
 ### House View
 
-Optionally add a photo or floor plan (2D) or a 3D model of your house, drop markers on it, and assign each marker to a light. The markers glow in that light's live color, and in 3D, a marker placed on a lantern or lamp shade makes the fixture itself glow. Drag markers to move them, size them, duplicate them, and point at a row to find its marker. You can upload several pictures and models, like one for outside and one for inside, and each keeps its own markers. Show a 2D picture or a 3D model; the 2D/3D buttons only switch the screen you're on, so a wall tablet can stay on 3D while your phone shows 2D. The **Help** button in House View walks through all of this.
+Optionally add a photo or floor plan (2D) or a 3D model of your house, then choose a light and click every spot where it shines. The markers glow in that light's live color, and in 3D, a marker placed on a lantern or lamp shade makes the fixture itself glow. Drag markers to move them, size them, duplicate them, and point at a row to find its markers. Markers for the same light share one row, so you can give them all another light or remove them together. You can upload several pictures and models, like one for outside and one for inside, and each keeps its own markers. Show a 2D picture or a 3D model; the 2D/3D buttons only switch the screen you're on, so a wall tablet can stay on 3D while your phone shows 2D. The **Help** button in House View walks through all of this.
 
 #### Getting your house into ChromaCal
 

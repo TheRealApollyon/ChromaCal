@@ -628,3 +628,34 @@ async def test_marker_limits_are_per_file_and_in_all(hass):
     ]
     with pytest.raises(ServiceValidationError):
         await coordinator.async_add_house_marker("3d", 1.0, 0.0, 0.0)
+
+
+async def test_change_or_remove_several_markers_at_once(hass):
+    entry = await _setup_entry(hass, "test_several_markers")
+    coordinator = entry.runtime_data
+    for x in (0.1, 0.2, 0.3):
+        await coordinator.async_add_house_marker("2d", x, 0.5, None)
+    first, second, third = (m["id"] for m in coordinator.house_view_markers)
+
+    await hass.services.async_call(
+        DOMAIN,
+        SERVICE_ASSIGN_HOUSE_MARKER,
+        {ATTR_MARKER_ID: [first, third], ATTR_LIGHT_ENTITY: LIGHT_ENTITY},
+        blocking=True,
+    )
+    assert [m["light_entity"] for m in coordinator.house_view_markers] == [LIGHT_ENTITY, None, LIGHT_ENTITY]
+
+    await hass.services.async_call(
+        DOMAIN, SERVICE_REMOVE_HOUSE_MARKER, {ATTR_MARKER_ID: [first, third, "gone"]}, blocking=True
+    )
+    assert [m["id"] for m in coordinator.house_view_markers] == [second]
+    live_entry = hass.config_entries.async_get_entry(entry.entry_id)
+    assert [m["id"] for m in live_entry.options[CONF_HOUSE_VIEW_MARKERS]] == [second]
+
+
+@pytest.mark.parametrize("ids", [[], ["x"] * (MAX_HOUSE_MARKERS + 1), ["x" * 65], [""]])
+@pytest.mark.parametrize("service", [SERVICE_ASSIGN_HOUSE_MARKER, SERVICE_REMOVE_HOUSE_MARKER])
+async def test_a_bad_list_of_markers_is_refused(hass, service, ids):
+    await _setup_entry(hass, "test_bad_marker_list")
+    with pytest.raises(vol.Invalid):
+        await hass.services.async_call(DOMAIN, service, {ATTR_MARKER_ID: ids}, blocking=True)

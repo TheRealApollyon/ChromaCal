@@ -109,6 +109,7 @@ from .scheduling.models import (
 from .frontend import async_register_frontend, async_unregister_frontend
 from .house_files import async_register_house_file_views
 from .permissions import async_require_admin
+from .validation import MAX_HOUSE_MARKERS
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -214,9 +215,12 @@ ADD_HOUSE_MARKER_SCHEMA = vol.Schema(
     }
 )
 
+# One marker, or several at once (the panel's "Remove all" and "All of these").
+_IDS = vol.All(cv.ensure_list, vol.Length(min=1, max=MAX_HOUSE_MARKERS), [_ID])
+
 ASSIGN_HOUSE_MARKER_SCHEMA = vol.Schema(
     {
-        vol.Required(ATTR_MARKER_ID): _ID,
+        vol.Required(ATTR_MARKER_ID): _IDS,
         # cv.entity_domain("light"), not the looser cv.entity_id -- a
         # marker's whole purpose is representing one of ChromaCal's own
         # configured lights, and the picker in the UI already only ever
@@ -232,7 +236,7 @@ ASSIGN_HOUSE_MARKER_SCHEMA = vol.Schema(
     }
 )
 
-REMOVE_HOUSE_MARKER_SCHEMA = vol.Schema({vol.Required(ATTR_MARKER_ID): _ID})
+REMOVE_HOUSE_MARKER_SCHEMA = vol.Schema({vol.Required(ATTR_MARKER_ID): _IDS})
 
 SET_HOUSE_MARKER_SIZES_SCHEMA = vol.Schema(
     {vol.Required(ATTR_MODE): _HOUSE_VIEW_MODE, vol.Required(ATTR_SIZE): _MARKER_SIZE}

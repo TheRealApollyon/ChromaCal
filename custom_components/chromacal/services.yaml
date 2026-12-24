@@ -92,6 +92,7 @@ assign_house_marker:
       required: true
       selector:
         text:
+          multiple: true
     light_entity:
       required: false
       selector:
@@ -104,6 +105,7 @@ remove_house_marker:
       required: true
       selector:
         text:
+          multiple: true
 
 update_house_marker:
   fields:
