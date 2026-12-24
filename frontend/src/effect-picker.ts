@@ -73,6 +73,12 @@ export class ChromaCalEffectPicker extends LitElement {
     this._close();
   }
 
+  /** Back to the event's colors for this light, right away. */
+  private async _remove(entity: string): Promise<void> {
+    const data = { event_name: this.eventName, light_entity: entity };
+    if (await this._call("set_event_effect", data)) this._close();
+  }
+
   private _toggleFavorite(effect: string): void {
     this._favorites = this._favorites.includes(effect)
       ? this._favorites.filter((f) => f !== effect)
@@ -125,6 +131,12 @@ export class ChromaCalEffectPicker extends LitElement {
               </label>`
             : html`<p class="light">${light.name}</p>`}
 
+          ${this.saved[light.entity]
+            ? html`<div class="saved">
+                <span>✨ Now set to <strong>${this.saved[light.entity]}</strong></span>
+                <button @click=${() => this._remove(light.entity)}>Remove effect</button>
+              </div>`
+            : nothing}
           ${missing
             ? html`<p class="note" role="status">
                 “${choice}” isn't on this light right now, so the event's colors will show instead.
@@ -182,7 +194,7 @@ export class ChromaCalEffectPicker extends LitElement {
                   ▶️ Try it (1 min)
                 </button>`}
             <span class="right">
-              <button @click=${this._close}>Cancel</button>
+              <button @click=${this._close}>Close</button>
               <button class="primary" @click=${this._save}>Save</button>
             </span>
           </div>
@@ -230,6 +242,16 @@ export class ChromaCalEffectPicker extends LitElement {
     .note {
       border-left: 3px solid var(--cc-accent);
       padding-left: 10px;
+    }
+    .saved {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      overflow-wrap: anywhere;
+    }
+    .saved button {
+      flex: none;
     }
     label {
       display: flex;

@@ -622,6 +622,15 @@ def _builtin_segments(
     if vigil:
         return [NightSegment(_to_segment_event(vigil), color_start_h, color_end_h)]
 
+    awares = [h for h in holidays if h.event_type == "awareness" and in_window(h) and not_skipped(h)]
+    if tonight_pick:
+        # Before the holidays: picking a season on a holiday's night (Advent
+        # on Christmas Eve) has to show the season. Sacred and vigil nights
+        # above still come first.
+        picked = next((h for h in awares if h.name == tonight_pick), None)
+        if picked:
+            return [NightSegment(_to_segment_event(picked), color_start_h, color_end_h, is_pick=True)]
+
     holiday_candidates = [
         h for h in holidays
         if h.event_type in ("holiday", "pagan_solstice") and in_window(h) and not_skipped(h)
@@ -630,15 +639,8 @@ def _builtin_segments(
     if holiday:
         return [NightSegment(_to_segment_event(holiday), color_start_h, color_end_h)]
 
-    awares = [h for h in holidays if h.event_type == "awareness" and in_window(h) and not_skipped(h)]
-
     if not awares:
         return [_default_segment(color_start_h, color_end_h)]
-
-    if tonight_pick:
-        picked = next((h for h in awares if h.name == tonight_pick), None)
-        if picked:
-            return [NightSegment(_to_segment_event(picked), color_start_h, color_end_h, is_pick=True)]
 
     total_h = max(color_end_h - color_start_h, 0)
     per_h = total_h / len(awares) if awares else total_h

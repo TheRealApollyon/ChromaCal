@@ -1236,7 +1236,21 @@ export class ChromaCalPanel extends LitElement {
     </button>`;
   }
 
+  /** What shows tonight instead of today's `event`: "" when the event does
+   * run on some light, or when no light has a schedule yet. */
+  private _showingInstead(event: UpcomingEventModel, model: PanelViewModel): string {
+    if (!event.isToday || event.permanentSkip?.isOn || event.tonightSkip?.isOn) return "";
+    const segments = model.lights.flatMap((l) => l.segments);
+    if (segments.some((s) => s.name === event.name)) return "";
+    return [...new Set(segments.map((s) => s.name))].join(", ");
+  }
+
   private _renderUpcomingRow(event: UpcomingEventModel, model: PanelViewModel) {
+    const instead = this._showingInstead(event, model);
+    // Sacred and vigil nights can't be swapped for another event.
+    const fixedNight =
+      instead !== "" &&
+      model.lights.some((l) => l.segments.some((s) => ["sacred", "vigil"].includes(s.eventType)));
     const permSkip = event.permanentSkip;
     const nightSkip = event.tonightSkip;
     const custom = event.customId
@@ -1246,7 +1260,11 @@ export class ChromaCalPanel extends LitElement {
       <div class="upcoming-row ${event.isToday ? "today" : ""} ${permSkip?.isOn ? "skipped" : ""}">
         <span class="up-date">${event.isToday ? "TODAY" : this._formatEventDate(event.date)}</span>
         <span class="up-icon">${event.icon}</span>
-        <span class="up-name">${event.name}</span>
+        <span class="up-name"
+          >${event.name}${instead
+            ? html`<span class="up-instead">Not showing tonight: ${instead} is on instead</span>`
+            : nothing}</span
+        >
         ${custom
           ? html`<span class="up-badge custom-badge">${CUSTOM_MODE_BADGES[custom.mode]}</span>
               ${this._renderLightsBadge(custom.allLights, custom.lights, model)}`
@@ -1254,11 +1272,11 @@ export class ChromaCalPanel extends LitElement {
         <span class="up-chips">
           ${event.colors.map((c) => html`<span class="up-chip" style="background:${c}"></span>`)}
         </span>
-        ${event.isToday && !custom && !permSkip?.isOn && !nightSkip?.isOn
+        ${event.isToday && !custom && !fixedNight && !permSkip?.isOn && !nightSkip?.isOn
           ? html`<button
               class="up-action-btn ${event.isPicked ? "active" : ""}"
               @click=${() => this._setTonightPick(event.name)}
-              title=${event.isPicked ? "Clear -- resume split" : "Pick this event tonight"}
+              title=${event.isPicked ? "Clear -- back to the normal night" : "Show this event tonight"}
             >
               ${event.isPicked ? "★" : "☆"}
             </button>`
@@ -2882,6 +2900,13 @@ export class ChromaCalPanel extends LitElement {
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
+      }
+
+      .up-instead {
+        display: block;
+        color: var(--cc-muted);
+        font-size: 11px;
+        white-space: normal;
       }
 
       .up-badge {

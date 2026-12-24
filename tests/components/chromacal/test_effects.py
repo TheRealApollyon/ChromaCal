@@ -231,3 +231,43 @@ async def test_stop_white_follows_the_schedule_with_an_effect_chosen(hass, freez
     await coordinator.async_resume_light(light)
     assert calls[-1].service == service
     assert "effect" not in calls[-1].data
+
+
+async def test_removing_an_effect_clears_it_from_the_event_list(hass, freezer):
+    """The panel's sparkle button is lit from this attribute."""
+    _, _, light, _ = await _setup(hass, freezer, saved=DIY)
+
+    def _listed():
+        return next(
+            s.attributes["event_effects"]
+            for s in hass.states.async_all("sensor")
+            if s.attributes.get("role") == "upcoming_events"
+        )
+
+    assert _listed() == {EVENT: {light: DIY}}
+    await hass.services.async_call(
+        DOMAIN, "set_event_effect", {"event_name": EVENT, "light_entity": light}, blocking=True
+    )
+    assert _listed() == {}
+
+
+async def test_picking_a_season_shows_it_on_a_holidays_night(hass, freezer):
+    """The star on Advent has to work on Christmas Eve too."""
+    entry, coordinator, light, _ = await _setup(hass, freezer)
+    hass.config_entries.async_update_entry(
+        entry, data={**entry.data, "categories": {"federal": True, "religious": True}}
+    )
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    coordinator = entry.runtime_data
+    freezer.move_to("2026-12-24 18:00:00-06:00")
+    await coordinator.async_refresh()
+
+    def _tonight():
+        return [s.event.name for s in coordinator.data[light].segments]
+
+    assert _tonight() == ["Christmas Eve"]
+    await coordinator.async_set_tonight_pick("Advent / Christmas Season")
+    assert _tonight() == ["Advent / Christmas Season"]
+    await coordinator.async_set_tonight_pick("Advent / Christmas Season")
+    assert _tonight() == ["Christmas Eve"]
