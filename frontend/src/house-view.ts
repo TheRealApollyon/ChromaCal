@@ -36,6 +36,7 @@
 
 import { LitElement, html, css, nothing, type PropertyValues } from "lit";
 import { customElement, property, state, query } from "lit/decorators.js";
+import { repeat } from "lit/directives/repeat.js";
 
 import type { HomeAssistant } from "./types";
 import type { HouseViewMarker, HouseViewModel, LightCardModel } from "./grouping";
@@ -1145,13 +1146,15 @@ export class ChromaCalHouseView extends LitElement {
     if (!markers.length) return this._renderCopyOffer();
     return html`
       <div class="hv-list">
-        ${this._markerGroups(markers).map((group) => this._renderMarkerGroup(group))}
+        ${repeat(this._markerGroups(markers), (group) => group.key, (group) => this._renderMarkerGroup(group))}
       </div>
     `;
   }
 
   /** The markers by light, in the order the lights first appear. Each keeps
-   * its own number, so removing or regrouping one doesn't look like a mix-up. */
+   * its own number, so removing or regrouping one doesn't look like a mix-up.
+   * The list is keyed (repeat) for the same reason: without it, a row that
+   * moves away leaves its dropdown, still showing its light, to the next row. */
   private _markerGroups(markers: HouseViewMarker[]): MarkerGroup[] {
     const groups = new Map<string, MarkerGroup>();
     markers.forEach((marker, index) => {
@@ -1226,7 +1229,7 @@ export class ChromaCalHouseView extends LitElement {
                     </select>
                   </label>`
                 : nothing}
-              ${group.rows.map((r) => this._renderMarkerRow(r.marker, r.index))}
+              ${repeat(group.rows, (r) => r.marker.id, (r) => this._renderMarkerRow(r.marker, r.index))}
             </div>`
           : nothing}
       </div>
