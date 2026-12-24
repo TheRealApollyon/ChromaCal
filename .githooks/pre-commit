@@ -14,6 +14,10 @@
 # allowed). That's where household-specific values live -- names, entity
 # IDs, hostnames, ports -- because putting them in .gitleaks.toml would
 # publish the very strings it's meant to keep out.
+#
+# private/blocklist-allow.txt (also gitignored, optional) lists whole words,
+# letters only, that merely contain a blocked string, like a longer surname.
+# Only that exact word is ignored; the rest of its line is still checked.
 
 REPO_DIR="$(pwd -W 2>/dev/null || pwd)"
 
@@ -31,10 +35,18 @@ else
 fi
 
 BLOCKLIST="private/blocklist.txt"
+ALLOWLIST="private/blocklist-allow.txt"
 if [ "$status" -eq 0 ] && [ -f "$BLOCKLIST" ]; then
     pats=$(mktemp)
     grep -v -e '^[[:space:]]*#' -e '^[[:space:]]*$' "$BLOCKLIST" | tr -d '\r' | tr 'A-Z' 'a-z' > "$pats"
     hits=0
+    # Starts with a harmless rule, so no exceptions still means a full check.
+    allow="s/^//"
+    if [ -f "$ALLOWLIST" ]; then
+        for word in $(tr -d '\r' < "$ALLOWLIST" | tr 'A-Z' 'a-z' | grep -E '^[a-z]+$'); do
+            allow="$allow;s/(^|[^a-z0-9])$word([^a-z0-9]|\$)/\\1 \\2/g"
+        done
+    fi
     if [ -s "$pats" ]; then
         # Lower-case both sides and match fixed strings, instead of grep -i:
         # Git for Windows' grep aborts on -i combined with -F and several
@@ -44,7 +56,7 @@ if [ "$status" -eq 0 ] && [ -f "$BLOCKLIST" ]; then
         # third-party code such as three.js, whose colour-name table
         # trips short blocklist entries. gitleaks still scans it.
         hits=$(git diff --cached -U0 --no-color -- . ':(exclude)custom_components/chromacal/panel_dist' | grep '^+' | grep -v '^+++' \
-            | tr 'A-Z' 'a-z' | grep -F -c -f "$pats")
+            | tr 'A-Z' 'a-z' | sed -E "$allow" | grep -F -c -f "$pats")
     fi
     rm -f "$pats"
     if [ "${hits:-0}" -gt 0 ]; then
