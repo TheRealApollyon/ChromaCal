@@ -218,6 +218,42 @@
         }
       }
     },
+    "set_event_effect": {
+      "name": "Set event effect",
+      "description": "Runs one of a light's own effects (a Govee scene or a WLED effect, for example) during an event instead of the event's colors.",
+      "fields": {
+        "event_name": {
+          "name": "Event name",
+          "description": "The holiday or custom event."
+        },
+        "light_entity": {
+          "name": "Light",
+          "description": "A light set up in ChromaCal."
+        },
+        "effect": {
+          "name": "Effect",
+          "description": "The effect, spelled as the light lists it. Leave empty to go back to the event's colors."
+        }
+      }
+    },
+    "play_effect": {
+      "name": "Play effect",
+      "description": "Plays one of a light's own effects now, then returns to the schedule.",
+      "fields": {
+        "light_entity": {
+          "name": "Light",
+          "description": "A light set up in ChromaCal."
+        },
+        "effect": {
+          "name": "Effect",
+          "description": "The effect, spelled as the light lists it."
+        },
+        "duration_minutes": {
+          "name": "Duration",
+          "description": "How long to play it, in minutes. 0 plays it until you stop it."
+        }
+      }
+    },
     "force_white": {
       "name": "Force white",
       "description": "Immediately sets one light to a warm-white Kelvin at full brightness, suppressing the schedule for the given hold time (30 minutes if left blank).",

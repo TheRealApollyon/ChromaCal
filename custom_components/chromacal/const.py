@@ -19,6 +19,9 @@ CONF_SKIPPED_EVENTS = "skipped_events"
 # above (survives restarts, until explicitly changed/reset), unlike
 # tonight_pick below which is deliberately NOT persisted.
 CONF_COLOR_OVERRIDES = "color_overrides"
+# Light effects to run instead of an event's colors:
+# {event name: {light entity id: effect name}}.
+CONF_EVENT_EFFECTS = "event_effects"
 
 # Custom Events: list of CustomEvent dicts, persisted like color_overrides.
 CONF_CUSTOM_EVENTS = "custom_events"
@@ -202,6 +205,9 @@ BRAND_STATIC_URL_BASE = "/chromacal_static/brand"
 SERVICE_SET_TONIGHT_PICK = "set_tonight_pick"
 SERVICE_SET_COLOR_OVERRIDE = "set_color_override"
 SERVICE_RESET_COLOR_OVERRIDE = "reset_color_override"
+SERVICE_SET_EVENT_EFFECT = "set_event_effect"
+SERVICE_PLAY_EFFECT = "play_effect"
+ATTR_EFFECT = "effect"
 
 ATTR_EVENT_NAME = "event_name"
 ATTR_COLORS = "colors"

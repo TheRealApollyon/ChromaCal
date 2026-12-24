@@ -42,6 +42,7 @@ Add more lights any time from the ChromaCal integration page (**Add light**). Th
 - **Tonight's Pick** (⭐) — let one event own the whole evening.
 - **Skip** — skip an event permanently (⊘) or just tonight (🌙, resets at midnight). Both are always reversible. Permanent skips need an administrator account.
 - **Color sets** — split a light group so its bulbs show different colors at the same time and trade places every minute, like red on the left and green on the right. ChromaCal asks when you add or edit a group.
+- **Light effects** (✨) — on any event, run one of the light's own effects instead of colors, such as a WLED effect or a Govee DIY scene. The ✨ button shows up when a light lists effects in Home Assistant, with search, favorites and a one-minute try-out. If the effect is ever renamed or removed, the event's colors show instead. (WLED presets aren't listed; they're a separate setting in Home Assistant.)
 - **Custom colors** (🎨) — change any event's colors and they stick.
 - **Custom Events** — birthdays, anniversaries, game nights, a team's big game. One-off or yearly, all lights or just some, with an optional time window. Military Tribute and Memorial types load fitting colors automatically.
 - **Warm white cutoff** — switch to plain warm white at a set time before lights-off. Pick its color (2200K amber, which draws the fewest bugs, up to 4000K) and how bright it is, per light, so it can stay on as a dim safety light.

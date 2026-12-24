@@ -96,6 +96,11 @@ def state_matches(
     if actual_state != "on":
         return False
 
+    if "effect" in command.service_data:
+        # An effect can dim and brighten by itself, and sending it again
+        # would restart it (and use up a cloud service's request limit).
+        return True
+
     commanded_brightness = _commanded_brightness_0_255(command)
     if commanded_brightness is None or actual_brightness is None:
         return True

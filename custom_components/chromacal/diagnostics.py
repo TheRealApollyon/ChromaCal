@@ -111,6 +111,7 @@ async def async_get_config_entry_diagnostics(
         "skipped_events_count": len(coordinator.skipped_events),
         "tonight_skips_count": len(coordinator.tonight_skips),
         "color_overrides_count": len(coordinator.color_overrides),
+        "event_effects_count": sum(len(v) for v in coordinator.event_effects.values()),
         "custom_events": [
             {
                 "mode": event.mode,

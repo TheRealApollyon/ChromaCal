@@ -24,6 +24,40 @@ reset_color_override:
       selector:
         text:
 
+set_event_effect:
+  fields:
+    event_name:
+      required: true
+      selector:
+        text:
+    light_entity:
+      required: true
+      selector:
+        entity:
+          domain: light
+    effect:
+      selector:
+        text:
+
+play_effect:
+  fields:
+    light_entity:
+      required: true
+      selector:
+        entity:
+          domain: light
+    effect:
+      required: true
+      selector:
+        text:
+    duration_minutes:
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 1440
+          unit_of_measurement: min
+
 set_house_view:
   fields:
     mode:

@@ -58,11 +58,19 @@ def split_by_set(
 
 
 def color_signature(command: FireCommand | None) -> Any:
-    """What color a command sends, to tell whether a new one is needed.
-    None if it isn't an rgb color."""
+    """What color or effect a command sends, to tell whether a new one is
+    needed. None if it's neither (plain white, or off)."""
+    if command is not None and "effect" in command.service_data:
+        return ("effect", command.service_data["effect"])
     if command is None or "rgb_color" not in command.service_data:
         return None
     return command.splits or command.service_data["rgb_color"]
+
+
+def effect_command(effect: str) -> FireCommand:
+    """Run one of the light's own effects. No transition: an effect starts
+    at once, and the light does the animating."""
+    return FireCommand("light", "turn_on", {"effect": effect, "brightness": 255})
 
 
 def hex_to_rgb(hex_color: str) -> tuple[int, int, int]:
@@ -157,6 +165,8 @@ def build_fire_command(
         segment = next((s for s in segments if s.event.name == event_name), None)
         if segment is None:
             return None
+        if effect := light.effects.get(event_name):
+            return effect_command(effect)
         colors = segment.event.colors or ("#FFC97A",)
         # Elapsed-time-based color index: stateless, matches v1, but only
         # ever evaluated once per key transition here -- see module

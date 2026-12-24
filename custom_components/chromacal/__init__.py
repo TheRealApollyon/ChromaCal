@@ -88,7 +88,10 @@ from .const import (
     SERVICE_REMOVE_HOUSE_MARKER,
     SERVICE_UPDATE_HOUSE_MARKER,
     SERVICE_SET_HOUSE_MARKER_SIZES,
+    SERVICE_PLAY_EFFECT,
     SERVICE_RESET_COLOR_OVERRIDE,
+    SERVICE_SET_EVENT_EFFECT,
+    ATTR_EFFECT,
     SERVICE_RESUME_LIGHT,
     SERVICE_SET_COLOR_OVERRIDE,
     SERVICE_SET_HOUSE_VIEW,
@@ -169,6 +172,23 @@ FIRE_COLOR_OVERRIDE_SCHEMA = vol.Schema(
     {
         vol.Required(ATTR_LIGHT_ENTITY): cv.entity_domain("light"),
         vol.Required(ATTR_COLOR): _HEX_COLOR,
+        vol.Required(ATTR_DURATION_MINUTES): vol.All(vol.Coerce(int), vol.Range(min=0, max=1440)),
+    }
+)
+
+# No effect: back to the event's colors.
+SET_EVENT_EFFECT_SCHEMA = vol.Schema(
+    {
+        vol.Required(ATTR_EVENT_NAME): _NAME,
+        vol.Required(ATTR_LIGHT_ENTITY): cv.entity_domain("light"),
+        vol.Optional(ATTR_EFFECT): _NAME,
+    }
+)
+
+PLAY_EFFECT_SCHEMA = vol.Schema(
+    {
+        vol.Required(ATTR_LIGHT_ENTITY): cv.entity_domain("light"),
+        vol.Required(ATTR_EFFECT): _NAME,
         vol.Required(ATTR_DURATION_MINUTES): vol.All(vol.Coerce(int), vol.Range(min=0, max=1440)),
     }
 )
@@ -332,6 +352,7 @@ ADMIN_SERVICES = frozenset(
     {
         SERVICE_SET_COLOR_OVERRIDE,
         SERVICE_RESET_COLOR_OVERRIDE,
+        SERVICE_SET_EVENT_EFFECT,
         SERVICE_SET_HOUSE_VIEW,
         SERVICE_ADD_HOUSE_MARKER,
         SERVICE_ASSIGN_HOUSE_MARKER,
@@ -498,6 +519,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: ChromaCalConfigEntry) ->
             call.data[ATTR_EVENT_NAME], call.data[ATTR_COLORS]
         )
 
+    async def _async_set_event_effect(call: ServiceCall) -> None:
+        await coordinator.async_set_event_effect(
+            call.data[ATTR_EVENT_NAME], call.data[ATTR_LIGHT_ENTITY], call.data.get(ATTR_EFFECT)
+        )
+
+    async def _async_play_effect(call: ServiceCall) -> None:
+        await coordinator.async_play_effect(
+            call.data[ATTR_LIGHT_ENTITY], call.data[ATTR_EFFECT], call.data[ATTR_DURATION_MINUTES]
+        )
+
     async def _async_reset_color_override(call: ServiceCall) -> None:
         await coordinator.async_reset_color_override(call.data[ATTR_EVENT_NAME])
 
@@ -591,6 +622,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ChromaCalConfigEntry) ->
     for service_name, schema, handler in (
         (SERVICE_SET_TONIGHT_PICK, SET_TONIGHT_PICK_SCHEMA, _async_set_tonight_pick),
         (SERVICE_SET_COLOR_OVERRIDE, SET_COLOR_OVERRIDE_SCHEMA, _async_set_color_override),
+        (SERVICE_SET_EVENT_EFFECT, SET_EVENT_EFFECT_SCHEMA, _async_set_event_effect),
+        (SERVICE_PLAY_EFFECT, PLAY_EFFECT_SCHEMA, _async_play_effect),
         (SERVICE_RESET_COLOR_OVERRIDE, RESET_COLOR_OVERRIDE_SCHEMA, _async_reset_color_override),
         (SERVICE_SET_HOUSE_VIEW, SET_HOUSE_VIEW_SCHEMA, _async_set_house_view),
         (SERVICE_ADD_HOUSE_MARKER, ADD_HOUSE_MARKER_SCHEMA, _async_add_house_marker),

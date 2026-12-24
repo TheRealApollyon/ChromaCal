@@ -12,6 +12,7 @@ import {
   type SkipModel,
   type UpcomingEventModel,
 } from "./grouping";
+import { effectList, type EffectLight } from "./effect-picker";
 import { nativeThemeVars, presetThemeVars, PRESET_IDS, PRESET_LABELS, type PresetId } from "./theme";
 import {
   addMinutesToHHMM,
@@ -181,6 +182,9 @@ export class ChromaCalPanel extends LitElement {
   @state() private _colorModalEvent: string | null = null;
   @state() private _colorModalColors: string[] = [];
   @state() private _colorModalPickerValue = "#ffffff";
+
+  /** The event whose light effect is being chosen (null = closed). */
+  @state() private _effectEvent: string | null = null;
 
   private static readonly MAX_COLORS = 6;
 
@@ -584,6 +588,7 @@ export class ChromaCalPanel extends LitElement {
         </div>
 
         ${this._colorModalEvent ? this._renderColorModal() : nothing}
+        ${this._effectEvent ? this._renderEffectPicker(model) : nothing}
         ${this._quickColorOverride ? this._renderQuickColorOverrideModal() : nothing}
         ${this._customDraft ? this._renderCustomModal(model) : nothing}
 
@@ -641,6 +646,30 @@ export class ChromaCalPanel extends LitElement {
         </div>
       </div>
     `;
+  }
+
+  /** Lights this event runs on that have effects, or had one chosen. */
+  private _effectLights(event: UpcomingEventModel, model: PanelViewModel): EffectLight[] {
+    return model.lights
+      .filter((l) => event.allLights || event.lights.includes(l.lightEntity))
+      .filter((l) => event.effects[l.lightEntity] || effectList(this.hass, l.lightEntity).length > 0)
+      .map((l) => ({
+        entity: l.lightEntity,
+        name: l.lightName,
+        trying: l.overrideSource === "color_override",
+      }));
+  }
+
+  private _renderEffectPicker(model: PanelViewModel) {
+    const event = model.upcomingEvents.find((e) => e.name === this._effectEvent);
+    if (!event) return nothing;
+    return html`<chromacal-effect-picker
+      .hass=${this.hass}
+      .eventName=${event.name}
+      .lights=${this._effectLights(event, model)}
+      .saved=${event.effects}
+      @close=${() => (this._effectEvent = null)}
+    ></chromacal-effect-picker>`;
   }
 
   /** The chip list + picker shared by the 🎨 built-in color modal and the
@@ -1251,6 +1280,16 @@ export class ChromaCalPanel extends LitElement {
             >
               🎨
             </button>`}
+        ${this._isAdmin && this._effectLights(event, model).length > 0
+          ? html`<button
+              class="up-action-btn ${Object.keys(event.effects).length > 0 ? "active" : ""}"
+              @click=${() => (this._effectEvent = event.name)}
+              title=${Object.values(event.effects).join(", ") || "Run a light effect for this event"}
+              aria-label="Light effect for ${event.name}"
+            >
+              ✨
+            </button>`
+          : nothing}
         ${nightSkip
           ? html`<button
               class="up-action-btn ${nightSkip.isOn ? "active" : ""}"
@@ -1331,7 +1370,7 @@ export class ChromaCalPanel extends LitElement {
   /** The scheduled colors showing at once on a group split into color
    * sets; [] when it shows a single color or something else owns it. */
   private _splitColors(light: LightCardModel): string[] {
-    if (light.overrideSource || light.activeColorEvent !== light.currentEventName) return [];
+    if (light.currentEffect || light.overrideSource || light.activeColorEvent !== light.currentEventName) return [];
     const colors = light.activeColorIndexes.map((i) => light.currentColors[i]).filter(Boolean);
     return colors.length > 1 ? colors : [];
   }
@@ -1602,6 +1641,14 @@ export class ChromaCalPanel extends LitElement {
    * re-derived here, and only counts when it belongs to the event this
    * card is showing (the cached schedule can trail a segment change). */
   private _renderColorBreakdown(light: LightCardModel) {
+    if (light.currentEffect && !light.overrideSource) {
+      return html`<div class="color-breakdown">
+        <div class="cb-row on">
+          <span class="cb-hex">✨ ${light.currentEffect}</span>
+          <span class="cb-state">ON</span>
+        </div>
+      </div>`;
+    }
     if (light.currentColors.length === 0) return nothing;
     const live = light.activeColorEvent === light.currentEventName ? light.activeColorIndexes : [];
     return html`

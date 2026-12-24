@@ -148,6 +148,9 @@ class LightConfig:
     # Percent (1-100) for the overnight Warm White only; the sunset fade
     # and the "default" fallback keep their own brightness.
     warmwhite_brightness_pct: int = 100
+    # Event name -> light effect to run instead of that event's colors. Only
+    # effects the light has right now (see effects.py).
+    effects: dict[str, str] = field(default_factory=dict)
     warmwhite_color: str | None = None
     verify_enabled: bool = True
     verify_retry_count: int = 2

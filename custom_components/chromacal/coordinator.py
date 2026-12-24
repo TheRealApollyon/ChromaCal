@@ -60,6 +60,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 
 from .const import (
     CONF_COLOR_OVERRIDES,
+    CONF_EVENT_EFFECTS,
     CONF_CUSTOM_EVENTS,
     CONF_EMERGENCY_WAS_ACTIVE,
     CONF_NOTES_ENABLED,
@@ -79,6 +80,7 @@ from .const import (
 )
 from .light_order import ordered_light_subentries
 from .notes import DayNote, notes_for_date
+from .effects import effect_list, is_solid, stop_effect_name, usable_effects
 from .groups import current_color_sets, group_members, light_name
 from .scheduling.actions import (
     EMERGENCY_TRANSITION,
@@ -107,6 +109,7 @@ from .scheduling.fire import (
     FireCommand,
     build_fire_command,
     color_signature,
+    effect_command,
     event_color_index,
     hex_to_rgb,
     split_by_set,
@@ -334,6 +337,19 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
             name: tuple(colors)
             for name, colors in entry.options.get(CONF_COLOR_OVERRIDES, {}).items()
         }
+        # Light effects: event name -> light -> effect, persisted the same way.
+        self.event_effects: dict[str, dict[str, str]] = {
+            name: dict(lights)
+            for name, lights in entry.options.get(CONF_EVENT_EFFECTS, {}).items()
+        }
+        # Lights ChromaCal runs effects on (kept until restart when the last
+        # one is cleared, so that one still gets stopped).
+        self._effect_lights: set[str] = {
+            light for lights in self.event_effects.values() for light in lights
+        }
+        # An effect the user runs themselves, that Force White had to stop:
+        # it goes back on with the next scheduled color.
+        self._paused_effect: dict[str, str] = {}
         # Custom Events: user-created events, persisted like color_overrides.
         # List order matters -- it's the last tiebreak between overlapping
         # custom events (oldest first).
@@ -702,6 +718,42 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
         )
         await self.async_refresh()  # same reasoning as async_set_permanent_skip above
 
+    async def async_set_event_effect(
+        self, event_name: str, light_entity: str, effect: str | None
+    ) -> None:
+        """Run one of the light's own effects during an event instead of the
+        event's colors. None goes back to the colors."""
+        light = self.light_config_for(light_entity)
+        if light is None:
+            raise ServiceValidationError("That light isn't set up in ChromaCal.")
+        if effect is not None and effect not in effect_list(self.hass, light_entity):
+            raise ServiceValidationError("That light doesn't have that effect right now.")
+        lights = {k: v for k, v in self.event_effects.get(event_name, {}).items() if k != light_entity}
+        if effect is not None:
+            lights[light_entity] = effect
+            self._effect_lights.add(light_entity)
+        self.event_effects.pop(event_name, None)
+        if lights:
+            self.event_effects[event_name] = lights
+        self._persist_event_effects()
+        await self.async_refresh()
+        # If the event is on right now, change over at once.
+        await self.async_recheck_color_cycle(dt_util.now())
+
+    def _persist_event_effects(self) -> None:
+        self.hass.config_entries.async_update_entry(
+            self._entry,
+            options={
+                **self._entry.options,
+                CONF_EVENT_EFFECTS: {k: dict(v) for k, v in self.event_effects.items()},
+            },
+        )
+
+    def effects_for(self, light_entity: str) -> dict[str, str]:
+        """Event name -> effect, for the effects this light can run now."""
+        light = self.light_config_for(light_entity)
+        return dict(light.effects) if light is not None else {}
+
     def custom_event_by_id(self, event_id: str) -> CustomEvent | None:
         return next((e for e in self.custom_events if e.id == event_id), None)
 
@@ -792,6 +844,7 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
                 **self._entry.options,
                 CONF_CUSTOM_EVENTS: [e.to_dict() for e in self.custom_events],
                 CONF_SKIPPED_EVENTS: sorted(self.skipped_events),
+                CONF_EVENT_EFFECTS: {k: dict(v) for k, v in self.event_effects.items()},
             },
         )
         self._recompute_today_candidates(dt_util.now())
@@ -819,6 +872,8 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
                 if current.name in skips:
                     skips.discard(current.name)
                     skips.add(updated.name)
+            if current.name in self.event_effects:
+                self.event_effects[updated.name] = self.event_effects.pop(current.name)
         self.custom_events = [updated if e.id == event_id else e for e in self.custom_events]
         await self._async_save_custom_events()
 
@@ -828,6 +883,7 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
             raise ServiceValidationError(f"No custom event with id {event_id}.")
         self.skipped_events.discard(current.name)
         self.tonight_skips.discard(current.name)
+        self.event_effects.pop(current.name, None)
         self.custom_events = [e for e in self.custom_events if e.id != event_id]
         await self._async_save_custom_events()
 
@@ -1127,8 +1183,14 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
 
     def _light_config(self, light_data: dict[str, Any]) -> LightConfig:
         """build_light_config(), with its color sets matched to the lights
-        that are in the group right now."""
-        light = build_light_config(light_data)
+        that are in the group right now, and its effects to those it has."""
+        entity = light_data.get(CONF_ENTITY, "")
+        chosen = {
+            event: lights[entity] for event, lights in self.event_effects.items() if entity in lights
+        }
+        light = dc_replace(
+            build_light_config(light_data), effects=usable_effects(self.hass, entity, chosen)
+        )
         if not light.color_sets:
             return light
         members = group_members(self.hass, light_data.get(CONF_ENTITY, ""))
@@ -1293,6 +1355,7 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
             self._last_command[light_entity] = (key, command)
         # One command for the light, or one per color for a group in color
         # sets -- sent together, so the sets change at about the same time.
+        command = self._ending_effects(light_entity, light_entity, key, command)
         calls: list[dict[str, Any]] = [
             {**command.service_data, "entity_id": list(lights), "rgb_color": list(rgb)}
             for lights, rgb in command.splits
@@ -1331,6 +1394,38 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
             )
             return False
         return True
+
+    def _ending_effects(
+        self, light_entity: str, target: str, key: str, command: FireCommand
+    ) -> FireCommand:
+        """Make sure a plain color or white really is plain.
+
+        WLED and a few others keep an effect running when only the color
+        changes. The effect is stopped on lights ChromaCal runs effects on,
+        and always for Force White and Emergency. A user's own effect is
+        put back with the next scheduled color. `target` is the light the
+        command goes to: `light_entity` itself, or one light in its group.
+        """
+        if not is_solid(command):
+            return command
+        # By the override, not only the key: retries and checks have their own.
+        override = self._manual_override.get(light_entity)
+        must_be_plain = key.startswith(("force_white", "emergency")) or (
+            override is not None
+            and override.source in (_OVERRIDE_SOURCE_FORCE_WHITE, _OVERRIDE_SOURCE_EMERGENCY)
+        )
+        if not must_be_plain and light_entity not in self._effect_lights:
+            own = self._paused_effect.pop(light_entity, None)
+            effect = own if own in effect_list(self.hass, target) else None
+        else:
+            effect = stop_effect_name(self.hass, target)
+            state = self.hass.states.get(target)
+            running = state.attributes.get("effect") if state is not None else None
+            if effect and running and running != effect and light_entity not in self._effect_lights:
+                self._paused_effect.setdefault(light_entity, running)
+        if effect is None:
+            return command
+        return dc_replace(command, service_data={**command.service_data, "effect": effect})
 
     def _cancel_all_send_retries(self) -> None:
         for light_entity in list(self._send_retry_unsub):
@@ -1736,8 +1831,8 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
             light = self._light_config(light_data)
 
             command = build_fire_command(last_key, light, schedule.segments, now)
-            if command is None or "rgb_color" not in command.service_data:
-                continue  # single-color event, or key no longer resolves -- nothing to cycle
+            if color_signature(command) is None:
+                continue  # key no longer resolves -- nothing to cycle
 
             # Reusing verify-and-retry's retry-transition helper here on purpose, not
             # a retry: build_fire_command() always returns the full
@@ -2284,7 +2379,12 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
                     self.hass.services.async_call(
                         command.domain,
                         command.service,
-                        {"entity_id": e, **command.service_data},
+                        {
+                            "entity_id": e,
+                            **self._ending_effects(
+                                light_entity, e, "force_white", command
+                            ).service_data,
+                        },
                         blocking=True,
                     )
                     for e in reachable
@@ -2353,14 +2453,33 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
         with no duration, and is a completely different v1 feature (the
         Upcoming Events list's 🎨 button, not Quick Controls').
         """
+        r, g, b = hex_to_rgb(color)
+        await self._fire_timed_override(
+            light_entity,
+            FireCommand(
+                "light", "turn_on", {"rgb_color": [r, g, b], "brightness_pct": 100, "transition": 2}
+            ),
+            duration_minutes,
+        )
+
+    async def async_play_effect(
+        self, light_entity: str, effect: str, duration_minutes: int
+    ) -> None:
+        """Color Override, with one of the light's own effects."""
+        if self.light_config_for(light_entity) is None:
+            raise ServiceValidationError("That light isn't set up in ChromaCal.")
+        if effect not in effect_list(self.hass, light_entity):
+            raise ServiceValidationError("That light doesn't have that effect right now.")
+        self._effect_lights.add(light_entity)
+        await self._fire_timed_override(light_entity, effect_command(effect), duration_minutes)
+
+    async def _fire_timed_override(
+        self, light_entity: str, command: FireCommand, duration_minutes: int
+    ) -> None:
         light = self.light_config_for(light_entity)
         if light is None:
             return
 
-        r, g, b = hex_to_rgb(color)
-        command = FireCommand(
-            "light", "turn_on", {"rgb_color": [r, g, b], "brightness_pct": 100, "transition": 2}
-        )
         expires_at = (
             dt_util.now() + timedelta(minutes=duration_minutes) if duration_minutes > 0 else None
         )
@@ -2441,12 +2560,17 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
         light = self.light_config_for(light_entity)
         schedule = self.data.get(light_entity)
         segments = schedule.segments if schedule is not None else []
-        steps = [
-            (tuple(segment.event.colors), index)
+        if light is None:
+            return
+        # (its colors, which one), or (its light effect, 0).
+        steps: list[tuple[tuple[str, ...] | str, int]] = [
+            (light.effects.get(segment.event.name) or tuple(segment.event.colors), index)
             for segment in segments
-            for index in range(len(segment.event.colors))
+            for index in range(
+                1 if segment.event.name in light.effects else len(segment.event.colors)
+            )
         ]
-        if light is None or not steps:
+        if not steps:
             return
 
         self._mark_overridden(light_entity)
@@ -2463,8 +2587,13 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
                 self._stop_test_tonight_loop(light_entity)
                 return
             colors, index = steps[cycle_index["value"] % len(steps)]
-            r, g, b = hex_to_rgb(colors[index])
             cycle_index["value"] += 1
+            if isinstance(colors, str):
+                await self._call_fire_command(
+                    light_entity, light, "test_tonight", effect_command(colors)
+                )
+                return
+            r, g, b = hex_to_rgb(colors[index])
             # transition: 0 -- v1's own "instant cut (crisp, visible)" for
             # this loop specifically, deliberately not fade_in.
             command = FireCommand(
