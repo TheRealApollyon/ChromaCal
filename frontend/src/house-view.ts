@@ -80,6 +80,9 @@ const LIT_PART_MAX_SHARE = 0.05;
 /** How close two parts' sizes must be to count as the same fixture, as a
  * share of the longest side. */
 const MATCH_TOLERANCE = 0.03;
+/** How far off a straight line a part can sit and still be in the row, as a
+ * share of the model's size. */
+const ROW_TOLERANCE = 0.005;
 /** Same limit as MAX_HOUSE_MARKERS in validation.py. */
 const MAX_MARKERS_PER_FILE = 100;
 interface PartSpot {
@@ -165,6 +168,10 @@ export class ChromaCalHouseView extends LitElement {
   private _drag3dId: string | null = null;
   /** Parts that match the one just clicked, offered to add in one go. */
   @state() private _matches: PartSpot[] = [];
+  /** The matches in one straight line with the clicked part, when that's
+   * only some of them: one side of a roof peak. */
+  private _matchRow: PartSpot[] = [];
+  private _matchClicked: string | null = null;
   private _matchOutlines: THREE.Box3Helper[] = [];
   /** Files to pick from (admins only): uploaded (private) and in www/ (public). */
   @state() private _files: { uploaded: HouseFile[]; www: HouseFile[]; maxBytes: number } | null = null;
@@ -998,11 +1005,13 @@ export class ChromaCalHouseView extends LitElement {
 
   /** Offers the matching parts and outlines them in the view, so it's clear
    * which ones "Add all" means. */
-  private _offerMatches(matches: PartSpot[]): void {
+  private _offerMatches(matches: PartSpot[], clicked: string | null): void {
     this._clearMatches();
     const THREE = this._threeMod;
     if (!THREE || !this._scene || !matches.length) return;
     this._matches = matches;
+    this._matchClicked = clicked;
+    this._matchRow = this._straightRow(matches, clicked);
     for (const { part } of matches) {
       const mesh = this._partAt(part);
       if (!mesh) continue;
@@ -1013,19 +1022,56 @@ export class ChromaCalHouseView extends LitElement {
     }
   }
 
+  /** The longest straight line of matches through the clicked part. */
+  private _straightRow(matches: PartSpot[], clicked: string | null): PartSpot[] {
+    const THREE = this._threeMod;
+    const mesh = this._partAt(clicked);
+    if (!THREE || !mesh) return [];
+    const from = new THREE.Box3().setFromObject(mesh).getCenter(new THREE.Vector3());
+    const steps = matches.map((m) => new THREE.Vector3(m.x, m.y, m.z).sub(from));
+    const slack = this._modelScale * ROW_TOLERANCE;
+    let row: PartSpot[] = [];
+    for (const step of steps) {
+      const along = step.clone().normalize();
+      const line = matches.filter((_, i) => steps[i].clone().cross(along).length() <= slack);
+      if (line.length > row.length) row = line;
+    }
+    // Any two parts are in line with each other, so a row takes three.
+    return row.length >= 2 && row.length < matches.length ? row : [];
+  }
+
+  /** While pointing at "Just this row", outline only that row. */
+  private _outlineRowOnly(rowOnly: boolean): void {
+    const row = new Set(this._matchRow);
+    this._matches.forEach((m, i) => {
+      const outline = this._matchOutlines[i];
+      if (outline) outline.visible = !rowOnly || row.has(m);
+    });
+  }
+
+  /** The light for the row about to be added -- and for the part that was
+   * just clicked, which already has its marker. */
+  private _onMatchLight(e: Event): void {
+    this._onPlaceLight(e);
+    const marker = this.model.markers.find((m) => m.mode === "3d" && m.part === this._matchClicked);
+    if (marker) this._assignMarker(marker.id, this._placeChoice ?? "");
+  }
+
   private _clearMatches(): void {
     for (const outline of this._matchOutlines) {
       outline.removeFromParent();
       outline.dispose();
     }
     this._matchOutlines = [];
+    this._matchRow = [];
+    this._matchClicked = null;
     if (this._matches.length) this._matches = [];
   }
 
-  private _addMatches(): void {
+  private _addMatches(parts: PartSpot[]): void {
     // Skip any that got a marker on another screen in the meantime.
     const taken = new Set(this.model.markers.map((m) => m.part));
-    const [first, ...rest] = this._matches.filter((m) => !taken.has(m.part));
+    const [first, ...rest] = parts.filter((m) => !taken.has(m.part));
     this._clearMatches();
     if (!first) return;
     this._callService("add_house_marker", {
@@ -1104,7 +1150,7 @@ export class ChromaCalHouseView extends LitElement {
     }
     const p = hit.point;
     this._addMarker("3d", p.x, p.y, p.z, { part, lightEntity: this._placeLight || null });
-    this._offerMatches(part ? this._findMatches(part) : []);
+    this._offerMatches(part ? this._findMatches(part) : [], part);
   }
 
   /** Reconciles marker meshes against `this.model.markers` -- called
@@ -1624,16 +1670,28 @@ export class ChromaCalHouseView extends LitElement {
   private _renderMatches() {
     const count = this._matches.length;
     if (!count || !this._canEdit || this._mode !== "3d") return nothing;
-    const light = this._placeLight;
-    const name = light && this.hass?.states[light]?.attributes.friendly_name;
-    return html`<div class="hv-matches" role="status">
-      <span>
+    const row = this._matchRow;
+    return html`<div class="hv-matches">
+      <span role="status">
         <b>${count === 1 ? "1 more part looks" : `${count} more parts look`} like that one.</b>
-        ${count === 1 ? "It's" : "They're"} outlined in blue. Add ${count === 1 ? "it" : "them all"}${name
-          ? html` to <b>${name}</b>`
-          : nothing}?
+        ${count === 1 ? "It's" : "They're"} outlined in blue. Which light ${count === 1 ? "is it" : "are they"}?
       </span>
-      <button class="control-btn hv-matches-add" @click=${() => this._addMatches()}>
+      <select aria-label="Light for these parts" @change=${this._onMatchLight}>
+        ${this._renderLightOptions(this._placeLight, "Choose the light later")}
+      </select>
+      ${row.length
+        ? html`<button
+            class="control-btn hv-matches-add"
+            @mouseenter=${() => this._outlineRowOnly(true)}
+            @mouseleave=${() => this._outlineRowOnly(false)}
+            @focus=${() => this._outlineRowOnly(true)}
+            @blur=${() => this._outlineRowOnly(false)}
+            @click=${() => this._addMatches(row)}
+          >
+            Just this row (${row.length})
+          </button>`
+        : nothing}
+      <button class="control-btn hv-matches-add" @click=${() => this._addMatches(this._matches)}>
         ${count === 1 ? "Add it" : `Add all ${count}`}
       </button>
       <button class="control-btn" @click=${() => this._clearMatches()}>No thanks</button>
@@ -2127,7 +2185,18 @@ export class ChromaCalHouseView extends LitElement {
     }
 
     .hv-matches > span {
-      flex: 1 1 220px;
+      flex: 1 1 100%;
+    }
+
+    .hv-matches > select {
+      flex: 1 1 200px;
+      min-width: 0;
+      padding: 8px;
+      border: 1px solid var(--cc-border);
+      border-radius: 6px;
+      background: var(--cc-s1);
+      color: var(--cc-text);
+      font: inherit;
     }
 
     .hv-matches-add {
