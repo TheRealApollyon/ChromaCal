@@ -78,7 +78,7 @@ Optionally add a photo or floor plan (2D) or a 3D model of your house, then choo
 
 No naming or labeling is needed in the model: ChromaCal lights up whatever small part you click (a lantern, a shade), and gives larger parts like walls and windows a dot instead.
 
-### Dashboard card
+### Dashboard cards
 
 ChromaCal also adds a compact card for any dashboard: each light with an orb in the color it's showing right now (tonight's color, dimmed, while it's off), its name and current event. In the dashboard editor, choose **Add card** and search for **ChromaCal**, or in YAML:
 
@@ -87,6 +87,15 @@ type: custom:chromacal-card
 ```
 
 It works in Masonry and Sections views, and needs no setup or separate resource.
+
+**ChromaCal House** shows just your house from House View, glowing in your lights' live colors, with no setup controls. To fill a wall tablet or TV with it, make a dashboard, set its view type to **Panel (single card)**, and add the card:
+
+```yaml
+type: custom:chromacal-house-card
+view: auto         # auto, 2d or 3d
+still: false       # true: the house can't be turned by touch
+show_lights: true  # each light and Force White under the house
+```
 
 ---
 

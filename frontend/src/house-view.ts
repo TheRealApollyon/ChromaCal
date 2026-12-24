@@ -141,6 +141,15 @@ export class ChromaCalHouseView extends LitElement {
   /** A size being chosen on the slider, before it's saved. */
   @state() private _sizePreview: Record<string, number> = {};
 
+  /** Just the house, for a dashboard card: nothing to set up or click. */
+  @property({ type: Boolean, reflect: true }) display = false;
+  /** With display: the house can't be turned, and touches scroll the page. */
+  @property({ type: Boolean, reflect: true }) still = false;
+  /** With display: always show this view. */
+  @property() view: "2d" | "3d" | "" = "";
+  private _needsDraw = true;
+  private _lastDraw = 0;
+
   @query("#viewer-3d-host") private _viewer3dHost?: HTMLDivElement;
 
   // Three.js refs -- plain instance fields, not reactive @state: the
@@ -213,6 +222,7 @@ export class ChromaCalHouseView extends LitElement {
 
   /** The view this screen shows: its own choice, else the saved default. */
   private get _mode(): "2d" | "3d" {
+    if (this.view) return this.view;
     return this._localMode ?? this.model?.mode ?? "2d";
   }
 
@@ -843,7 +853,12 @@ export class ChromaCalHouseView extends LitElement {
 
   private _animate = (time = 0): void => {
     this._animId = requestAnimationFrame(this._animate);
-    this._controls?.update();
+    const moved = this._controls?.update() ?? false;
+    // A dashboard can stay open all day on a wall tablet, so there it only
+    // draws when something changed, plus once a second as a safety net.
+    if (this.display && !moved && !this._needsDraw && time - this._lastDraw < 1000) return;
+    this._needsDraw = false;
+    this._lastDraw = time;
     this._applyHighlight3d(time);
     if (this._renderer && this._scene && this._camera) {
       this._renderer.render(this._scene, this._camera);
@@ -858,6 +873,7 @@ export class ChromaCalHouseView extends LitElement {
     this._camera.aspect = w / h;
     this._camera.updateProjectionMatrix();
     this._renderer.setSize(w, h);
+    this._needsDraw = true; // resizing clears the canvas
   }
 
   private async _loadGltf(path: string): Promise<void> {
@@ -904,7 +920,7 @@ export class ChromaCalHouseView extends LitElement {
    * users get a read-only view. Missing user info defaults to showing the
    * controls, since the backend enforces the rule either way. */
   private get _canEdit(): boolean {
-    return this.hass?.user?.is_admin ?? true;
+    return !this.display && (this.hass?.user?.is_admin ?? true);
   }
 
   /** Casts a ray from the pointer into the scene. */
@@ -1219,6 +1235,7 @@ export class ChromaCalHouseView extends LitElement {
   private _updateLiveMarkerColors3d(): void {
     const THREE = this._threeMod;
     if (!THREE || !this.hass) return;
+    this._needsDraw = true;
     for (const marker of this.model?.markers ?? []) {
       if (marker.mode !== "3d") continue;
       const { color } = liveMarkerColor(this.hass, marker.lightEntity);
@@ -1642,6 +1659,17 @@ export class ChromaCalHouseView extends LitElement {
 
   render() {
     if (!this.model) return nothing;
+    if (this.display) {
+      return html`${this._path
+        ? this._renderViewer()
+        : html`<div class="hv-viewer">
+            <div class="hv-placeholder">
+              No ${this._mode === "3d" ? "3D model" : "picture"} of your house yet.<br />
+              Open <a href="/chromacal">ChromaCal</a> and add one under House View.
+            </div>
+          </div>`}
+      ${this._loadError ? html`<p class="hv-error">${this._loadError}</p>` : nothing}`;
+    }
     return html`
       ${this._canEdit ? this._renderSetupControls() : nothing}
       ${this._loadError ? html`<p class="hv-error">${this._loadError}</p>` : nothing}
@@ -2119,6 +2147,24 @@ export class ChromaCalHouseView extends LitElement {
       align-items: center;
       justify-content: center;
       cursor: crosshair;
+    }
+
+    /* On a dashboard: edge to edge, and never taller than the screen. */
+    :host([display]) .hv-viewer {
+      max-width: calc((100vh - var(--header-height, 56px)) * 16 / 9);
+      margin: 0 auto;
+      border: 0;
+      border-radius: 0;
+      cursor: default;
+    }
+
+    :host([display]) .hv-placeholder a {
+      color: var(--cc-accent);
+    }
+
+    :host([still]) .hv-viewer canvas,
+    :host([still]) .hv-viewer img {
+      pointer-events: none;
     }
 
     #viewer-3d-host {

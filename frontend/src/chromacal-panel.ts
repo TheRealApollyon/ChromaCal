@@ -1,7 +1,7 @@
 import { LitElement, html, css, nothing } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 
-import type { ChromaCalCardConfig, HomeAssistant, PanelInfo } from "./types";
+import type { ChromaCalCardConfig, ChromaCalHouseCardConfig, HomeAssistant, PanelInfo } from "./types";
 import {
   buildViewModel,
   groupMembers,
@@ -172,7 +172,7 @@ export class ChromaCalPanel extends LitElement {
   @state() private _manageSkipsOpen = false;
   @state() private _controlsOpen = false;
   @state() private _houseViewOpen = localStorage.getItem(HOUSE_VIEW_OPEN_STORAGE_KEY) === "1";
-  @state() private _houseViewLoadFailed = false;
+  @state() protected _houseViewLoadFailed = false;
 
   /** Color Override modal state -- null means closed. This is the
    * Upcoming Events 🎨 button's modal (persists against an EVENT by
@@ -216,12 +216,19 @@ export class ChromaCalPanel extends LitElement {
     }
     this._applyThemeAttribute();
 
+    if (!this._isPanel) return;
     if (this._houseViewOpen) this._loadHouseView();
 
     this._clockText = new Date().toLocaleTimeString(undefined, { hour12: isUse12Hour() });
     this._clockInterval = setInterval(() => {
       this._clockText = new Date().toLocaleTimeString(undefined, { hour12: isUse12Hour() });
     }, 1000);
+  }
+
+  /** False on the dashboard cards, which have no clock to keep ticking and
+   * no House View section to open. */
+  protected get _isPanel(): boolean {
+    return true;
   }
 
   disconnectedCallback(): void {
@@ -305,7 +312,7 @@ export class ChromaCalPanel extends LitElement {
     if (open) this._loadHouseView();
   }
 
-  private _loadHouseView(): void {
+  protected _loadHouseView(): void {
     // After an update, a tab that still holds the previous panel code asks
     // for the previous House View file, which the update removed. Say so
     // instead of leaving the section silently empty.
@@ -3317,6 +3324,10 @@ export class ChromaCalCard extends ChromaCalPanel {
   // config object at all, including the {} getStubConfig() returns.
   setConfig(_config: ChromaCalCardConfig): void {}
 
+  protected get _isPanel(): boolean {
+    return false;
+  }
+
   protected get _canExpandLights(): boolean {
     return false; // a dashboard card stays one compact row per light
   }
@@ -3396,6 +3407,104 @@ export class ChromaCalCard extends ChromaCalPanel {
   }
 }
 
+/** The house on a dashboard: House View's picture or 3D model with its
+ * markers in live color, and none of the setup controls. Add it to a "Panel
+ * (single card)" view and it fills the screen, to leave up on a wall tablet.
+ * Placing lights stays in the ChromaCal panel. */
+@customElement("chromacal-house-card")
+export class ChromaCalHouseCard extends ChromaCalCard {
+  @state() private _config: ChromaCalHouseCardConfig = { type: "custom:chromacal-house-card" };
+
+  connectedCallback(): void {
+    super.connectedCallback();
+    this._loadHouseView();
+  }
+
+  setConfig(config: ChromaCalHouseCardConfig): void {
+    if (config.view && !["auto", "2d", "3d"].includes(config.view)) {
+      throw new Error('"view" must be auto, 2d or 3d.');
+    }
+    this._config = config;
+  }
+
+  /** Home Assistant builds the card's settings form from this. */
+  static getConfigForm() {
+    const labels: Record<string, string> = {
+      view: "What to show",
+      still: "Keep the house still (can't be turned by touch)",
+      show_lights: "Show each light and Force White under the house",
+    };
+    return {
+      schema: [
+        {
+          name: "view",
+          selector: {
+            select: {
+              mode: "dropdown",
+              options: [
+                { value: "auto", label: "Whichever I picked last" },
+                { value: "3d", label: "3D model" },
+                { value: "2d", label: "2D picture" },
+              ],
+            },
+          },
+        },
+        { name: "still", selector: { boolean: {} } },
+        { name: "show_lights", selector: { boolean: {} } },
+      ],
+      computeLabel: (field: { name: string }) => labels[field.name] ?? field.name,
+    };
+  }
+
+  static getStubConfig(): Partial<ChromaCalHouseCardConfig> {
+    return { view: "auto", show_lights: true };
+  }
+
+  getCardSize(): number {
+    return 6 + (this._config.show_lights ? super.getCardSize() : 0);
+  }
+
+  static styles = [
+    ...ChromaCalCard.styles,
+    css`
+      ha-card {
+        overflow: hidden;
+      }
+
+      .house-lights {
+        container-type: inline-size;
+        padding: 12px;
+      }
+    `,
+  ];
+
+  render() {
+    if (!this.hass) return nothing;
+    setUse12Hour(resolveUse12Hour(this.hass.locale));
+    const model = buildViewModel(this.hass);
+    const view = this._config.view;
+    return html`
+      <ha-card>
+        ${this._houseViewLoadFailed
+          ? html`<p class="house-view-reload">
+              ChromaCal was updated since this page loaded. Reload the page to see your house.
+            </p>`
+          : html`<chromacal-house-view
+              display
+              ?still=${this._config.still ?? false}
+              .view=${view === "2d" || view === "3d" ? view : ""}
+              .hass=${this.hass}
+              .model=${model.houseView}
+              .lights=${model.lights}
+            ></chromacal-house-view>`}
+        ${this._config.show_lights
+          ? html`<div class="house-lights">${this._renderLightGrid(model)}</div>`
+          : nothing}
+      </ha-card>
+    `;
+  }
+}
+
 // Bare tag name here, NOT "custom:chromacal-card" -- the custom: prefix
 // is a Lovelace YAML/UI-config convention users type to disambiguate from
 // HA's own built-in card types, not part of this registration object
@@ -3406,11 +3515,17 @@ window.customCards.push({
   name: "ChromaCal",
   description: "Compact status for your ChromaCal lights.",
 });
+window.customCards.push({
+  type: "chromacal-house-card",
+  name: "ChromaCal House",
+  description: "Your house in 2D or 3D, glowing in your lights' live colors.",
+});
 
 declare global {
   interface HTMLElementTagNameMap {
     "chromacal-panel": ChromaCalPanel;
     "chromacal-card": ChromaCalCard;
+    "chromacal-house-card": ChromaCalHouseCard;
   }
   interface Window {
     customCards?: Array<{ type: string; name: string; description?: string }>;

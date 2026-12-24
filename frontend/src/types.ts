@@ -67,3 +67,12 @@ export interface PanelInfo {
 export interface ChromaCalCardConfig {
   type: string;
 }
+
+export interface ChromaCalHouseCardConfig extends ChromaCalCardConfig {
+  /** "auto" (or missing) shows whichever view was last picked. */
+  view?: "auto" | "2d" | "3d";
+  /** Keep the view still: no turning, and touches scroll the page. */
+  still?: boolean;
+  /** Each light's row, with Force White, under the house. */
+  show_lights?: boolean;
+}
