@@ -9,6 +9,7 @@ this code doesn't know is dropped, not kept.
 
 from __future__ import annotations
 
+import itertools
 import re
 import struct
 import zlib
@@ -27,6 +28,10 @@ _WEBP_XMP_FLAG = 0x04
 # and Home Assistant can do nothing else meanwhile.
 _JPEG_MARKER = re.compile(rb"\xff[^\x00\xd0-\xd7\xff]")
 _ORIENTATION_TAG = 0x0112
+# Real pictures have a few thousand blocks at most. Millions of empty ones
+# fit in one upload, and keeping track of them takes over 1 GB of memory,
+# enough to crash Home Assistant on a small computer.
+_MAX_BLOCKS = 100_000
 
 
 class UnreadablePicture(ValueError):
@@ -43,6 +48,11 @@ def remove_hidden_details(suffix: str, data: bytes) -> bytes:
         return clean(data)
     except (IndexError, struct.error) as err:
         raise UnreadablePicture from err
+
+
+def _check_block_count(blocks: int) -> None:
+    if blocks > _MAX_BLOCKS:
+        raise UnreadablePicture
 
 
 def _orientation(exif: bytes) -> int:
@@ -73,7 +83,8 @@ def _jpeg(data: bytes) -> bytes:
     kept: list[bytes] = []
     orientation = 1
     pos = 2
-    while True:
+    for blocks in itertools.count(1):
+        _check_block_count(blocks)
         if data[pos] != 0xFF:
             raise UnreadablePicture
         while data[pos] == 0xFF:
@@ -116,7 +127,8 @@ def _png_chunk(kind: bytes, body: bytes) -> bytes:
 def _png(data: bytes) -> bytes:
     kept = [_PNG_SIGNATURE]
     pos = len(_PNG_SIGNATURE)
-    while True:
+    for blocks in itertools.count(1):
+        _check_block_count(blocks)
         (length,) = struct.unpack_from(">I", data, pos)
         kind = data[pos + 4 : pos + 8]
         end = pos + 12 + length
@@ -139,7 +151,10 @@ def _webp(data: bytes) -> bytes:
     kept: list[tuple[bytes, bytes]] = []
     has_orientation = False
     pos = 12
+    blocks = 0
     while pos < stop:
+        blocks += 1
+        _check_block_count(blocks)
         kind = data[pos : pos + 4]
         (length,) = struct.unpack_from("<I", data, pos + 4)
         body = data[pos + 8 : pos + 8 + length]

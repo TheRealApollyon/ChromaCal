@@ -293,7 +293,9 @@ CONF_HOUSE_VIEW_PATH = "house_view_path"
 # still written (the default view's file) so going back to 2.13 works.
 CONF_HOUSE_VIEW_PATH_2D = "house_view_path_2d"
 CONF_HOUSE_VIEW_PATH_3D = "house_view_path_3d"
-# list[dict] shape: {id, mode, x, y, z, light_entity}. Keyed by a generated
+# list[dict] shape: {id, mode, file, x, y, z, light_entity}. `file` is the
+# picture or model the marker was placed on, so each one keeps its own
+# markers (markers saved before 2.15.2 have none; see the coordinator). Keyed by a generated
 # id and light_entity, NOT list position like v1's CFG.houseView.markers --
 # v1's browser-local single-client model made index-splicing safe; v2's
 # WebSocket-synced, potentially-multi-client model doesn't have that
@@ -312,6 +314,7 @@ SERVICE_SET_HOUSE_MARKER_SIZES = "set_house_marker_sizes"
 
 ATTR_MODE = "mode"
 ATTR_PATH = "path"
+ATTR_COPY_MARKERS_FROM = "copy_markers_from"
 ATTR_X = "x"
 ATTR_Y = "y"
 ATTR_Z = "z"

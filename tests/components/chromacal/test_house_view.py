@@ -40,6 +40,7 @@ from custom_components.chromacal.const import (
     SERVICE_SET_HOUSE_VIEW,
     SERVICE_UPDATE_HOUSE_MARKER,
 )
+from custom_components.chromacal.validation import MAX_HOUSE_MARKERS, MAX_SAVED_HOUSE_MARKERS
 
 LIGHT_ENTITY = "light.front_porch"
 
@@ -472,3 +473,158 @@ async def test_clearing_one_view_leaves_the_other(hass):
     await coordinator.async_set_house_view("3d", "/local/house.glb")
     await coordinator.async_set_house_view("2d", "")
     assert coordinator.house_view_paths == {"2d": "", "3d": "/local/house.glb"}
+
+
+# ── Every file keeps its own markers (2.15.2) ───────────────────────
+
+OUTSIDE = "/api/chromacal/house_files/outside.glb"
+INSIDE = "/api/chromacal/house_files/inside.glb"
+
+
+def _spots(coordinator) -> list[float]:
+    return [m["x"] for m in coordinator.shown_house_markers]
+
+
+async def test_each_file_keeps_its_own_markers(hass):
+    entry = await _setup_entry(hass, "test_per_file")
+    coordinator = entry.runtime_data
+    await coordinator.async_set_house_view("3d", OUTSIDE)
+    await coordinator.async_add_house_marker("3d", 1.0, 0.0, 0.0, light_entity=LIGHT_ENTITY)
+    await coordinator.async_set_house_view("3d", INSIDE)
+    assert _spots(coordinator) == []
+    await coordinator.async_add_house_marker("3d", 2.0, 0.0, 0.0)
+    await coordinator.async_set_house_view("3d", OUTSIDE)
+    assert _spots(coordinator) == [1.0]
+    assert coordinator.shown_house_markers[0]["light_entity"] == LIGHT_ENTITY
+    await coordinator.async_set_house_view("3d", INSIDE)
+    assert _spots(coordinator) == [2.0]
+
+
+async def test_switching_a_model_leaves_the_pictures_markers_shown(hass):
+    entry = await _setup_entry(hass, "test_per_file_modes")
+    coordinator = entry.runtime_data
+    await coordinator.async_set_house_view("2d", "/local/front.png")
+    await coordinator.async_add_house_marker("2d", 0.25, 0.5, None)
+    await coordinator.async_set_house_view("3d", OUTSIDE)
+    await coordinator.async_set_house_view("3d", INSIDE)
+    assert _spots(coordinator) == [0.25]
+
+
+async def test_markers_per_file_survive_a_reload(hass):
+    entry = await _setup_entry(hass, "test_per_file_reload")
+    await entry.runtime_data.async_set_house_view("3d", OUTSIDE)
+    await entry.runtime_data.async_add_house_marker("3d", 1.0, 0.0, 0.0)
+    await entry.runtime_data.async_set_house_view("3d", INSIDE)
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    coordinator = entry.runtime_data
+    assert _spots(coordinator) == []
+    await coordinator.async_set_house_view("3d", OUTSIDE)
+    assert _spots(coordinator) == [1.0]
+
+
+async def _setup_old_markers(hass, entry_id: str, options: dict) -> MockConfigEntry:
+    old = [
+        {"id": "a", "mode": "2d", "x": 0.1, "y": 0.1, "z": None, "light_entity": LIGHT_ENTITY},
+        {"id": "b", "mode": "3d", "x": 3.0, "y": 1.0, "z": 1.0, "light_entity": None},
+    ]
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data=ENTRY_DATA,
+        entry_id=entry_id,
+        options={CONF_HOUSE_VIEW_MARKERS: old, **options},
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    return entry
+
+
+async def test_markers_from_before_2_15_2_stay_on_the_files_in_use(hass):
+    entry = await _setup_old_markers(
+        hass,
+        "test_old_markers",
+        {CONF_HOUSE_VIEW_PATH_2D: "/local/front.png", CONF_HOUSE_VIEW_PATH_3D: OUTSIDE},
+    )
+    coordinator = entry.runtime_data
+    assert _spots(coordinator) == [0.1, 3.0]
+    await coordinator.async_set_house_view("3d", INSIDE)
+    assert _spots(coordinator) == [0.1]
+    await coordinator.async_set_house_view("3d", OUTSIDE)
+    assert _spots(coordinator) == [0.1, 3.0]
+
+
+async def test_old_markers_with_no_file_go_with_the_first_one_chosen(hass):
+    entry = await _setup_old_markers(hass, "test_old_no_file", {})
+    coordinator = entry.runtime_data
+    await coordinator.async_set_house_view("3d", OUTSIDE)
+    assert _spots(coordinator) == [0.1, 3.0]
+    await coordinator.async_set_house_view("3d", INSIDE)
+    assert _spots(coordinator) == [0.1]
+
+
+async def test_deleted_file_gets_its_markers_back_when_uploaded_again(hass):
+    entry = await _setup_entry(hass, "test_per_file_delete")
+    coordinator = entry.runtime_data
+    await coordinator.async_set_house_view("3d", OUTSIDE)
+    await coordinator.async_add_house_marker("3d", 1.0, 0.0, 0.0)
+    await coordinator.async_set_house_view("3d", "")  # what the panel does after Delete file
+    assert _spots(coordinator) == []
+    await coordinator.async_set_house_view("3d", INSIDE)
+    assert _spots(coordinator) == []
+    await coordinator.async_set_house_view("3d", OUTSIDE)
+    assert _spots(coordinator) == [1.0]
+
+
+async def test_copying_markers_to_a_new_file(hass):
+    entry = await _setup_entry(hass, "test_copy_markers")
+    coordinator = entry.runtime_data
+    await coordinator.async_set_house_view("3d", OUTSIDE)
+    await coordinator.async_add_house_marker("3d", 1.0, 2.0, 3.0, size=1.5, light_entity=LIGHT_ENTITY)
+    call = {ATTR_MODE: "3d", ATTR_PATH: INSIDE, "copy_markers_from": OUTSIDE}
+    await hass.services.async_call(DOMAIN, SERVICE_SET_HOUSE_VIEW, call, blocking=True)
+    await hass.services.async_call(DOMAIN, SERVICE_SET_HOUSE_VIEW, call, blocking=True)  # a double tap
+    (copy,) = coordinator.shown_house_markers
+    assert (copy["x"], copy["size"], copy["light_entity"]) == (1.0, 1.5, LIGHT_ENTITY)
+    await coordinator.async_update_house_marker(copy["id"], {"x": 9.0})
+    await coordinator.async_set_house_view("3d", OUTSIDE)
+    assert _spots(coordinator) == [1.0]  # the original didn't move
+
+
+async def test_use_for_all_only_resizes_the_file_in_use(hass):
+    entry = await _setup_entry(hass, "test_per_file_sizes")
+    coordinator = entry.runtime_data
+    await coordinator.async_set_house_view("3d", OUTSIDE)
+    await coordinator.async_add_house_marker("3d", 1.0, 0.0, 0.0, size=1.0)
+    await coordinator.async_set_house_view("3d", INSIDE)
+    await coordinator.async_add_house_marker("3d", 2.0, 0.0, 0.0, size=1.0)
+    await coordinator.async_set_house_marker_sizes("3d", 3.0)
+    assert {m["x"]: m["size"] for m in coordinator.house_view_markers} == {1.0: 1.0, 2.0: 3.0}
+
+
+async def test_sensor_shows_this_files_markers_and_offers_the_others(hass):
+    entry = await _setup_entry(hass, "test_per_file_sensor")
+    coordinator = entry.runtime_data
+    await coordinator.async_set_house_view("3d", OUTSIDE)
+    await coordinator.async_add_house_marker("3d", 1.0, 0.0, 0.0)
+    await coordinator.async_set_house_view("3d", INSIDE)
+    await hass.async_block_till_done()
+    entity_id = er.async_get(hass).async_get_entity_id("sensor", DOMAIN, "test_per_file_sensor_house_view")
+    state = hass.states.get(entity_id)
+    assert state.state == "0"
+    assert state.attributes["markers"] == []
+    assert state.attributes["other_marker_files"] == [{"mode": "3d", "path": OUTSIDE, "count": 1}]
+
+
+async def test_marker_limits_are_per_file_and_in_all(hass):
+    entry = await _setup_entry(hass, "test_per_file_limits")
+    coordinator = entry.runtime_data
+    base = {"mode": "3d", "x": 0.0, "y": 0.0, "z": 0.0, "light_entity": None}
+    await coordinator.async_set_house_view("3d", OUTSIDE)
+    coordinator.house_view_markers = [{**base, "id": f"f{i}", "file": INSIDE} for i in range(MAX_HOUSE_MARKERS)]
+    await coordinator.async_add_house_marker("3d", 1.0, 0.0, 0.0)  # another file being full is fine
+    coordinator.house_view_markers = [
+        {**base, "id": f"m{i}", "file": f"/local/{i // 50}.glb"} for i in range(MAX_SAVED_HOUSE_MARKERS)
+    ]
+    with pytest.raises(ServiceValidationError):
+        await coordinator.async_add_house_marker("3d", 1.0, 0.0, 0.0)

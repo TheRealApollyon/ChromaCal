@@ -338,7 +338,7 @@ export class ChromaCalHouseView extends LitElement {
       const resp = await fetch(path, { cache: "no-store" });
       if (!resp.ok) throw new Error(`Could not read ${name} (${resp.status}).`);
       const blob = await resp.blob();
-      const copy = await this._uploadFile(new File([blob], name, { type: blob.type }));
+      const copy = await this._uploadFile(new File([blob], name, { type: blob.type }), path);
       if (copy) this._privateDone = { path, copy, removed: false };
     } catch (err) {
       this._loadError = err instanceof Error ? err.message : String(err);
@@ -371,7 +371,7 @@ export class ChromaCalHouseView extends LitElement {
   }
 
   /** Upload one file and switch to it. Returns its stored name, or null. */
-  private async _uploadFile(file: File): Promise<string | null> {
+  private async _uploadFile(file: File, copyMarkersFrom?: string): Promise<string | null> {
     if (!this.hass?.fetchWithAuth) return null;
     if (this._files?.maxBytes && file.size > this._files.maxBytes) {
       this._loadError = `That file is ${(file.size / 1048576).toFixed(1)} MB. The limit is ${Math.round(this._files.maxBytes / 1048576)} MB.`;
@@ -390,7 +390,7 @@ export class ChromaCalHouseView extends LitElement {
       const saved = (await resp.json()) as HouseFile;
       await this._refreshFiles();
       this._pathInput = saved.url;
-      this._setHouseView(saved.kind, saved.url);
+      this._setHouseView(saved.kind, saved.url, copyMarkersFrom);
       return saved.name ?? saved.url.split("/").pop() ?? null;
     } catch (err) {
       this._loadError = err instanceof Error ? err.message : String(err);
@@ -403,7 +403,7 @@ export class ChromaCalHouseView extends LitElement {
   private async _deleteUpload(path: string): Promise<void> {
     if (!this._isUpload(path) || !this.hass?.fetchWithAuth) return;
     const name = path.split("/").pop();
-    if (!confirm(`Delete ${name}? Its markers stay, but the picture/model is gone for good.`)) return;
+    if (!confirm(`Delete ${name}? The picture/model is gone for good. Its markers are kept: they come back if you upload a file with the same name, and you can copy them to another one.`)) return;
     const resp = await this.hass.fetchWithAuth(path, { method: "DELETE" });
     if (!resp.ok && resp.status !== 404) {
       this._loadError = `Could not delete ${name} (${resp.status}).`;
@@ -423,7 +423,7 @@ export class ChromaCalHouseView extends LitElement {
     this._setHouseView(kind ?? this._mode, value);
   }
 
-  private _setHouseView(mode: "2d" | "3d", path: string): void {
+  private _setHouseView(mode: "2d" | "3d", path: string, copyMarkersFrom?: string): void {
     // Optimistic clear, ahead of the round trip through hass -- the
     // reactive clear in willUpdate() is the authoritative fix (also
     // covers a mode change arriving from outside this click, e.g.
@@ -449,7 +449,7 @@ export class ChromaCalHouseView extends LitElement {
     // its comment), so a persistently-broken path fails once per user
     // click, never in an automatic unbounded loop.
     this._loaded3dPath = null;
-    this._callService("set_house_view", { mode, path });
+    this._callService("set_house_view", copyMarkersFrom ? { mode, path, copy_markers_from: copyMarkersFrom } : { mode, path });
   }
 
   private _addMarker(
@@ -1105,10 +1105,33 @@ export class ChromaCalHouseView extends LitElement {
     // the picture and a 3D marker is a point on the model, so neither can
     // be drawn (or found to remove) in the other mode.
     const markers = (this.model?.markers ?? []).filter((m) => m.mode === this._mode);
-    if (!markers.length) return nothing;
+    if (!markers.length) return this._renderCopyOffer();
     return html`
       <div class="hv-list">
         ${markers.map((marker, i) => this._renderMarkerRow(marker, i))}
+      </div>
+    `;
+  }
+
+  /** Every file has its own markers, so a new one starts empty. For a newer
+   * photo of the same view, offer the ones already placed. */
+  private _renderCopyOffer() {
+    const others = this.model.otherMarkerFiles.filter((f) => f.mode === this._mode);
+    if (!this._canEdit || !this._path || !others.length) return nothing;
+    return html`
+      <div class="hv-notice hv-notice-ok">
+        <div>
+          No markers on this ${this._mode === "3d" ? "model" : "picture"} yet. If it shows the same view as another
+          one, you can start with a copy of those markers:
+        </div>
+        ${others.map(
+          (f) => html`<button
+            class="control-btn"
+            @click=${() => this._setHouseView(this._mode, this._modePath, f.path)}
+          >
+            Copy ${f.count} from ${f.path.split("/").pop()}
+          </button>`,
+        )}
       </div>
     `;
   }
@@ -1535,6 +1558,10 @@ export class ChromaCalHouseView extends LitElement {
             <li>
               You can have both a 2D picture and a 3D model, each with its own markers. The 2D/3D buttons only
               switch the screen you're on, so a wall tablet can stay on 3D while your phone shows 2D.
+            </li>
+            <li>
+              Every picture and model keeps its own markers, so you can have one for outside and one for inside.
+              Pick a file from the list to switch, and its markers come back.
             </li>
             <li>A group (like "Outside Front Lights") can be one marker, or put a marker on each bulb in it.</li>
             <li>Big model? Fewer details and smaller textures load faster, especially on a phone.</li>

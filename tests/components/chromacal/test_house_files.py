@@ -511,3 +511,35 @@ async def test_files_stuck_by_older_versions_are_fixed_at_startup(hass, tmp_path
     assert (folder / "a.b.png").read_bytes() == PNG
     assert (folder / "a.b-2.png").read_bytes() == PNG + b"stuck"
     assert len(house_files._list_stored(folder)) == 3
+
+
+def _many_blocks(kind: str, count: int) -> bytes:
+    """A picture with this many empty blocks."""
+    if kind == ".png":
+        block = struct.pack(">I", 0) + b"IDAT" + struct.pack(">I", zlib.crc32(b"IDAT"))
+        end = struct.pack(">I", 0) + b"IEND" + struct.pack(">I", zlib.crc32(b"IEND"))
+        return b"\x89PNG\r\n\x1a\n" + block * count + end
+    if kind == ".webp":
+        body = (b"ALPH" + struct.pack("<I", 0)) * count
+        return b"RIFF" + struct.pack("<I", len(body) + 4) + b"WEBP" + body
+    return b"\xff\xd8" + b"\xff\xdb\x00\x02" * count + b"\xff\xd9"
+
+
+@pytest.mark.parametrize("kind", [".jpg", ".png", ".webp"])
+async def test_a_picture_with_too_many_blocks_is_refused(hass, entry, hass_client, kind):
+    """Millions of empty blocks would use over 1 GB of memory."""
+    client = await hass_client()
+    resp = await client.post(HOUSE_FILES_URL, data=_form(f"bomb{kind}", _many_blocks(kind, 100_001)))
+    assert resp.status == 400
+    assert not list(files_dir(hass).iterdir())
+    # Far more than a real picture has is still fine.
+    assert (await client.post(HOUSE_FILES_URL, data=_form(f"big{kind}", _many_blocks(kind, 20_000)))).status == 200
+
+
+async def test_a_www_file_over_the_upload_limit_is_never_read(hass, entry, hass_client, monkeypatch):
+    client = await hass_client()
+    target, copy = await _www_with_private_copy(hass, client)
+    monkeypatch.setattr(house_files, "MAX_UPLOAD_BYTES", len(PNG) - 1)
+    resp = await client.post(REMOVE_WWW_ORIGINAL_URL, json={"path": "/local/house.png", "copy": copy})
+    assert resp.status == 409
+    assert target.exists()

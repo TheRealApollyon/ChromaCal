@@ -24,7 +24,8 @@ _NOTIFY_SERVICE = re.compile(r"^notify\.[a-z0-9_]+$")
 # Upper bounds on user-created items, so the stored config and the panel
 # stay a sensible size.
 MAX_CUSTOM_EVENTS = 200
-MAX_HOUSE_MARKERS = 100
+MAX_HOUSE_MARKERS = 100  # on one picture or model
+MAX_SAVED_HOUSE_MARKERS = 1000  # on all of them together
 
 
 def is_safe_house_view_path(path: str) -> bool:
