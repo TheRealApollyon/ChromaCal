@@ -73,7 +73,7 @@ Optionally add a photo or floor plan (2D) or a 3D model of your house, then choo
      - **Blender, SketchUp, Home Designer** and similar: export as glTF Binary `.glb`.
      - **Phone 3D scans** (Polycam and similar) work too, but a scan is one solid piece, so lights show as dots instead of the fixture glowing.
 2. **Upload it.** In House View, click **Upload** and pick the file (up to 50 MB each, 250 MB for all uploads together). Please don't put it in `config/www/`: Home Assistant serves that folder to anyone who can reach your HA address, **without a login**. If you already have a picture or model there, House View shows a warning with a **Make it private** button that copies it into private storage, then a **Remove the public copy** button that deletes the original from `www` (only if it's exactly the same as the private copy).
-3. **Place your lights.** Click where each light is, then pick the light below. In 3D, click right on a lantern, lamp shade or path light so the fixture glows.
+3. **Place your lights.** Pick a light next to **Placing**, then click each spot where it shines. In 3D, click right on a lantern, lamp shade or path light so the fixture glows.
 
 No naming or labeling is needed in the model: ChromaCal lights up whatever small part you click (a lantern, a shade), and gives larger parts like walls and windows a dot instead.
 
