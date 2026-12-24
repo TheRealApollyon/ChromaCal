@@ -39,7 +39,7 @@ import { customElement, property, state, query } from "lit/decorators.js";
 import { repeat } from "lit/directives/repeat.js";
 
 import type { HomeAssistant } from "./types";
-import type { HouseViewMarker, HouseViewModel, LightCardModel } from "./grouping";
+import { groupMembers, type HouseViewMarker, type HouseViewModel, type LightCardModel } from "./grouping";
 
 // Type-only -- erased at compile time, so this costs nothing at runtime
 // and doesn't defeat the point of the dynamic import() below. The actual
@@ -1291,26 +1291,16 @@ export class ChromaCalHouseView extends LitElement {
   }
 
   /** Every other light in Home Assistant, by name, for markers on single
-   * bulbs. Some groups (ZHA's, for one) don't publish their member list,
-   * so their bulbs can only be offered this way. */
+   * bulbs that aren't in one of ChromaCal's groups. */
   private _otherLights(): string[] {
     const shown = new Set<string>();
     for (const light of this.lights) {
       shown.add(light.lightEntity);
-      for (const member of this._groupMembers(light.lightEntity)) shown.add(member);
+      for (const member of groupMembers(this.hass, light.lightEntity)) shown.add(member);
     }
     return Object.keys(this.hass?.states ?? {})
       .filter((id) => id.startsWith("light.") && !shown.has(id))
       .sort((a, b) => this._friendlyName(a).localeCompare(this._friendlyName(b)));
-  }
-
-  /** The bulbs inside a light group (HA lists them in the group's own
-   * entity_id attribute), so a marker can show one bulb's live colour
-   * instead of the group's. Empty for a single light. */
-  private _groupMembers(entityId: string): string[] {
-    const members = this.hass?.states[entityId]?.attributes.entity_id;
-    if (!Array.isArray(members)) return [];
-    return members.filter((m): m is string => typeof m === "string" && m.startsWith("light.") && m !== entityId);
   }
 
   /** Every light a marker can show, for a <select>. */
@@ -1318,7 +1308,7 @@ export class ChromaCalHouseView extends LitElement {
     return html`
           <option value="" ?selected=${!selected}>${none}</option>
           ${this.lights.map((light) => {
-            const members = this._groupMembers(light.lightEntity);
+            const members = groupMembers(this.hass, light.lightEntity);
             const groupOption = html`
               <option value=${light.lightEntity} ?selected=${selected === light.lightEntity}>
                 ${light.lightName}${members.length ? " (whole group)" : ""}

@@ -25,6 +25,7 @@
           "start_type": "Colors start at",
           "start_time": "Start time (when \"time\" is selected above)",
           "end_time": "Lights off time (before midnight)",
+          "color_start": "Start on",
           "fade_in": "Fade in (seconds)",
           "fade_out": "Fade out (seconds)",
           "sunset_fade_enabled": "Enable sunset-synced fade-in (replaces an external automation)",
@@ -40,6 +41,24 @@
           "verify_off_enabled": "Verify lights are off 30 min after off-time",
           "verify_off_notify_service": "Notify service for off-verification (e.g. notify.mobile_app_my_phone) — optional",
           "verify_off_notify_on_success": "Also notify when Verify Off succeeds"
+        }
+      },
+      "color_split": {
+        "title": "One color or several?",
+        "description": "This group has {count} lights: {lights}.\n\nOn nights with more than one color, should they all show the same color at the same time? If you split them, the sets show different colors and trade places every minute. White, one-color nights and lights off are always the same for all of them.",
+        "data": {
+          "split": "Keep them all the same color?"
+        }
+      },
+      "color_sets": {
+        "title": "Sort your lights",
+        "description": "Pick the lights for each set. Any light you leave out goes in set {last}. Each set starts one color after the set before it.",
+        "data": {
+          "set_1": "Lights in set 1",
+          "set_2": "Lights in set 2",
+          "set_3": "Lights in set 3",
+          "set_4": "Lights in set 4",
+          "set_5": "Lights in set 5"
         }
       },
       "reconfigure_region": {
@@ -64,7 +83,9 @@
     "error": {
       "invalid_notify_service": "Must be a notify service, like notify.mobile_app_my_phone, or left blank.",
       "end_time_not_evening": "Lights off must be between 12:00 and 23:59. Turning off after midnight isn't supported yet.",
-      "start_after_end": "The start time must be earlier than the lights-off time."
+      "start_after_end": "The start time must be earlier than the lights-off time.",
+      "light_in_two_sets": "A light can only be in one set.",
+      "empty_set": "Every set needs at least one light."
     }
   },
   "config_subentries": {
@@ -85,6 +106,7 @@
             "start_type": "Colors start at",
             "start_time": "Start time (when \"time\" is selected above)",
             "end_time": "Lights off time (before midnight)",
+            "color_start": "Start on",
             "fade_in": "Fade in (seconds)",
             "fade_out": "Fade out (seconds)",
             "sunset_fade_enabled": "Enable sunset-synced fade-in (replaces an external automation)",
@@ -112,6 +134,7 @@
             "start_type": "Colors start at",
             "start_time": "Start time (when \"time\" is selected above)",
             "end_time": "Lights off time (before midnight)",
+            "color_start": "Start on",
             "fade_in": "Fade in (seconds)",
             "fade_out": "Fade out (seconds)",
             "sunset_fade_enabled": "Enable sunset-synced fade-in (replaces an external automation)",
@@ -128,6 +151,24 @@
             "verify_off_notify_service": "Notify service for off-verification (e.g. notify.mobile_app_my_phone) — optional",
             "verify_off_notify_on_success": "Also notify when Verify Off succeeds"
           }
+        },
+        "color_split": {
+          "title": "One color or several?",
+          "description": "This group has {count} lights: {lights}.\n\nOn nights with more than one color, should they all show the same color at the same time? If you split them, the sets show different colors and trade places every minute. White, one-color nights and lights off are always the same for all of them.",
+          "data": {
+            "split": "Keep them all the same color?"
+          }
+        },
+        "color_sets": {
+          "title": "Sort your lights",
+          "description": "Pick the lights for each set. Any light you leave out goes in set {last}. Each set starts one color after the set before it.",
+          "data": {
+            "set_1": "Lights in set 1",
+            "set_2": "Lights in set 2",
+            "set_3": "Lights in set 3",
+            "set_4": "Lights in set 4",
+            "set_5": "Lights in set 5"
+          }
         }
       },
       "abort": {
@@ -136,7 +177,9 @@
       "error": {
         "invalid_notify_service": "Must be a notify service, like notify.mobile_app_my_phone, or left blank.",
         "end_time_not_evening": "Lights off must be between 12:00 and 23:59. Turning off after midnight isn't supported yet.",
-        "start_after_end": "The start time must be earlier than the lights-off time."
+        "start_after_end": "The start time must be earlier than the lights-off time.",
+        "light_in_two_sets": "A light can only be in one set.",
+        "empty_set": "Every set needs at least one light."
       }
     }
   },

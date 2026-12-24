@@ -41,6 +41,7 @@ Add more lights any time from the ChromaCal integration page (**Add light**). Th
 - **Split nights** — when several events share a date (June has a lot of them), the color window is split between them automatically.
 - **Tonight's Pick** (⭐) — let one event own the whole evening.
 - **Skip** — skip an event permanently (⊘) or just tonight (🌙, resets at midnight). Both are always reversible. Permanent skips need an administrator account.
+- **Color sets** — split a light group so its bulbs show different colors at the same time and trade places every minute, like red on the left and green on the right. ChromaCal asks when you add or edit a group.
 - **Custom colors** (🎨) — change any event's colors and they stick.
 - **Custom Events** — birthdays, anniversaries, game nights, a team's big game. One-off or yearly, all lights or just some, with an optional time window. Military Tribute and Memorial types load fitting colors automatically.
 - **Warm white cutoff** — switch to plain warm white at a set time before lights-off. Pick its color (2200K amber, which draws the fewest bugs, up to 4000K) and how bright it is, per light, so it can stay on as a dim safety light.

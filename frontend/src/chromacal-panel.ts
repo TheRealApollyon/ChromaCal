@@ -4,6 +4,7 @@ import { customElement, property, state } from "lit/decorators.js";
 import type { ChromaCalCardConfig, HomeAssistant, PanelInfo } from "./types";
 import {
   buildViewModel,
+  groupMembers,
   type CustomEventMode,
   type CustomEventModel,
   type LightCardModel,
@@ -1306,10 +1307,9 @@ export class ChromaCalPanel extends LitElement {
       // just told to show before its bulbs get there, so the orb ran ahead
       // of the house view during a change. Read the first member bulb
       // that's on instead, like the house view's markers do.
-      const members = state.attributes.entity_id;
-      const member = Array.isArray(members)
-        ? members.map((id) => this.hass?.states[String(id)]).find((s) => s?.state === "on")
-        : undefined;
+      const member = groupMembers(this.hass, light.lightEntity)
+        .map((id) => this.hass?.states[id])
+        .find((s) => s?.state === "on");
       const source = member ?? state;
       const rgb = source.attributes.rgb_color as number[] | undefined;
       if (Array.isArray(rgb) && rgb.length === 3) return { color: rgbToHex(rgb), isOn };
@@ -1321,15 +1321,31 @@ export class ChromaCalPanel extends LitElement {
     return { color: light.currentColors[liveIndex ?? 0], isOn };
   }
 
+  /** The scheduled colors showing at once on a group split into color
+   * sets; [] when it shows a single color or something else owns it. */
+  private _splitColors(light: LightCardModel): string[] {
+    if (light.overrideSource || light.activeColorEvent !== light.currentEventName) return [];
+    const colors = light.activeColorIndexes.map((i) => light.currentColors[i]).filter(Boolean);
+    return colors.length > 1 ? colors : [];
+  }
+
   private _renderOrb(light: LightCardModel, size: "full" | "compact") {
     const { color: activeColor, isOn } = this._orbColor(light);
+    const split = isOn ? this._splitColors(light) : [];
+    // A group in color sets: a slice of the orb per color, under the shine.
+    const slices = split
+      .map((hex, i) => `${hex} ${(i * 360) / split.length}deg ${((i + 1) * 360) / split.length}deg`)
+      .join(", ");
+    const fill = split.length
+      ? `radial-gradient(circle at 38% 30%, rgba(255,255,255,.45) 0%, transparent 45%, rgba(0,0,0,.4) 100%), conic-gradient(${slices})`
+      : `radial-gradient(circle at 38% 30%, rgba(255,255,255,.45) 0%, ${activeColor} 45%, rgba(0,0,0,.5) 100%)`;
     const spinning = isOn && !light.overrideSource && light.currentColors.length >= SPINNING_COLOR_THRESHOLD;
     // Highlight opacity and glow alpha/blur values are pulled directly from
     // v1's own setOrb(), scaled down from its 84px
     // orb to this component's 64px/32px sizes -- real rendered ground
     // truth, not a guessed approximation.
     const style = activeColor
-      ? `background: radial-gradient(circle at 38% 30%, rgba(255,255,255,.45) 0%, ${activeColor} 45%, rgba(0,0,0,.5) 100%); box-shadow: 0 0 ${
+      ? `background: ${fill}; box-shadow: 0 0 ${
           size === "full" ? "24px" : "12px"
         } ${hexToRgba(activeColor, 0.627)}, 0 0 ${size === "full" ? "46px" : "23px"} ${hexToRgba(
           activeColor,
@@ -1580,11 +1596,11 @@ export class ChromaCalPanel extends LitElement {
    * card is showing (the cached schedule can trail a segment change). */
   private _renderColorBreakdown(light: LightCardModel) {
     if (light.currentColors.length === 0) return nothing;
-    const liveIndex = light.activeColorEvent === light.currentEventName ? light.activeColorIndex : null;
+    const live = light.activeColorEvent === light.currentEventName ? light.activeColorIndexes : [];
     return html`
       <div class="color-breakdown">
         ${light.currentColors.map((hex, i) => {
-          const on = i === liveIndex;
+          const on = live.includes(i);
           const value = parseInt(hex.replace("#", ""), 16);
           const rgb = `${(value >> 16) & 255}, ${(value >> 8) & 255}, ${value & 255}`;
           return html`<div class="cb-row ${on ? "on" : ""}">

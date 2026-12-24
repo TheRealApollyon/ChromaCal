@@ -204,6 +204,11 @@ class ChromaCalScheduleSensor(CoordinatorEntity[ChromaCalCoordinator], SensorEnt
         active = self.coordinator.active_color(self._light_entity, dt_util.now())
         attrs["active_color_event"] = active[0] if active else None
         attrs["active_color_index"] = active[1] if active else None
+        # Every color showing right now: more than one when the group is
+        # split into color sets.
+        attrs["active_color_indexes"] = self.coordinator.active_color_indexes(
+            self._light_entity, dt_util.now()
+        )
 
         current = schedule.current_segment
         if current is not None:

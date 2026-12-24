@@ -169,6 +169,11 @@ class LightConfig:
     sunset_fade_enabled: bool = False
     sunset_fade_offset_min: int = 30
     sunset_fade_duration_sec: int = 2700
+    # How many colors ahead of the event's first one this light starts.
+    color_offset: int = 0
+    # A group's lights in sets that show different colors at the same time;
+    # () = the whole group together. See fire.py's split_by_set().
+    color_sets: tuple[tuple[str, ...], ...] = ()
 
 
 def get_enabled_holidays(config: ScheduleConfig, year: int) -> list[HolidayEvent]:

@@ -71,6 +71,13 @@ CONF_WARMWHITE_ENABLED = "warmwhite_enabled"
 # light pollution for an all-night safety light.
 CONF_WARMWHITE_KELVIN = "warmwhite_kelvin"
 CONF_WARMWHITE_BRIGHTNESS = "warmwhite_brightness"
+# Which of an event's colors this light starts on (1 = the first).
+CONF_COLOR_START = "color_start"
+MAX_COLOR_START = 6
+# A group's lights sorted into sets, each starting one color after the last:
+# [["light.left"], ["light.right"]]. Missing or [] = all the same color.
+CONF_COLOR_SETS = "color_sets"
+MAX_COLOR_SETS = 6
 WARMWHITE_KELVIN_OPTIONS = (2200, 2700, 3000, 4000)
 WARMWHITE_BRIGHTNESS_MIN = 5
 WARMWHITE_BRIGHTNESS_MAX = 100

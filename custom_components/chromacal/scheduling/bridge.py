@@ -23,6 +23,7 @@ from .models import CustomEvent
 # corrupted storage.
 _KELVIN_RANGE = (1500, 6500)
 _BRIGHTNESS_PCT_RANGE = (1, 100)
+_COLOR_START_RANGE = (1, 6)
 
 
 def _int_in_range(value: Any, bounds: tuple[int, int], default: int) -> int:
@@ -32,6 +33,18 @@ def _int_in_range(value: Any, bounds: tuple[int, int], default: int) -> int:
         return default
     low, high = bounds
     return number if low <= number <= high else default
+
+
+def _color_sets(value: Any) -> tuple[tuple[str, ...], ...]:
+    """Saved color sets, or () (all together) if they aren't usable."""
+    if not isinstance(value, (list, tuple)):
+        return ()
+    sets = tuple(
+        tuple(e for e in lights if isinstance(e, str) and e.startswith("light."))
+        for lights in value
+        if isinstance(lights, (list, tuple))
+    )
+    return sets if len(sets) > 1 else ()
 
 
 def build_schedule_config(
@@ -100,4 +113,6 @@ def build_light_config(light_data: dict[str, Any]) -> LightConfig:
         sunset_fade_enabled=light_data.get("sunset_fade_enabled", False),
         sunset_fade_offset_min=light_data.get("sunset_fade_offset_min", 30),
         sunset_fade_duration_sec=light_data.get("sunset_fade_duration_sec", 2700),
+        color_offset=_int_in_range(light_data.get("color_start"), _COLOR_START_RANGE, 1) - 1,
+        color_sets=_color_sets(light_data.get("color_sets")),
     )

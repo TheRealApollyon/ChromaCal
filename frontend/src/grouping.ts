@@ -63,6 +63,9 @@ export interface LightCardModel {
    * activeColorEvent matches currentEventName. */
   activeColorEvent: string | null;
   activeColorIndex: number | null;
+  /** Every color showing now; more than one when a group is split into
+   * color sets. Same trust rule as activeColorIndex. */
+  activeColorIndexes: number[];
   /** 0-based display rank (sensor.py's `position`). Null only
    * before the backend publishes it. */
   position: number | null;
@@ -411,6 +414,7 @@ export function buildViewModel(hass: HomeAssistant): PanelViewModel {
       currentColors: (scheduleAttrs.colors as string[]) ?? [],
       activeColorEvent: (scheduleAttrs.active_color_event as string) ?? null,
       activeColorIndex: (scheduleAttrs.active_color_index as number) ?? null,
+      activeColorIndexes: (scheduleAttrs.active_color_indexes as number[]) ?? [],
       position: (scheduleAttrs.position as number) ?? null,
       currentIcon: (scheduleAttrs.icon as string) ?? null,
       currentStart: (scheduleAttrs.start_time as string) ?? null,
@@ -525,4 +529,19 @@ export function buildViewModel(hass: HomeAssistant): PanelViewModel {
     houseView,
     notes,
   };
+}
+
+/** The single lights inside a light group, or [] for a single light. Home
+ * Assistant's own list first (ZHA groups have it), then the older attribute
+ * that light groups and Hue rooms use. */
+export function groupMembers(hass: HomeAssistant | undefined, entityId: string): string[] {
+  const attributes = hass?.states[entityId]?.attributes;
+  for (const list of [attributes?.group_entities, attributes?.entity_id]) {
+    if (!Array.isArray(list)) continue;
+    const lights = list.filter(
+      (m): m is string => typeof m === "string" && m.startsWith("light.") && m !== entityId,
+    );
+    if (lights.length) return lights;
+  }
+  return [];
 }

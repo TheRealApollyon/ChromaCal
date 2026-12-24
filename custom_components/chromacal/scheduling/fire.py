@@ -19,7 +19,7 @@ lives in coordinator.py's async_recheck_color_cycle(), not here.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any
 
@@ -34,6 +34,35 @@ class FireCommand:
     domain: str
     service: str
     service_data: dict[str, Any]
+    # For a group split into color sets: (its lights, their rgb) per color.
+    # When set, these go out instead of one command for the whole group.
+    splits: tuple[tuple[tuple[str, ...], tuple[int, int, int]], ...] = ()
+
+
+def split_by_set(
+    command: FireCommand, colors: tuple[str, ...], index: int, light: LightConfig
+) -> FireCommand:
+    """Give each of the light's color sets its own color: the first set gets
+    colors[index], the next set the color after it, and so on. Unchanged
+    when every set would show the same color."""
+    by_color: dict[tuple[int, int, int], list[str]] = {}
+    for position, lights in enumerate(light.color_sets):
+        if lights:
+            rgb = hex_to_rgb(colors[(index + position) % len(colors)])
+            by_color.setdefault(rgb, []).extend(lights)
+    if len(by_color) < 2:
+        return command
+    return replace(
+        command, splits=tuple((tuple(lights), rgb) for rgb, lights in by_color.items())
+    )
+
+
+def color_signature(command: FireCommand | None) -> Any:
+    """What color a command sends, to tell whether a new one is needed.
+    None if it isn't an rgb color."""
+    if command is None or "rgb_color" not in command.service_data:
+        return None
+    return command.splits or command.service_data["rgb_color"]
 
 
 def hex_to_rgb(hex_color: str) -> tuple[int, int, int]:
@@ -53,13 +82,14 @@ def warmwhite_brightness_0_255(light: LightConfig) -> int:
 
 
 def event_color_index(
-    event_name: str, segments: list[NightSegment], now: datetime
+    event_name: str, segments: list[NightSegment], now: datetime, start: int = 0
 ) -> int | None:
     """Which of an 'event:<name>' segment's colors is live at `now` --
     the single source of truth for both build_fire_command() and the
     schedule sensor's active_color_index, so the two can't drift. None if
     no segment has that name. Looked up by name (first match), exactly
-    as the fire path does."""
+    as the fire path does. `start` is how many colors ahead this light
+    begins (LightConfig.color_offset)."""
     segment = next((s for s in segments if s.event.name == event_name), None)
     if segment is None:
         return None
@@ -68,7 +98,7 @@ def event_color_index(
         return 0
     now_hour = now.hour + now.minute / 60 + now.second / 3600
     elapsed_sec = max(0.0, (now_hour - segment.start_hour) * 3600)
-    return int(elapsed_sec // 60) % count
+    return (int(elapsed_sec // 60) + start) % count
 
 
 def build_fire_command(
@@ -131,13 +161,14 @@ def build_fire_command(
         # Elapsed-time-based color index: stateless, matches v1, but only
         # ever evaluated once per key transition here -- see module
         # docstring on why this doesn't yet produce ongoing cycling.
-        color_idx = event_color_index(event_name, segments, now) or 0
+        color_idx = event_color_index(event_name, segments, now, light.color_offset) or 0
         r, g, b = hex_to_rgb(colors[color_idx])
-        return FireCommand(
+        command = FireCommand(
             "light",
             "turn_on",
             {"rgb_color": [r, g, b], "brightness": 255, "transition": fade_in},
         )
+        return split_by_set(command, tuple(colors), color_idx, light)
 
     if key == "default":
         kelvin = (light.warmwhite_kelvin or WARMWHITE_DEFAULT_KELVIN)
