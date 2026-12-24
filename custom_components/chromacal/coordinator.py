@@ -80,7 +80,7 @@ from .const import (
 )
 from .light_order import ordered_light_subentries
 from .notes import DayNote, notes_for_date
-from .effects import effect_list, is_solid, stop_effect_name, usable_effects
+from .effects import effect_list, effect_start_data, is_solid, stop_effect_name, usable_effects
 from .groups import current_color_sets, group_members, light_name
 from .scheduling.actions import (
     EMERGENCY_TRANSITION,
@@ -1407,7 +1407,8 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
         command goes to: `light_entity` itself, or one light in its group.
         """
         if not is_solid(command):
-            return command
+            extra = effect_start_data(self.hass, target, command)
+            return dc_replace(command, service_data={**command.service_data, **extra})
         # By the override, not only the key: retries and checks have their own.
         override = self._manual_override.get(light_entity)
         must_be_plain = key.startswith(("force_white", "emergency")) or (

@@ -17,8 +17,8 @@ EVENT = "Independence Day"
 DIY = "DIY: red white blue"
 
 
-async def _setup(hass, freezer, *, platform="govee", effects=(DIY, "Rainbow"), saved=None, own=None):
-    freezer.move_to("2026-07-04 21:00:30-05:00")
+async def _setup(hass, freezer, *, platform="govee", effects=(DIY, "Rainbow"), saved=None, own=None, at="21:00:30", **config):
+    freezer.move_to(f"2026-07-04 {at}-05:00")
     await hass.config.async_set_time_zone("America/Chicago")
     hass.states.async_set("sun.sun", "below_horizon", {"next_setting": "2026-07-05T01:00:00+00:00"})
     light = er.async_get(hass).async_get_or_create("light", platform, "strip").entity_id
@@ -42,6 +42,7 @@ async def _setup(hass, freezer, *, platform="govee", effects=(DIY, "Rainbow"), s
                     "end_type": "time", "end_time": "23:00",
                     "fade_in": 30, "fade_out": 120,
                     "warmwhite_time": "22:00", "warmwhite_enabled": True,
+                    **config,
                 },
             }
         ],
@@ -196,3 +197,37 @@ def test_an_effect_is_checked_by_on_or_off_only():
     command = FireCommand("light", "turn_on", {"effect": DIY, "brightness": 255})
     assert state_matches(command, "on", 40)
     assert not state_matches(command, "off", None)
+
+
+async def test_zha_color_loop_starts_from_a_color_not_from_white(hass, freezer):
+    _, coordinator, light, on = await _setup(
+        hass, freezer, platform="zha", effects=["off", "colorloop"], saved="colorloop"
+    )
+    await coordinator.async_fire_force_white(light, duration_minutes=0)
+    assert "effect" not in on[-1].data and on[-1].data["color_temp_kelvin"]
+    await coordinator.async_resume_light(light)
+    assert on[-1].data["effect"] == "colorloop"
+    assert on[-1].data["rgb_color"] == (255, 0, 0) or on[-1].data["rgb_color"] == [255, 0, 0]
+    count = len(on)
+    await _minute(freezer, coordinator)
+    assert len(on) == count  # and it isn't restarted every minute
+
+
+@pytest.mark.parametrize(
+    ("at", "service"),
+    [("17:00:00", "turn_off"), ("19:45:00", "turn_on")],  # sunset is 20:00
+)
+async def test_stop_white_follows_the_schedule_with_an_effect_chosen(hass, freezer, at, service):
+    """Off in the daytime; warm white once the sunset fade has begun."""
+    _, coordinator, light, on = await _setup(
+        hass, freezer, platform="zha", effects=["off", "colorloop"], saved="colorloop",
+        at=at, sunset_fade_enabled=True, sunset_fade_offset_min=30,
+    )
+    calls = []
+    for name in ("turn_on", "turn_off"):
+        hass.services.async_register("light", name, lambda call: calls.append(call))
+    await coordinator.async_play_effect(light, "colorloop", 1)
+    await coordinator.async_fire_force_white(light, duration_minutes=0)
+    await coordinator.async_resume_light(light)
+    assert calls[-1].service == service
+    assert "effect" not in calls[-1].data

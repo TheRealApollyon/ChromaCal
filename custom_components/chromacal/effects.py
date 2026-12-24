@@ -42,15 +42,37 @@ def usable_effects(
 def stop_effect_name(hass: HomeAssistant, light_entity: str) -> str | None:
     """The effect to send along with a color so that a running one ends, or
     None if this light doesn't need that."""
-    registry = er.async_get(hass)
-    platforms = {
-        entry.platform if (entry := registry.async_get(light)) is not None else None
-        for light in group_members(hass, light_entity) or [light_entity]
-    }
+    platforms = _platforms(hass, light_entity)
     if len(platforms) != 1:
         return None
     name = _STOP_EFFECT_BY_PLATFORM.get(platforms.pop() or "")
     return name if name in effect_list(hass, light_entity) else None
+
+
+def _platforms(hass: HomeAssistant, light_entity: str) -> set[str | None]:
+    """The integrations behind a light, or behind the lights in a group."""
+    registry = er.async_get(hass)
+    return {
+        entry.platform if (entry := registry.async_get(light)) is not None else None
+        for light in group_members(hass, light_entity) or [light_entity]
+    }
+
+
+def effect_start_data(
+    hass: HomeAssistant, light_entity: str, command: FireCommand
+) -> dict[str, Any]:
+    """Extra data an effect needs to start properly.
+
+    ZHA's color loop only turns the hue, starting from what the bulb shows.
+    Coming from white there is no color to turn, so the bulb would just stay
+    white. It gets a full color first."""
+    if (
+        command.service_data.get("effect") == "colorloop"
+        and "rgb_color" not in command.service_data
+        and _platforms(hass, light_entity) == {"zha"}
+    ):
+        return {"rgb_color": [255, 0, 0]}
+    return {}
 
 
 def is_solid(command: FireCommand) -> bool:
