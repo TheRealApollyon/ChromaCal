@@ -27,6 +27,10 @@ from .engine import WARMWHITE_DEFAULT_KELVIN, LightConfig
 from .models import NightSegment
 
 
+# How quickly a light steps to where a running sunset fade should be.
+JOIN_FADE_SECONDS = 5
+
+
 @dataclass(frozen=True)
 class FireCommand:
     """A service call to make: domain.service(entity_id=..., **service_data)."""
@@ -65,6 +69,31 @@ def color_signature(command: FireCommand | None) -> Any:
     if command is None or "rgb_color" not in command.service_data:
         return None
     return command.splits or command.service_data["rgb_color"]
+
+
+def join_sunset_fade(
+    command: FireCommand, light: LightConfig, sunset_hour: float | None, now: datetime
+) -> tuple[FireCommand, FireCommand | None]:
+    """Join a sunset fade that has already begun: a quick step to the level
+    it would be at by now, then the rest of the way up (None once it's
+    over). Sending the whole fade again would start it over, or, on a light
+    that's already bright, do nothing you can see."""
+    sunset = sunset_hour if sunset_hour is not None else 20.0  # as get_desired_fire_key
+    now_hour = now.hour + now.minute / 60 + now.second / 3600
+    elapsed = max(0.0, (now_hour - sunset) * 3600 + light.sunset_fade_offset_min * 60)
+    duration = light.sunset_fade_duration_sec
+    remaining = round(duration - elapsed)
+    if remaining <= JOIN_FADE_SECONDS * 2:
+        return _with(command, transition=JOIN_FADE_SECONDS), None
+    level = max(1, round(command.service_data["brightness"] * elapsed / duration))
+    return (
+        _with(command, brightness=level, transition=JOIN_FADE_SECONDS),
+        _with(command, transition=remaining),
+    )
+
+
+def _with(command: FireCommand, **data: Any) -> FireCommand:
+    return replace(command, service_data={**command.service_data, **data})
 
 
 def effect_command(effect: str) -> FireCommand:

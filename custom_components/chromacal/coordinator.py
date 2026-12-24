@@ -109,7 +109,9 @@ from .scheduling.fire import (
     FireCommand,
     build_fire_command,
     color_signature,
+    JOIN_FADE_SECONDS,
     effect_command,
+    join_sunset_fade,
     event_color_index,
     hex_to_rgb,
     split_by_set,
@@ -483,6 +485,9 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
         # The second, bulb-by-bulb pass, per group.
         self._group_followup_unsub: dict[str, Callable[[], None]] = {}
         entry.async_on_unload(self._cancel_all_group_followups)
+        # The rest of a sunset fade joined partway, per light.
+        self._fade_rest_unsub: dict[str, Callable[[], None]] = {}
+        entry.async_on_unload(self._cancel_all_fade_rests)
         # Quick Controls' Test Tonight's Color -- same
         # async_track_time_interval idiom as Emergency Mode's own
         # _emergency_unsub, just keyed per-light instead of one global
@@ -1560,8 +1565,14 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
             result="pending", checked_at=None, attempts_used=0
         )
 
+        fade_ends = dt_util.utcnow() + timedelta(
+            seconds=command.service_data.get("transition", 0)
+        )
+
         async def _first_check(_now: datetime) -> None:
-            await self._run_verify_check(light_entity, light, command, light.verify_retry_count)
+            await self._run_verify_check(
+                light_entity, light, command, light.verify_retry_count, fade_ends
+            )
 
         self._verify_pending_unsub[light_entity] = async_call_later(
             self.hass, timedelta(seconds=light.verify_check_delay), _first_check
@@ -1665,18 +1676,26 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
         light: LightConfig,
         command: FireCommand,
         attempts_left: int,
+        fade_ends: datetime | None = None,
     ) -> None:
         """One verify check. On a match, records success and clears any
         stale failure notification. On a mismatch with attempts remaining,
         re-fires a short-transition retry (see build_retry_command) and
         schedules the next check VERIFY_RETRY_INTERVAL_SECONDS later. On a
         mismatch with no attempts left, notifies.
+
+        Until `fade_ends` the light is still on its way, so only on/off is
+        checked, and a retry takes the rest of the fade: a 45-minute sunset
+        fade must not jump to full brightness at its first check.
         """
+        fade_left = (fade_ends - dt_util.utcnow()).total_seconds() if fade_ends else 0
         self._verify_pending_unsub.pop(light_entity, None)  # this timer just fired
         state = self.hass.states.get(light_entity)
         attempts_used = light.verify_retry_count - attempts_left
         actual_state = state.state if state is not None else None
         actual_brightness = state.attributes.get("brightness") if state is not None else None
+        if fade_left > 0:
+            actual_brightness = None
 
         if state_matches(command, actual_state, actual_brightness):
             self._verify_state[light_entity] = VerifyState(
@@ -1707,13 +1726,17 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
             result="pending", checked_at=dt_util.now(), attempts_used=attempts_used
         )
         retry_command = build_retry_command(command)
+        if fade_left > retry_command.service_data.get("transition", 0):
+            retry_command = dc_replace(
+                command, service_data={**command.service_data, "transition": round(fade_left)}
+            )
         generation = self._fire_generation.get(light_entity, 0) + 1
         await self._call_fire_command(light_entity, light, "verify_retry", retry_command)
         if self._fire_generation.get(light_entity, 0) != generation:
             return  # a newer command went out meanwhile; this check is stale
 
         async def _next_check(_now: datetime) -> None:
-            await self._run_verify_check(light_entity, light, command, attempts_left - 1)
+            await self._run_verify_check(light_entity, light, command, attempts_left - 1, fade_ends)
 
         self._verify_pending_unsub[light_entity] = async_call_later(
             self.hass, timedelta(seconds=VERIFY_RETRY_INTERVAL_SECONDS), _next_check
@@ -1970,7 +1993,7 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
                     continue
 
                 command = build_fire_command(desired_key, light, segments, now)
-                if command is not None and was_overridden:
+                if command is not None and was_overridden and desired_key != "sunset_fade":
                     # Coming back from Force White, Emergency, a Color
                     # Override or Test Tonight: change over in a few seconds
                     # instead of replaying the evening's fade-in (120 s on
@@ -1987,6 +2010,9 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
                     self._last_fired_rgb_color.pop(light_entity, None)
 
                 if command is None:
+                    continue
+                if desired_key == "sunset_fade":
+                    await self._join_sunset_fade(light_entity, light, command, sunset_hour, now)
                     continue
                 await self._call_fire_command_verified(light_entity, light, desired_key, command)
             except Exception:
@@ -2316,6 +2342,44 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
                 await self.async_force_fire([light_entity])
 
         async_call_later(self.hass, timedelta(minutes=duration_minutes), _resume)
+
+    def _cancel_all_fade_rests(self) -> None:
+        for light_entity in list(self._fade_rest_unsub):
+            self._fade_rest_unsub.pop(light_entity)()
+
+    async def _join_sunset_fade(
+        self,
+        light_entity: str,
+        light: LightConfig,
+        command: FireCommand,
+        sunset_hour: float | None,
+        now: datetime,
+    ) -> None:
+        """Pick up the sunset fade where it should be by now (after Force
+        White, or Catch Up)."""
+        step, rest = join_sunset_fade(command, light, sunset_hour, now)
+        if rest is None:
+            await self._call_fire_command_verified(light_entity, light, "sunset_fade", step)
+            return
+        if (unsub := self._fade_rest_unsub.pop(light_entity, None)) is not None:
+            unsub()
+        # An older command's check must not undo this one.
+        self._cancel_pending_verify(light_entity)
+        self._cancel_pending_verify_off(light_entity)
+        self._verify_state.pop(light_entity, None)
+        generation = self._fire_generation.get(light_entity, 0) + 1
+
+        async def _rest(_now: datetime) -> None:
+            self._fade_rest_unsub.pop(light_entity, None)
+            if self._fire_generation.get(light_entity, 0) == generation:
+                await self._call_fire_command_verified(light_entity, light, "sunset_fade", rest)
+
+        # If the step can't be sent, the rest still goes out (and has its own
+        # resends).
+        self._fade_rest_unsub[light_entity] = async_call_later(
+            self.hass, timedelta(seconds=JOIN_FADE_SECONDS + 1), _rest
+        )
+        await self._call_fire_command(light_entity, light, "sunset_fade", step)
 
     def _cancel_all_group_followups(self) -> None:
         for light_entity in list(self._group_followup_unsub):
