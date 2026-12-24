@@ -62,7 +62,7 @@ Every light has one-tap controls in the panel:
 
 ### House View
 
-Optionally add a photo or floor plan (2D) or a 3D model of your house, drop markers on it, and assign each marker to a light. The markers glow in that light's live color, and in 3D, a marker placed on a lantern or lamp shade makes the fixture itself glow. Drag markers to move them, size them, duplicate them, and point at a row to find its marker. You can upload several pictures and models, like one for outside and one for inside, and each keeps its own markers. Show a 2D picture or a 3D model; the 2D/3D buttons only switch the screen you're on, so a wall tablet can stay on 3D while your phone shows 2D. The **Help** button in House View walks through all of this.
+Optionally add a photo or floor plan (2D) or a 3D model of your house, then choose a light and click every spot where it shines. The markers glow in that light's live color, and in 3D, a marker placed on a lantern or lamp shade makes the fixture itself glow. Drag markers to move them, size them, duplicate them, and point at a row to find its markers. Markers for the same light share one row, so you can give them all another light or remove them together. You can upload several pictures and models, like one for outside and one for inside, and each keeps its own markers. Show a 2D picture or a 3D model; the 2D/3D buttons only switch the screen you're on, so a wall tablet can stay on 3D while your phone shows 2D. The **Help** button in House View walks through all of this.
 
 #### Getting your house into ChromaCal
 
@@ -73,7 +73,7 @@ Optionally add a photo or floor plan (2D) or a 3D model of your house, drop mark
      - **Blender, SketchUp, Home Designer** and similar: export as glTF Binary `.glb`.
      - **Phone 3D scans** (Polycam and similar) work too, but a scan is one solid piece, so lights show as dots instead of the fixture glowing.
 2. **Upload it.** In House View, click **Upload** and pick the file (up to 50 MB each, 250 MB for all uploads together). Please don't put it in `config/www/`: Home Assistant serves that folder to anyone who can reach your HA address, **without a login**. If you already have a picture or model there, House View shows a warning with a **Make it private** button that copies it into private storage, then a **Remove the public copy** button that deletes the original from `www` (only if it's exactly the same as the private copy).
-3. **Place your lights.** Click where each light is, then pick the light below. In 3D, click right on a lantern, lamp shade or path light so the fixture glows.
+3. **Place your lights.** Pick a light next to **Placing**, then click each spot where it shines. In 3D, click right on a lantern, lamp shade or path light so the fixture glows.
 
 No naming or labeling is needed in the model: ChromaCal lights up whatever small part you click (a lantern, a shade), and gives larger parts like walls and windows a dot instead.
 

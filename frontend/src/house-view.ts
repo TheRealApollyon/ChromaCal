@@ -36,6 +36,7 @@
 
 import { LitElement, html, css, nothing, type PropertyValues } from "lit";
 import { customElement, property, state, query } from "lit/decorators.js";
+import { repeat } from "lit/directives/repeat.js";
 
 import type { HomeAssistant } from "./types";
 import type { HouseViewMarker, HouseViewModel, LightCardModel } from "./grouping";
@@ -75,6 +76,8 @@ const UPLOAD_URL = "/api/chromacal/house_files";
 const REMOVE_WWW_ORIGINAL_URL = "/api/chromacal/house_files_remove_www_original";
 /** Which view (2D or 3D) this browser shows -- each screen keeps its own. */
 const VIEW_MODE_STORAGE_KEY = "chromacal-house-view-mode";
+/** The light new markers get, remembered in this browser. */
+const PLACE_LIGHT_STORAGE_KEY = "chromacal-house-view-place-light";
 const UPLOAD_PATH = /^\/api\/chromacal\/house_files\/[a-z0-9][a-z0-9._-]{0,79}$/;
 const UPLOAD_ACCEPT = { "2d": ".png,.jpg,.jpeg,.webp,.gif", "3d": ".glb" } as const;
 
@@ -93,6 +96,12 @@ const CAMERA_STORAGE_PREFIX = "chromacal-house-view-camera:";
 interface SavedCamera {
   position: [number, number, number];
   target: [number, number, number];
+}
+
+/** The markers that show the same light ("" = none chosen yet). */
+interface MarkerGroup {
+  key: string;
+  rows: { marker: HouseViewMarker; index: number }[];
 }
 
 @customElement("chromacal-house-view")
@@ -149,8 +158,13 @@ export class ChromaCalHouseView extends LitElement {
   /** A private file loaded as a blob: URL, and which path it's for. */
   @state() private _blobSrc: { path: string; url: string } | null = null;
   private _blobLoading: string | null = null;
-  /** The row the pointer is over, and the marker last clicked in the view. */
-  @state() private _hoverId: string | null = null;
+  /** The light chosen under "Placing" for new markers ("" = choose later),
+   * or null if none was ever chosen in this browser. */
+  @state() private _placeChoice: string | null = null;
+  /** Lights whose group of rows is open, by entity id ("" = no light yet). */
+  @state() private _openGroups: ReadonlySet<string> = new Set();
+  /** The markers of the row the pointer is over, and the marker last clicked in the view. */
+  @state() private _hoverIds: string[] = [];
   @state() private _pickedId: string | null = null;
   /** While dragging: the part under the pointer (null = none), or
    * undefined before the pointer has moved. */
@@ -163,6 +177,7 @@ export class ChromaCalHouseView extends LitElement {
     try {
       const saved = localStorage.getItem(VIEW_MODE_STORAGE_KEY);
       this._localMode = saved === "2d" || saved === "3d" ? saved : null;
+      this._placeChoice = localStorage.getItem(PLACE_LIGHT_STORAGE_KEY);
     } catch {
       this._localMode = null; // storage blocked: follow the saved default
     }
@@ -452,6 +467,23 @@ export class ChromaCalHouseView extends LitElement {
     this._callService("set_house_view", copyMarkersFrom ? { mode, path, copy_markers_from: copyMarkersFrom } : { mode, path });
   }
 
+  /** The light a new marker gets: the last one chosen, else the only light
+   * set up in ChromaCal, else none (pick it in the list afterwards). */
+  private get _placeLight(): string {
+    const choice = this._placeChoice;
+    if (choice === "" || (choice && this.hass?.states[choice])) return choice;
+    return this.lights.length === 1 ? this.lights[0].lightEntity : "";
+  }
+
+  private _onPlaceLight(e: Event): void {
+    this._placeChoice = (e.target as HTMLSelectElement).value;
+    try {
+      localStorage.setItem(PLACE_LIGHT_STORAGE_KEY, this._placeChoice);
+    } catch {
+      // see _switchView
+    }
+  }
+
   private _addMarker(
     mode: "2d" | "3d",
     x: number,
@@ -504,13 +536,16 @@ export class ChromaCalHouseView extends LitElement {
   // Hovering a row makes its marker pulse in the view (through walls in
   // 3D); clicking a marker in the view highlights and scrolls to its row.
 
-  /** The marker to point out: the row under the pointer, else the one picked in the view. */
-  private get _highlightId(): string | null {
-    return this._hoverId ?? this._pickedId;
+  /** Whether to point this marker out: its row (or its light's row) is under
+   * the pointer, else it's the one picked in the view. */
+  private _isHighlighted(id: string): boolean {
+    return this._hoverIds.length ? this._hoverIds.includes(id) : id === this._pickedId;
   }
 
   private _pickMarker(id: string): void {
     this._pickedId = id;
+    const marker = this.model.markers.find((m) => m.id === id);
+    if (marker) this._setGroupOpen(marker.lightEntity ?? "", true); // its row may be folded away
     this.updateComplete.then(() =>
       this.renderRoot.querySelector(`.hv-marker-item[data-marker-id="${id}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" }),
     );
@@ -519,13 +554,13 @@ export class ChromaCalHouseView extends LitElement {
   /** Per frame: the highlighted 3D marker shows its dot on top of
    * everything, pulsing; the rest go back to normal. */
   private _applyHighlight3d(time: number): void {
-    const target = this._highlightId;
     for (const [id, mesh] of this._markerMeshes) {
       const mat = mesh.material as THREE.MeshBasicMaterial;
       const base = (mesh.userData.baseScale as number | undefined) ?? mesh.scale.x;
       const live = (mesh.userData.liveColor as string | undefined) ?? "#888";
       const lit = this._litParts.get(id);
-      if (id === target && this._drag3dId !== id) {
+      const highlighted = this._isHighlighted(id);
+      if (highlighted && this._drag3dId !== id) {
         // Flash between the light's color and white so it stands out
         // even among markers of the same color.
         const beat = 0.5 + 0.5 * Math.sin(time / 150);
@@ -549,18 +584,18 @@ export class ChromaCalHouseView extends LitElement {
         mesh.scale.setScalar(base);
         if (this._drag3dId !== id) mesh.visible = !this._litParts.has(id);
       }
-      mesh.userData.highlighted = id === target;
+      mesh.userData.highlighted = highlighted;
     }
   }
 
-  private _assignMarker(markerId: string, lightEntity: string): void {
+  private _assignMarker(markerId: string | string[], lightEntity: string): void {
     this._callService("assign_house_marker", {
       marker_id: markerId,
       light_entity: lightEntity || undefined,
     });
   }
 
-  private _removeMarker(markerId: string): void {
+  private _removeMarker(markerId: string | string[]): void {
     this._callService("remove_house_marker", { marker_id: markerId });
   }
 
@@ -658,7 +693,7 @@ export class ChromaCalHouseView extends LitElement {
     const x = (e.clientX - rect.left) / rect.width;
     const y = (e.clientY - rect.top) / rect.height;
     if (x < 0 || x > 1 || y < 0 || y > 1) return; // clicked the letterboxed area
-    this._addMarker("2d", x, y, null);
+    this._addMarker("2d", x, y, null, { lightEntity: this._placeLight || null });
   }
 
   private _onImageError(): void {
@@ -944,7 +979,10 @@ export class ChromaCalHouseView extends LitElement {
     const hit = this._raycaster!.intersectObject(this._model3d, true)[0];
     if (!hit) return;
     const p = hit.point;
-    this._addMarker("3d", p.x, p.y, p.z, { part: this._litPartPath(hit.object) });
+    this._addMarker("3d", p.x, p.y, p.z, {
+      part: this._litPartPath(hit.object),
+      lightEntity: this._placeLight || null,
+    });
   }
 
   /** Reconciles marker meshes against `this.model.markers` -- called
@@ -1108,7 +1146,92 @@ export class ChromaCalHouseView extends LitElement {
     if (!markers.length) return this._renderCopyOffer();
     return html`
       <div class="hv-list">
-        ${markers.map((marker, i) => this._renderMarkerRow(marker, i))}
+        ${repeat(this._markerGroups(markers), (group) => group.key, (group) => this._renderMarkerGroup(group))}
+      </div>
+    `;
+  }
+
+  /** The markers by light, in the order the lights first appear. Each keeps
+   * its own number, so removing or regrouping one doesn't look like a mix-up.
+   * The list is keyed (repeat) for the same reason: without it, a row that
+   * moves away leaves its dropdown, still showing its light, to the next row. */
+  private _markerGroups(markers: HouseViewMarker[]): MarkerGroup[] {
+    const groups = new Map<string, MarkerGroup>();
+    markers.forEach((marker, index) => {
+      const key = marker.lightEntity ?? "";
+      const group = groups.get(key) ?? { key, rows: [] };
+      group.rows.push({ marker, index });
+      groups.set(key, group);
+    });
+    return [...groups.values()];
+  }
+
+  private _setGroupOpen(key: string, open: boolean): void {
+    if (this._openGroups.has(key) === open) return;
+    const next = new Set(this._openGroups);
+    if (open) next.add(key);
+    else next.delete(key);
+    this._openGroups = next;
+  }
+
+  private _assignGroup(group: MarkerGroup, e: Event): void {
+    const light = (e.target as HTMLSelectElement).value;
+    this._setGroupOpen(light, true); // stay open under the new light
+    this._assignMarker(group.rows.map((r) => r.marker.id), light);
+  }
+
+  private _removeGroup(group: MarkerGroup): void {
+    const count = group.rows.length;
+    const name = this._markerLightName(group.rows[0].marker);
+    if (!confirm(`Remove all ${count} markers for ${name}? The light itself isn't changed.`)) return;
+    this._hoverIds = [];
+    this._removeMarker(group.rows.map((r) => r.marker.id));
+  }
+
+  /** One light: a single marker is just its row; several fold into one row
+   * that opens to show each. */
+  private _renderMarkerGroup(group: MarkerGroup) {
+    const [first] = group.rows;
+    if (group.rows.length === 1) return this._renderMarkerRow(first.marker, first.index);
+    const ids = group.rows.map((r) => r.marker.id);
+    const open = this._openGroups.has(group.key);
+    const { color } = liveMarkerColor(this.hass, first.marker.lightEntity);
+    const name = this._markerLightName(first.marker);
+    return html`
+      <div class="hv-group">
+        <div
+          class="hv-group-head ${!open && ids.some((id) => this._isHighlighted(id)) ? "highlight" : ""}"
+          @mouseenter=${() => (this._hoverIds = ids)}
+          @mouseleave=${() => (this._hoverIds = [])}
+        >
+          <button
+            class="hv-group-toggle"
+            aria-expanded=${open ? "true" : "false"}
+            title="${open ? "Hide" : "Show"} each marker"
+            @click=${() => this._setGroupOpen(group.key, !open)}
+          >
+            <span class="hv-group-arrow">${open ? "▼" : "▶"}</span>
+            <span class="hv-marker-dot" style="background:${color}"></span>
+            <span class="hv-group-name">${name}</span>
+            <span class="hv-group-count">${ids.length} markers</span>
+          </button>
+          ${this._canEdit
+            ? html`<button class="control-btn" @click=${() => this._removeGroup(group)}>Remove all</button>`
+            : nothing}
+        </div>
+        ${open
+          ? html`<div class="hv-group-rows">
+              ${this._canEdit
+                ? html`<label class="hv-group-all">
+                    <span>Change all ${ids.length} to</span>
+                    <select @change=${(e: Event) => this._assignGroup(group, e)}>
+                      ${this._renderLightOptions(first.marker.lightEntity)}
+                    </select>
+                  </label>`
+                : nothing}
+              ${repeat(group.rows, (r) => r.marker.id, (r) => this._renderMarkerRow(r.marker, r.index))}
+            </div>`
+          : nothing}
       </div>
     `;
   }
@@ -1140,13 +1263,13 @@ export class ChromaCalHouseView extends LitElement {
     const { color } = liveMarkerColor(this.hass, marker.lightEntity);
     return html`
       <div
-        class="hv-marker-item ${this._highlightId === marker.id ? "highlight" : ""}"
+        class="hv-marker-item ${this._isHighlighted(marker.id) ? "highlight" : ""}"
         data-marker-id=${marker.id}
         title="Point at this row to find its marker in the view"
-        @mouseenter=${() => (this._hoverId = marker.id)}
-        @mouseleave=${() => (this._hoverId = null)}
-        @focusin=${() => (this._hoverId = marker.id)}
-        @focusout=${() => (this._hoverId = null)}
+        @mouseenter=${() => (this._hoverIds = [marker.id])}
+        @mouseleave=${() => (this._hoverIds = [])}
+        @focusin=${() => (this._hoverIds = [marker.id])}
+        @focusout=${() => (this._hoverIds = [])}
       >
         <span class="hv-marker-num">${index + 1}</span>
         <div class="hv-marker-dot" style="background:${color}"></div>
@@ -1156,7 +1279,7 @@ export class ChromaCalHouseView extends LitElement {
   }
 
   private _markerLightName(marker: HouseViewMarker): string {
-    if (marker.lightEntity === null) return "Unassigned";
+    if (marker.lightEntity === null) return "No light chosen yet";
     return (
       this.lights.find((l) => l.lightEntity === marker.lightEntity)?.lightName ??
       this._friendlyName(marker.lightEntity)
@@ -1190,16 +1313,14 @@ export class ChromaCalHouseView extends LitElement {
     return members.filter((m): m is string => typeof m === "string" && m.startsWith("light.") && m !== entityId);
   }
 
-  private _renderMarkerControls(marker: HouseViewMarker) {
+  /** Every light a marker can show, for a <select>. */
+  private _renderLightOptions(selected: string | null, none = "-- Select light --") {
     return html`
-        <select
-          @change=${(e: Event) => this._assignMarker(marker.id, (e.target as HTMLSelectElement).value)}
-        >
-          <option value="" ?selected=${marker.lightEntity === null}>-- Select light --</option>
+          <option value="" ?selected=${!selected}>${none}</option>
           ${this.lights.map((light) => {
             const members = this._groupMembers(light.lightEntity);
             const groupOption = html`
-              <option value=${light.lightEntity} ?selected=${marker.lightEntity === light.lightEntity}>
+              <option value=${light.lightEntity} ?selected=${selected === light.lightEntity}>
                 ${light.lightName}${members.length ? " (whole group)" : ""}
               </option>
             `;
@@ -1209,7 +1330,7 @@ export class ChromaCalHouseView extends LitElement {
                 ${groupOption}
                 ${members.map(
                   (member) => html`
-                    <option value=${member} ?selected=${marker.lightEntity === member}>
+                    <option value=${member} ?selected=${selected === member}>
                       ${this._friendlyName(member)}
                     </option>
                   `,
@@ -1224,12 +1345,22 @@ export class ChromaCalHouseView extends LitElement {
               <optgroup label="Other lights">
                 ${others.map(
                   (id) => html`
-                    <option value=${id} ?selected=${marker.lightEntity === id}>${this._friendlyName(id)}</option>
+                    <option value=${id} ?selected=${selected === id}>${this._friendlyName(id)}</option>
                   `,
                 )}
               </optgroup>
             `;
           })()}
+    `;
+  }
+
+  private _renderMarkerControls(marker: HouseViewMarker) {
+    return html`
+        <select
+          aria-label="Light for this marker"
+          @change=${(e: Event) => this._assignMarker(marker.id, (e.target as HTMLSelectElement).value)}
+        >
+          ${this._renderLightOptions(marker.lightEntity)}
         </select>
         <label class="hv-size" title="Marker size">
           <span>Size</span>
@@ -1334,7 +1465,7 @@ export class ChromaCalHouseView extends LitElement {
                     <div
                       class="hv-marker ${marker.lightEntity === null ? "unassigned" : ""} ${this._canEdit
                         ? "draggable"
-                        : ""} ${this._dragging?.id === marker.id ? "dragging" : ""} ${this._highlightId === marker.id
+                        : ""} ${this._dragging?.id === marker.id ? "dragging" : ""} ${this._isHighlighted(marker.id)
                         ? "highlight"
                         : ""}"
                       style="left:${pos.x * 100}%;top:${pos.y * 100}%;width:clamp(6px, ${width}%, 160px);background:${color};color:${color}"
@@ -1356,12 +1487,19 @@ export class ChromaCalHouseView extends LitElement {
       ${this._canEdit ? this._renderSetupControls() : nothing}
       ${this._loadError ? html`<p class="hv-error">${this._loadError}</p>` : nothing}
 
+      ${this._path && this._canEdit
+        ? html`<label class="hv-placing">
+            <span>Placing</span>
+            <select @change=${this._onPlaceLight}>
+              ${this._renderLightOptions(this._placeLight, "Choose the light later")}
+            </select>
+          </label>`
+        : nothing}
       ${this._renderViewer()}
       ${this._path && this._canEdit
         ? html`<p class="hv-hint">
-            💡 Click anywhere on the image/model above to drop a marker, then pick which light it
-            represents below. Drag a marker to move it, and use Size to make it bigger or smaller.
-            Markers glow with that light's live color.
+            💡 Pick a light next to <b>Placing</b>, then click each spot on the picture or model where it
+            shines. Drag a marker to move it. Markers glow with that light's live color.
           </p>`
         : nothing}
       ${this._renderMarkerList()}
@@ -1542,14 +1680,21 @@ export class ChromaCalHouseView extends LitElement {
 
           <h4>3. Place your lights</h4>
           <ul>
-            <li>Click (or tap) where a light is to drop a marker, then pick which light it is below.</li>
+            <li>
+              Pick a light next to <b>Placing</b>, then click (or tap) every spot where it shines. Then pick the
+              next light and do the same.
+            </li>
             <li>
               In 3D, click right on a lantern, lamp shade or path light and the fixture itself glows with
               the light's color. Walls and windows get a dot instead.
             </li>
             <li>Drag a marker to move it. Size changes how big it is; <b>Use for all</b> copies that size to every marker.</li>
             <li><b>Duplicate</b> adds another marker like this one beside it -- handy for a row of path lights.</li>
-            <li>Point at a row to make its marker flash, or click a marker to jump to its row.</li>
+            <li>
+              Markers for the same light share one row. Click it to see each marker or give them all another
+              light, or press <b>Remove all</b> to start that light over.
+            </li>
+            <li>Point at a row to make its markers flash, or click a marker to jump to its row.</li>
           </ul>
 
           <h4>Tips</h4>
@@ -1927,6 +2072,84 @@ export class ChromaCalHouseView extends LitElement {
       gap: 10px;
     }
 
+    .hv-placing,
+    .hv-group-all {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 13px;
+      color: var(--cc-text);
+    }
+
+    .hv-placing {
+      margin: 10px 0;
+    }
+
+    .hv-placing select,
+    .hv-group-all select {
+      flex: 1 1 auto;
+      min-width: 0;
+      padding: 8px;
+      border-radius: var(--cc-radius, 8px);
+      border: 1px solid var(--cc-border);
+      background: var(--cc-s2);
+      color: var(--cc-text);
+    }
+
+    .hv-group-head {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      border-radius: var(--cc-radius, 8px);
+    }
+
+    .hv-group-head.highlight {
+      background: var(--cc-s2);
+      outline: 1px solid var(--cc-accent);
+    }
+
+    .hv-group-toggle {
+      flex: 1 1 auto;
+      min-width: 0;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 4px;
+      border: none;
+      background: none;
+      color: var(--cc-text);
+      font: inherit;
+      font-size: 13px;
+      text-align: left;
+      cursor: pointer;
+    }
+
+    .hv-group-arrow {
+      font-size: 10px;
+      width: 1.6em;
+      text-align: right;
+      color: var(--cc-muted);
+    }
+
+    .hv-group-name {
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+
+    .hv-group-count {
+      color: var(--cc-muted);
+      white-space: nowrap;
+    }
+
+    .hv-group-rows {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin: 4px 0 10px 10px;
+      padding-left: 10px;
+      border-left: 2px solid var(--cc-border);
+    }
+
     .hv-marker-dot {
       width: 14px;
       height: 14px;
@@ -1974,6 +2197,13 @@ export class ChromaCalHouseView extends LitElement {
 
       .hv-marker-item select {
         flex: 1 1 calc(100% - 60px);
+      }
+
+      /* No indent: a row's buttons need the full width to stay on one line. */
+      .hv-group-rows {
+        margin-left: 0;
+        padding-left: 0;
+        border-left: none;
       }
 
       .hv-size > span {

@@ -968,10 +968,10 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
         await self.async_refresh()  # same reasoning as async_set_permanent_skip above
 
     async def async_assign_house_marker(
-        self, marker_id: str, light_entity: str | None
+        self, marker_id: str | list[str], light_entity: str | None
     ) -> None:
         """Assign (or, if light_entity is None, clear) which light a
-        marker represents -- matches v1's assignMarkerLight(). Silently a
+        marker (or each of several, in one save) represents -- matches v1's assignMarkerLight(). Silently a
         no-op for an unknown marker_id, same idiom as
         async_reset_color_override's pop(..., None) above (e.g. a second,
         racing removal).
@@ -992,8 +992,9 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
         length differs), `remove` rebuilds the whole list (length differs
         again) -- only an in-place same-length, same-identity mutation is
         invisible to that check."""
+        ids = {marker_id} if isinstance(marker_id, str) else set(marker_id)
         self.house_view_markers = [
-            {**marker, "light_entity": light_entity} if marker["id"] == marker_id else marker
+            {**marker, "light_entity": light_entity} if marker["id"] in ids else marker
             for marker in self.house_view_markers
         ]
         self._persist_house_view()
@@ -1028,10 +1029,11 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
         self._persist_house_view()
         await self.async_refresh()  # same reasoning as async_set_permanent_skip above
 
-    async def async_remove_house_marker(self, marker_id: str) -> None:
-        """Matches v1's removeMarker()."""
+    async def async_remove_house_marker(self, marker_id: str | list[str]) -> None:
+        """Remove one marker, or several in one save."""
+        ids = {marker_id} if isinstance(marker_id, str) else set(marker_id)
         self.house_view_markers = [
-            marker for marker in self.house_view_markers if marker["id"] != marker_id
+            marker for marker in self.house_view_markers if marker["id"] not in ids
         ]
         self._persist_house_view()
         await self.async_refresh()  # same reasoning as async_set_permanent_skip above
