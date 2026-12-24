@@ -3,6 +3,7 @@ switch + Today's Note sensor that show it."""
 
 from __future__ import annotations
 
+import re
 from datetime import date
 
 from homeassistant.helpers import entity_registry as er
@@ -10,6 +11,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.chromacal.const import DOMAIN
 from custom_components.chromacal.notes import (
+    DAILY_NOTE_SOURCES,
     DAILY_NOTES,
     EVENT_NOTES,
     MAX_NOTE_LENGTH,
@@ -71,11 +73,40 @@ def test_every_note_has_a_source():
         assert sources and all(url.startswith("https://") for url in sources)
 
 
+def test_every_daily_note_has_its_own_source():
+    assert set(DAILY_NOTE_SOURCES) == set(DAILY_NOTES)
+    for name, daily in DAILY_NOTES.items():
+        sources = DAILY_NOTE_SOURCES[name]
+        assert len(sources) == len(daily) == len(set(daily)) == len(set(sources))
+        assert all(url.startswith("https://") for url in sources)
+
+
+def test_black_history_month_has_a_note_for_each_day():
+    (event,) = (e for e in calendars.US_HOLIDAYS if e.name == "Black History Month")
+
+    def note(year: int, day: int) -> str:
+        return notes_for_date(date(year, 2, day), [event])[0].text
+
+    assert len({note(2027, day) for day in range(1, 29)}) == 28
+    # Notes written for a date in February have to land on it.
+    for day, words in {1: "Greensboro", 3: "15th Amendment", 4: "Rosa Parks", 12: "NAACP",
+                       14: "Frederick Douglass", 18: "Toni Morrison", 22: "Lewis Latimer",
+                       23: "Du Bois", 25: "Hiram Revels", 27: "Marian Anderson"}.items():
+        assert words in note(2027, day)
+
+
+def test_every_february_event_has_a_note():
+    events = [e for cal in calendars.REGION_CALENDARS.values() for e in cal or ()]
+    february = {e.name for e in [*events, *calendars.US_HOLIDAYS, *calendars.GLOBAL_FLOATING] if e.month == 2}
+    assert february <= set(EVENT_NOTES)
+
+
 def test_every_note_fits_in_a_sensor_state():
     for text in _all_texts():
         assert 0 < len(text) <= MAX_NOTE_LENGTH, text
         assert text == text.strip()
         assert "colour" not in text.lower()
+        assert "  " not in text and not re.search(r"\w- ", text), text  # a line break gone wrong
 
 
 def test_daily_notes_never_run_past_their_observance():
