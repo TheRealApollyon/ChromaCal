@@ -338,6 +338,10 @@ ATTR_SIZE = "size"
 # model's root, e.g. "0/12/3". None means the marker is drawn as a dot.
 ATTR_PART = "part"
 ATTR_ALSO_AT = "also_at"
+# A line on a 2D picture (a roofline) instead of a dot: its corners as
+# [x, y] shares of the picture. x/y stay the first corner, so an older
+# version shows the marker as a dot there.
+ATTR_POINTS = "points"
 # A marker's size is a multiplier of the default dot (1.0), which is
 # itself scaled to the picture or model, so the same setting looks the
 # same on any house file.

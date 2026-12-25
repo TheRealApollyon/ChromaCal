@@ -1016,6 +1016,7 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
         light_entity: str | None = None,
         part: str | None = None,
         also_at: Iterable[dict[str, Any]] = (),
+        points: list[list[float]] | None = None,
     ) -> None:
         """Drop a new, unassigned marker -- matches v1's addMarker(). Uses
         a generated id rather than list position -- see
@@ -1032,6 +1033,12 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
         than leaving it as the one remaining spot in this codebase
         relying on it."""
         file = self.house_view_paths[mode]
+        if points:
+            # One line, not several spots: it starts at its first corner.
+            if mode != "2d" or part is not None or also_at:
+                raise ServiceValidationError("Lines can only be drawn on a 2D picture.")
+            x, y = points[0]
+            z = None
         spots = [{"x": x, "y": y, "z": z, "part": part}, *also_at]
         self._check_marker_room(
             sum(m["mode"] == mode and m["file"] == file for m in self.house_view_markers),
@@ -1054,6 +1061,8 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
                 new_marker["size"] = size
             if spot.get("part") is not None:
                 new_marker["part"] = spot["part"]
+            if points:
+                new_marker["points"] = points
             added.append(new_marker)
         self.house_view_markers = [*self.house_view_markers, *added]
         self._persist_house_view()
@@ -1092,17 +1101,28 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
         self._persist_house_view()
         await self.async_refresh()  # same reasoning as async_set_permanent_skip above
 
-    async def async_update_house_marker(self, marker_id: str, changes: dict[str, float]) -> None:
+    async def async_update_house_marker(self, marker_id: str, changes: dict[str, Any]) -> None:
         """Move a placed marker (x/y, plus z in 3D) and/or change its size,
         so a marker dropped slightly off can be dragged into place instead
         of removed and re-placed. Only the keys given change. A no-op for
         an unknown marker_id, like assign. Builds new dicts for the same
         reason as async_assign_house_marker."""
         allowed = {key: value for key, value in changes.items() if key in ("x", "y", "z", "size", "part")}
-        if not allowed:
+        points = changes.get("points")
+        if not allowed and not points:
             return
+
+        def _changed(marker: dict[str, Any]) -> dict[str, Any]:
+            if "points" not in marker:
+                return {**marker, **allowed}  # a dot stays a dot
+            # A line moves only by its corners, so x/y can't drift off it.
+            changed = {**marker, "size": allowed["size"]} if "size" in allowed else dict(marker)
+            if points:
+                changed.update(points=points, x=points[0][0], y=points[0][1])
+            return changed
+
         self.house_view_markers = [
-            {**marker, **allowed} if marker["id"] == marker_id else marker
+            _changed(marker) if marker["id"] == marker_id else marker
             for marker in self.house_view_markers
         ]
         self._persist_house_view()

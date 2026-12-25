@@ -238,7 +238,12 @@ export interface HouseViewMarker {
   size: number;
   /** 3D only: the model part this marker lights up, or null for a dot. */
   part: string | null;
+  /** 2D only: the corners of a line (a roofline), or null for a dot. */
+  points: LinePoint[] | null;
 }
+
+/** One corner of a line, as shares of the picture's width and height. */
+export type LinePoint = [number, number];
 
 /** The wire shape of one entry in the House View sensor's `markers`
  * attribute -- see sensor.py's ChromaCalHouseViewSensor. */
@@ -251,6 +256,7 @@ interface RawHouseViewMarker {
   light_entity: string | null;
   size?: number;
   part?: string | null;
+  points?: LinePoint[];
 }
 
 export interface HouseViewModel {
@@ -526,6 +532,7 @@ export function buildViewModel(hass: HomeAssistant): PanelViewModel {
       lightEntity: m.light_entity,
       size: typeof m.size === "number" && m.size > 0 ? m.size : 1,
       part: typeof m.part === "string" ? m.part : null,
+      points: Array.isArray(m.points) && m.points.length > 1 ? m.points : null,
     })),
   };
 

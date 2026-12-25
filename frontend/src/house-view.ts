@@ -34,12 +34,12 @@
  *   CONF_HOUSE_VIEW_MARKERS docstring for why.
  */
 
-import { LitElement, html, css, nothing, type PropertyValues } from "lit";
+import { LitElement, html, svg, css, nothing, type PropertyValues } from "lit";
 import { customElement, property, state, query } from "lit/decorators.js";
 import { repeat } from "lit/directives/repeat.js";
 
 import type { HomeAssistant } from "./types";
-import { groupMembers, type HouseViewMarker, type HouseViewModel, type LightCardModel } from "./grouping";
+import { groupMembers, type HouseViewMarker, type HouseViewModel, type LightCardModel, type LinePoint } from "./grouping";
 
 // Type-only -- erased at compile time, so this costs nothing at runtime
 // and doesn't defeat the point of the dynamic import() below. The actual
@@ -73,6 +73,10 @@ function liveMarkerColor(hass: HomeAssistant, lightEntity: string | null): { col
  * so a marker looks the same on any file instead of a fixed size that is
  * huge on a small model or invisible on a large one. */
 const MARKER_2D_WIDTH_PCT = 2.2;
+/** A line's default thickness, as a share of the picture's width. */
+const LINE_WIDTH_PCT = 0.6;
+/** Same limit as MAX_LINE_POINTS in validation.py. */
+const MAX_LINE_POINTS = 30;
 const MARKER_3D_RADIUS_SHARE = 0.0065;
 /** A part lights up only if it's at most this share of the model's size:
  * a lantern or lamp shade does, a wall or a one-piece model doesn't. */
@@ -118,6 +122,29 @@ interface SavedCamera {
   target: [number, number, number];
 }
 
+/** A line being dragged: one corner, or all of it (corner null). */
+interface LineDrag {
+  id: string;
+  corner: number | null;
+  start: LinePoint;
+  from: LinePoint[];
+  points: LinePoint[];
+}
+
+const clampShare = (v: number) => Math.min(1, Math.max(0, v));
+/** Four decimals is finer than a pixel, and keeps the saved list short. */
+const roundShare = (v: number) => Math.round(v * 1e4) / 1e4;
+/** The whole line moved, stopping where a corner meets the picture's edge. */
+function shiftLine(points: LinePoint[], dx: number, dy: number): LinePoint[] {
+  const limit = (d: number, axis: 0 | 1) => {
+    const all = points.map((p) => p[axis]);
+    return Math.min(1 - Math.max(...all), Math.max(-Math.min(...all), d));
+  };
+  const [x, y] = [limit(dx, 0), limit(dy, 1)];
+  return points.map((p) => [roundShare(p[0] + x), roundShare(p[1] + y)]);
+}
+const samePoints = (a: LinePoint[] | null, b: LinePoint[]) => JSON.stringify(a) === JSON.stringify(b);
+
 /** The markers that show the same light ("" = none chosen yet). */
 interface MarkerGroup {
   key: string;
@@ -138,6 +165,11 @@ export class ChromaCalHouseView extends LitElement {
   /** Where a marker was dropped, shown until the saved position comes
    * back through hass (avoids it jumping back for a moment). */
   @state() private _movedTo: Record<string, MarkerPos> = {};
+  /** The corners clicked so far while drawing a line; null = not drawing. */
+  @state() private _drawing: LinePoint[] | null = null;
+  @state() private _lineDrag: LineDrag | null = null;
+  /** Like _movedTo, for lines. */
+  @state() private _movedLines: Record<string, LinePoint[]> = {};
   /** A size being chosen on the slider, before it's saved. */
   @state() private _sizePreview: Record<string, number> = {};
 
@@ -235,6 +267,7 @@ export class ChromaCalHouseView extends LitElement {
   /** Switch only this screen between 2D and 3D; other screens keep theirs. */
   private _switchView(mode: "2d" | "3d"): void {
     if (mode === this._mode) return;
+    this._drawing = null;
     this._localMode = mode;
     try {
       localStorage.setItem(VIEW_MODE_STORAGE_KEY, mode);
@@ -267,6 +300,7 @@ export class ChromaCalHouseView extends LitElement {
         this._movedTo,
         (m, p) => m.x === p.x && m.y === p.y && m.z === p.z && (p.part === undefined || m.part === p.part),
       );
+      this._movedLines = settled(this._movedLines, (m, p) => samePoints(m.points, p));
       this._sizePreview = settled(this._sizePreview, (m, s) => m.size === s);
     }
     if (changed.has("model") && this.model && !changed.get("model")) {
@@ -279,7 +313,10 @@ export class ChromaCalHouseView extends LitElement {
       // The file for this screen's view changed (here or on another
       // screen): an error about the old file no longer applies.
       const before = this._mode === "3d" ? previousModel.path3d : previousModel.path2d;
-      if (before !== this._modePath) this._loadError = null;
+      if (before !== this._modePath) {
+        this._loadError = null;
+        this._drawing = null;
+      }
     }
   }
 
@@ -542,6 +579,12 @@ export class ChromaCalHouseView extends LitElement {
   /** A copy of the marker, same light and size, placed just beside it to
    * drag into place. A 3D copy starts as a dot, since its part is taken. */
   private _duplicateMarker(marker: HouseViewMarker): void {
+    if (marker.points) {
+      const from = this._linePoints(marker);
+      const below = shiftLine(from, 0, 0.05);
+      this._addLine(samePoints(from, below) ? shiftLine(from, 0, -0.05) : below, marker.lightEntity, this._markerSize(marker));
+      return;
+    }
     const pos = this._markerPos(marker);
     const size = this._markerSize(marker);
     const is2d = marker.mode === "2d";
@@ -579,10 +622,13 @@ export class ChromaCalHouseView extends LitElement {
     return this._hoverIds.length ? this._hoverIds.includes(id) : id === this._pickedId;
   }
 
-  private _pickMarker(id: string): void {
+  /** scroll: false keeps the picture where it is, for a line whose corners
+   * are about to be dragged. */
+  private _pickMarker(id: string, scroll = true): void {
     this._pickedId = id;
     const marker = this.model.markers.find((m) => m.id === id);
     if (marker) this._setGroupOpen(marker.lightEntity ?? "", true); // its row may be folded away
+    if (!scroll) return;
     this.updateComplete.then(() =>
       this.renderRoot.querySelector(`.hv-marker-item[data-marker-id="${id}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" }),
     );
@@ -699,6 +745,164 @@ export class ChromaCalHouseView extends LitElement {
     this._updateMarker(drag.id, { x: drag.x, y: drag.y });
   }
 
+  // ── Lines on a picture ──────────────────────────────────────────
+  private _addLine(points: LinePoint[], lightEntity: string | null, size?: number): void {
+    this._callService("add_house_marker", {
+      mode: "2d",
+      x: points[0][0],
+      y: points[0][1],
+      points,
+      size,
+      light_entity: lightEntity ?? undefined,
+    });
+  }
+
+  private _finishLine(): void {
+    if (!this._drawing || this._drawing.length < 2) return;
+    this._addLine(this._drawing, this._placeLight || null);
+    this._drawing = null;
+  }
+
+  private _linePoints(marker: HouseViewMarker): LinePoint[] {
+    if (this._lineDrag?.id === marker.id) return this._lineDrag.points;
+    return this._movedLines[marker.id] ?? marker.points ?? [];
+  }
+
+  private _pictureSpot(e: PointerEvent): LinePoint | null {
+    const rect = this.renderRoot.querySelector(".hv-viewer img")?.getBoundingClientRect();
+    if (!rect) return null;
+    return [(e.clientX - rect.left) / rect.width, (e.clientY - rect.top) / rect.height];
+  }
+
+  private _onLineDown(e: PointerEvent, marker: HouseViewMarker, corner: number | null): void {
+    const start = this._pictureSpot(e);
+    if (!this._canEdit || this._drawing || !start) return;
+    e.preventDefault();
+    e.stopPropagation();
+    (e.currentTarget as Element).setPointerCapture(e.pointerId);
+    const from = this._linePoints(marker);
+    this._lineDrag = { id: marker.id, corner, start, from, points: from };
+  }
+
+  private _onLineMove(e: PointerEvent): void {
+    const drag = this._lineDrag;
+    const at = this._pictureSpot(e);
+    if (!drag || !at) return;
+    const [dx, dy] = [at[0] - drag.start[0], at[1] - drag.start[1]];
+    const rect = this.renderRoot.querySelector(".hv-viewer img")!.getBoundingClientRect();
+    // A shaky tap picks the line instead of nudging it.
+    if (drag.points === drag.from && Math.hypot(dx * rect.width, dy * rect.height) < DRAG_THRESHOLD_PX) return;
+    const points =
+      drag.corner === null
+        ? shiftLine(drag.from, dx, dy)
+        : drag.from.map((p, i): LinePoint =>
+            i === drag.corner ? [roundShare(clampShare(p[0] + dx)), roundShare(clampShare(p[1] + dy))] : p,
+          );
+    this._lineDrag = { ...drag, points };
+  }
+
+  private _onLineUp(): void {
+    const drag = this._lineDrag;
+    this._lineDrag = null;
+    if (!drag) return;
+    if (samePoints(drag.from, drag.points)) {
+      // A click shows the corners, ready to drag; another puts them away.
+      if (drag.corner === null && this._pickedId === drag.id) this._pickedId = null;
+      else this._pickMarker(drag.id, false);
+      return;
+    }
+    this._pickMarker(drag.id, false);
+    this._movedLines = { ...this._movedLines, [drag.id]: drag.points };
+    this._callService("update_house_marker", { marker_id: drag.id, points: drag.points });
+  }
+
+  private _renderLine(marker: HouseViewMarker) {
+    const { color } = liveMarkerColor(this.hass, marker.lightEntity);
+    const points = this._linePoints(marker);
+    const path = points.map((p) => p.join(",")).join(" ");
+    const width = LINE_WIDTH_PCT * this._markerSize(marker);
+    const events = {
+      move: (e: PointerEvent) => this._onLineMove(e),
+      up: () => this._onLineUp(),
+      cancel: () => (this._lineDrag = null),
+    };
+    return html`
+      <svg
+        class="hv-line ${marker.lightEntity === null ? "unassigned" : ""} ${this._isHighlighted(marker.id)
+          ? "highlight"
+          : ""} ${this._canEdit && !this._drawing ? "draggable" : ""}"
+        viewBox="0 0 1 1"
+        preserveAspectRatio="none"
+        style="color:${color};--hv-line-width:max(2px, ${width}cqw)"
+      >
+        ${svg`<polyline class="hv-line-lit" points=${path}></polyline>
+          <polyline
+            class="hv-line-grab"
+            points=${path}
+            @pointerdown=${(e: PointerEvent) => this._onLineDown(e, marker, null)}
+            @pointermove=${events.move}
+            @pointerup=${events.up}
+            @pointercancel=${events.cancel}
+          ></polyline>`}
+      </svg>
+      ${this._canEdit && !this._drawing && this._pickedId === marker.id
+        ? points.map(
+            (p, i) => html`<div
+              class="hv-corner"
+              title="Drag to move this corner"
+              style="left:${p[0] * 100}%;top:${p[1] * 100}%"
+              @pointerdown=${(e: PointerEvent) => this._onLineDown(e, marker, i)}
+              @pointermove=${events.move}
+              @pointerup=${events.up}
+              @pointercancel=${events.cancel}
+            ></div>`,
+          )
+        : nothing}
+    `;
+  }
+
+  private _renderDrawing() {
+    if (!this._drawing?.length) return nothing;
+    const { color } = liveMarkerColor(this.hass, this._placeLight || null);
+    return html`
+      <svg
+        class="hv-line"
+        viewBox="0 0 1 1"
+        preserveAspectRatio="none"
+        style="color:${color};--hv-line-width:max(2px, ${LINE_WIDTH_PCT}cqw)"
+      >
+        ${svg`<polyline class="hv-line-lit" points=${this._drawing.map((p) => p.join(",")).join(" ")}></polyline>`}
+      </svg>
+      ${this._drawing.map(
+        (p) => html`<div class="hv-corner drawing" style="left:${p[0] * 100}%;top:${p[1] * 100}%"></div>`,
+      )}
+    `;
+  }
+
+  /** The button that starts a line, or what to do while drawing one. */
+  private _renderLineTools() {
+    if (this._mode !== "2d") return nothing;
+    if (!this._drawing) {
+      return html`<button class="control-btn hv-draw" @click=${() => (this._drawing = [])}>✏️ Draw a roof line</button>`;
+    }
+    const count = this._drawing.length;
+    return html`<div class="hv-matches">
+      <span role="status">
+        <b>${count === 0 ? "Click where the roof line starts." : "Click the next corner, or the end of the line."}</b>
+        ${count >= MAX_LINE_POINTS
+          ? "That's the most corners one line can have."
+          : count > 1
+            ? "Press Done when the line is finished."
+            : nothing}
+      </span>
+      <button class="control-btn hv-matches-add" ?disabled=${count < 2} @click=${() => this._finishLine()}>Done</button>
+      <button class="control-btn" ?disabled=${!count} @click=${() => (this._drawing = this._drawing!.slice(0, -1))}>
+        Undo last corner
+      </button>
+      <button class="control-btn" @click=${() => (this._drawing = null)}>Cancel</button>
+    </div>`;
+  }
+
   private _onSizeInput(marker: HouseViewMarker, e: Event): void {
     this._sizePreview = { ...this._sizePreview, [marker.id]: Number((e.target as HTMLInputElement).value) };
     this._syncMarkerMeshes();
@@ -730,6 +934,10 @@ export class ChromaCalHouseView extends LitElement {
     const x = (e.clientX - rect.left) / rect.width;
     const y = (e.clientY - rect.top) / rect.height;
     if (x < 0 || x > 1 || y < 0 || y > 1) return; // clicked the letterboxed area
+    if (this._drawing) {
+      if (this._drawing.length < MAX_LINE_POINTS) this._drawing = [...this._drawing, [roundShare(x), roundShare(y)]];
+      return;
+    }
     this._addMarker("2d", x, y, null, { lightEntity: this._placeLight || null });
   }
 
@@ -1458,7 +1666,7 @@ export class ChromaCalHouseView extends LitElement {
         @focusout=${() => (this._hoverIds = [])}
       >
         <span class="hv-marker-num">${index + 1}</span>
-        <div class="hv-marker-dot" style="background:${color}"></div>
+        <div class="hv-marker-dot ${marker.points ? "line" : ""}" style="background:${color}"></div>
         ${this._canEdit ? this._renderMarkerControls(marker) : html`<span>${this._markerLightName(marker)}</span>`}
       </div>
     `;
@@ -1634,12 +1842,14 @@ export class ChromaCalHouseView extends LitElement {
               ${this.model.markers
                 .filter((m) => m.mode === "2d")
                 .map((marker) => {
+                  if (marker.points) return this._renderLine(marker);
                   const { color } = liveMarkerColor(this.hass, marker.lightEntity);
                   const pos = this._markerPos(marker);
                   const width = MARKER_2D_WIDTH_PCT * this._markerSize(marker);
                   return html`
                     <div
-                      class="hv-marker ${marker.lightEntity === null ? "unassigned" : ""} ${this._canEdit
+                      class="hv-marker ${marker.lightEntity === null ? "unassigned" : ""} ${this._canEdit &&
+                      !this._drawing
                         ? "draggable"
                         : ""} ${this._dragging?.id === marker.id ? "dragging" : ""} ${this._isHighlighted(marker.id)
                         ? "highlight"
@@ -1652,6 +1862,7 @@ export class ChromaCalHouseView extends LitElement {
                     ></div>
                   `;
                 })}
+              ${this._renderDrawing()}
             `}
       </div>
     `;
@@ -1680,7 +1891,8 @@ export class ChromaCalHouseView extends LitElement {
             <select @change=${this._onPlaceLight}>
               ${this._renderLightOptions(this._placeLight, "Choose the light later")}
             </select>
-          </label>`
+          </label>
+          ${this._renderLineTools()}`
         : nothing}
       ${this._renderViewer()}
       ${this._renderMatches()}
@@ -1688,6 +1900,10 @@ export class ChromaCalHouseView extends LitElement {
         ? html`<p class="hv-hint">
             💡 Pick a light next to <b>Placing</b>, then click each spot on the picture or model where it
             shines. Drag a marker to move it. Markers glow with that light's live color.
+            ${this._mode === "2d"
+              ? html`For lights along a roof, press <b>Draw a roof line</b> and click each corner. Click a finished
+                  line to move its corners, and click it again when you're done.`
+              : nothing}
           </p>`
         : nothing}
       ${this._renderMarkerList()}
@@ -1907,6 +2123,11 @@ export class ChromaCalHouseView extends LitElement {
               In 3D, click right on a lantern, lamp shade or path light and the fixture itself glows with
               the light's color. Walls and windows get a dot instead. If the model has more just like it,
               you can add them all at once.
+            </li>
+            <li>
+              For lights along a roof on a picture, press <b>Draw a roof line</b>, click each corner, then press
+              <b>Done</b>. The whole line shows one color, the light's live one. Click it to see its corners and
+              drag them.
             </li>
             <li>Drag a marker to move it. Size changes how big it is; <b>Use for all</b> copies that size to every marker.</li>
             <li><b>Duplicate</b> adds another marker like this one beside it -- handy for a row of path lights.</li>
@@ -2139,6 +2360,7 @@ export class ChromaCalHouseView extends LitElement {
       position: relative;
       width: 100%;
       aspect-ratio: 16 / 9;
+      container-type: inline-size; /* line thickness follows its width */
       background: var(--cc-s2);
       border: 1px solid var(--cc-border);
       border-radius: var(--cc-radius, 8px);
@@ -2170,6 +2392,78 @@ export class ChromaCalHouseView extends LitElement {
     #viewer-3d-host {
       position: absolute;
       inset: 0;
+    }
+
+    .hv-line {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      overflow: visible;
+      pointer-events: none;
+      filter: drop-shadow(0 0 5px currentColor);
+    }
+
+    .hv-line polyline {
+      fill: none;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      vector-effect: non-scaling-stroke;
+    }
+
+    .hv-line-lit {
+      stroke: currentColor;
+      stroke-width: var(--hv-line-width);
+    }
+
+    .hv-line.unassigned .hv-line-lit {
+      stroke-dasharray: 6 8;
+    }
+
+    .hv-line.highlight .hv-line-lit {
+      animation: hv-line-pulse 0.45s ease-in-out infinite alternate;
+    }
+
+    @keyframes hv-line-pulse {
+      to { stroke: #fff; }
+    }
+
+    /* Wider than the line, so a finger can hit it. */
+    .hv-line-grab {
+      stroke: transparent;
+      stroke-width: max(22px, var(--hv-line-width));
+    }
+
+    .hv-line.draggable .hv-line-grab {
+      pointer-events: stroke;
+      cursor: grab;
+      touch-action: none;
+    }
+
+    .hv-corner {
+      position: absolute;
+      z-index: 3;
+      width: 22px;
+      height: 22px;
+      box-sizing: border-box;
+      border: 3px solid #fff;
+      border-radius: 50%;
+      background: var(--cc-accent);
+      box-shadow: 0 0 4px #000;
+      transform: translate(-50%, -50%);
+      cursor: move;
+      touch-action: none;
+    }
+
+    .hv-corner.drawing {
+      width: 12px;
+      height: 12px;
+      border-width: 2px;
+      pointer-events: none;
+    }
+
+    .hv-draw {
+      margin-bottom: 10px;
     }
 
     .hv-viewer img {
@@ -2281,6 +2575,12 @@ export class ChromaCalHouseView extends LitElement {
       background: var(--cc-s2);
       outline: 1px solid var(--cc-accent);
       border-radius: var(--cc-radius, 8px);
+    }
+
+    .hv-marker-item .hv-marker-dot.line {
+      width: 20px;
+      height: 6px;
+      border-radius: 3px;
     }
 
     .hv-marker-num {
@@ -2448,6 +2748,11 @@ export class ChromaCalHouseView extends LitElement {
 
     .control-btn:hover {
       opacity: 0.85;
+    }
+
+    .control-btn:disabled {
+      opacity: 0.45;
+      cursor: default;
     }
 
     .control-btn-primary {

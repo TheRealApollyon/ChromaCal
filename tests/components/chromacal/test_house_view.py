@@ -708,3 +708,81 @@ async def test_bad_matching_parts_are_refused(hass, also_at):
     with pytest.raises(vol.Invalid):
         await _add_many(hass, also_at)
     assert coordinator.house_view_markers == []
+
+
+ROOF = [[0.1, 0.5], [0.3, 0.2], [0.5, 0.5]]
+
+
+async def _roof(hass, entry_id: str, **extra):
+    entry = await _setup_entry(hass, entry_id)
+    await hass.services.async_call(
+        DOMAIN,
+        SERVICE_ADD_HOUSE_MARKER,
+        {"mode": "2d", "x": 0.9, "y": 0.9, "points": ROOF, "light_entity": LIGHT_ENTITY, **extra},
+        blocking=True,
+    )
+    return entry
+
+
+async def _update(hass, marker_id, **changes):
+    await hass.services.async_call(
+        DOMAIN, SERVICE_UPDATE_HOUSE_MARKER, {"marker_id": marker_id, **changes}, blocking=True
+    )
+
+
+async def test_a_roof_line_is_one_marker_starting_at_its_first_corner(hass):
+    entry = await _roof(hass, "test_line_add")
+    [line] = entry.runtime_data.house_view_markers
+    assert line["points"] == ROOF
+    assert (line["x"], line["y"], line["z"]) == (0.1, 0.5, None)
+    assert line["light_entity"] == LIGHT_ENTITY
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.runtime_data.house_view_markers[0]["points"] == ROOF
+
+
+async def test_a_line_moves_only_by_its_corners(hass):
+    entry = await _roof(hass, "test_line_move")
+    line_id = entry.runtime_data.house_view_markers[0]["id"]
+    moved = [[0.2, 0.6], [0.4, 0.3]]
+    await _update(hass, line_id, points=moved, size=2)
+    await _update(hass, line_id, x=0.7, y=0.7, part="0/1")
+    [line] = entry.runtime_data.house_view_markers
+    assert (line["points"], line["size"]) == (moved, 2)
+    assert (line["x"], line["y"]) == (0.2, 0.6)
+    assert "part" not in line
+
+
+async def test_corners_do_not_turn_a_dot_into_a_line(hass):
+    entry = await _setup_entry(hass, "test_line_dot")
+    await entry.runtime_data.async_add_house_marker("2d", 0.5, 0.5, None)
+    await _update(hass, entry.runtime_data.house_view_markers[0]["id"], points=ROOF)
+    [dot] = entry.runtime_data.house_view_markers
+    assert "points" not in dot
+    assert (dot["x"], dot["y"]) == (0.5, 0.5)
+
+
+@pytest.mark.parametrize(
+    "points",
+    [
+        [],
+        [[0.1, 0.1]],
+        [[0.1, 0.1], [0.2]],
+        [[0.1, 0.1], [0.2, 0.2, 0.2]],
+        [[0.1, 0.1], [1.2, 0.2]],
+        [[0.1, 0.1], [float("nan"), 0.2]],
+        [[0.1, 0.1]] * 31,
+        "0.1,0.1",
+    ],
+)
+async def test_bad_lines_are_refused(hass, points):
+    with pytest.raises(vol.Invalid):
+        await _roof(hass, "test_line_bad", points=points)
+
+
+@pytest.mark.parametrize(
+    "extra", [{"mode": "3d"}, {"part": "0/1"}, {"also_at": [{"x": 0.1, "y": 0.1}]}]
+)
+async def test_lines_are_only_for_pictures(hass, extra):
+    with pytest.raises(ServiceValidationError):
+        await _roof(hass, "test_line_3d", **extra)

@@ -26,6 +26,7 @@ _NOTIFY_SERVICE = re.compile(r"^notify\.[a-z0-9_]+$")
 MAX_CUSTOM_EVENTS = 200
 MAX_HOUSE_MARKERS = 100  # on one picture or model
 MAX_SAVED_HOUSE_MARKERS = 1000  # on all of them together
+MAX_LINE_POINTS = 30  # corners in one line on a picture
 
 
 def is_safe_house_view_path(path: str) -> bool:

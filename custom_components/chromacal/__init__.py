@@ -50,6 +50,7 @@ from .const import (
     ATTR_LIGHTS,
     ATTR_MARKER_ID,
     ATTR_PART,
+    ATTR_POINTS,
     ATTR_SIZE,
     MARKER_SIZE_MAX,
     MARKER_SIZE_MIN,
@@ -113,7 +114,7 @@ from .scheduling.models import (
 from .frontend import async_register_frontend, async_unregister_frontend
 from .house_files import async_register_house_file_views
 from .permissions import async_require_admin
-from .validation import MAX_HOUSE_MARKERS
+from .validation import MAX_HOUSE_MARKERS, MAX_LINE_POINTS
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -223,6 +224,13 @@ _MARKER_SIZE = vol.All(vol.Coerce(float), vol.Range(min=MARKER_SIZE_MIN, max=MAR
 # A model part as child indexes from the model's root, e.g. "0/12/3".
 _MARKER_PART = vol.Any(None, vol.All(cv.string, vol.Length(max=200), vol.Match(r"^\d{1,5}(/\d{1,5})*$")))
 
+_SHARE = vol.All(vol.Coerce(float), vol.Range(min=0, max=1))
+_LINE_POINTS = vol.All(
+    list,
+    vol.Length(min=2, max=MAX_LINE_POINTS),
+    [vol.All(list, vol.Length(min=2, max=2), [_SHARE])],
+)
+
 ADD_HOUSE_MARKER_SCHEMA = vol.Schema(
     {
         vol.Required(ATTR_MODE): _HOUSE_VIEW_MODE,
@@ -233,6 +241,7 @@ ADD_HOUSE_MARKER_SCHEMA = vol.Schema(
         vol.Optional(ATTR_SIZE): _MARKER_SIZE,
         vol.Optional(ATTR_LIGHT_ENTITY): cv.entity_domain("light"),
         vol.Optional(ATTR_PART): _MARKER_PART,
+        vol.Optional(ATTR_POINTS): _LINE_POINTS,
         # More spots for the same light and size, saved in one step: the
         # panel's "Add all" for matching parts of a 3D model.
         vol.Optional(ATTR_ALSO_AT): vol.All(
@@ -287,6 +296,7 @@ UPDATE_HOUSE_MARKER_SCHEMA = vol.Schema(
         vol.Optional(ATTR_Z): _COORD,
         vol.Optional(ATTR_SIZE): _MARKER_SIZE,
         vol.Optional(ATTR_PART): _MARKER_PART,
+        vol.Optional(ATTR_POINTS): _LINE_POINTS,
     }
 )
 
@@ -549,6 +559,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ChromaCalConfigEntry) ->
             light_entity=call.data.get(ATTR_LIGHT_ENTITY),
             part=call.data.get(ATTR_PART),
             also_at=call.data.get(ATTR_ALSO_AT, ()),
+            points=call.data.get(ATTR_POINTS),
         )
 
     async def _async_assign_house_marker(call: ServiceCall) -> None:
@@ -565,7 +576,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ChromaCalConfigEntry) ->
     async def _async_update_house_marker(call: ServiceCall) -> None:
         await coordinator.async_update_house_marker(
             call.data[ATTR_MARKER_ID],
-            {key: call.data[key] for key in (ATTR_X, ATTR_Y, ATTR_Z, ATTR_SIZE, ATTR_PART) if key in call.data},
+            {key: call.data[key] for key in (ATTR_X, ATTR_Y, ATTR_Z, ATTR_SIZE, ATTR_PART, ATTR_POINTS) if key in call.data},
         )
 
     async def _async_force_white(call: ServiceCall) -> None:

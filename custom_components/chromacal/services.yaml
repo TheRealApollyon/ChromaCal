@@ -123,6 +123,10 @@ add_house_marker:
       required: false
       selector:
         object:
+    points:
+      required: false
+      selector:
+        object:
 
 assign_house_marker:
   fields:
@@ -183,6 +187,10 @@ update_house_marker:
       required: false
       selector:
         text:
+    points:
+      required: false
+      selector:
+        object:
 
 set_house_marker_sizes:
   fields:
