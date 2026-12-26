@@ -4095,7 +4095,7 @@ export class ChromaCalHouseCard extends ChromaCalCard {
     `,
   ];
 
-  protected _renderHouse(model: PanelViewModel, as: { look?: "hologram" | "pixel" | "clear"; tint?: string; calm?: boolean; fill?: boolean } = {}) {
+  protected _renderHouse(model: PanelViewModel, as: { look?: "hologram" | "pixel" | "clear"; tint?: string; calm?: boolean; fill?: boolean; zoom?: number } = {}) {
     const view = this._config.view;
     return this._houseViewLoadFailed
       ? html`<p class="house-view-reload">
@@ -4107,6 +4107,7 @@ export class ChromaCalHouseCard extends ChromaCalCard {
           .tint=${as.tint ?? ""}
           ?calm=${as.calm ?? false}
           ?fill=${as.fill ?? false}
+          .zoom=${as.zoom ?? 100}
           ?still=${this._config.still ?? false}
           .view=${view === "2d" || view === "3d" ? view : ""}
           .hass=${this.hass}
@@ -4163,7 +4164,9 @@ export class ChromaCalTonightCard extends ChromaCalHouseCard {
     // Near the top of the page it fits what's left of the screen. Further
     // down, it fits one screenful once it's scrolled to.
     const above = top >= 0 && top < screen * 0.4 ? top : 80;
-    const height = Math.max(300, Math.floor(screen - above - (panel ? 0 : 16)));
+    // Android's own button bar covers the bottom of the app.
+    const covered = parseFloat(getComputedStyle(box).scrollMarginBottom) || 0;
+    const height = Math.max(300, Math.floor(screen - above - covered - (panel ? 0 : 16)));
     const width = box.clientWidth;
     this._space = { width, height };
     this._wide = width >= 600 && width > height * 1.05;
@@ -4205,7 +4208,7 @@ export class ChromaCalTonightCard extends ChromaCalHouseCard {
     px *= this._options.size / 100;
     const spare = height - tall(px);
     const panel = this.layout === "panel";
-    const flat = box.querySelector(".tn-house.flat") !== null || !box.classList.contains("hud");
+    const flat = box.querySelector(".tn-house.flat") !== null;
     const largest = width * (flat ? 9 / 16 : panel ? 1 : 2 / 3);
     set("--house", between(smallestHouse(px), smallestHouse(px) + spare, Math.max(smallestHouse(px), largest)));
     set("--fit", panel ? height : this._wide ? Math.min(height, width * 0.62) : 0);
@@ -4263,7 +4266,7 @@ export class ChromaCalTonightCard extends ChromaCalHouseCard {
   }
 
   static getStubConfig(): Partial<ChromaCalTonightCardConfig> {
-    return { look: "classic", view: "auto", size: 100, dim: true };
+    return { look: "classic", view: "auto", size: 100, house_size: 100, dim: true };
   }
 
   getCardSize(): number {
@@ -4398,6 +4401,7 @@ export class ChromaCalTonightCard extends ChromaCalHouseCard {
                         tint: accent ?? "",
                         calm: !this._isMoving(dim),
                         fill: true,
+                        zoom: this._options.houseSize,
                       })}
                       ${look === "hud" ? html`<div class="hud-scan"></div>` : nothing}`
                   : html`<div class="tn-orbs in-stage">
@@ -4517,6 +4521,8 @@ export class ChromaCalTonightCard extends ChromaCalHouseCard {
         box-sizing: border-box;
         --px: 1px;
         --house: 200px;
+        /* Only read by _measure(). */
+        scroll-margin-bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
         min-height: var(--fit, 0px);
         padding: calc(20 * var(--px));
         overflow: hidden;
@@ -4638,6 +4644,34 @@ export class ChromaCalTonightCard extends ChromaCalHouseCard {
         --hv-display-radius: 16px;
       }
 
+      .tn:not(.hud) .tn-house:not(.flat) chromacal-house-view {
+        height: var(--house);
+      }
+
+      /* The 3D house takes the whole card, with the words around it. */
+      .tn.wide.roomy .tn-house {
+        position: absolute;
+        inset: calc(50 * var(--px)) calc(90 * var(--px)) calc(20 * var(--px));
+        min-height: 0;
+      }
+
+      .tn.wide.roomy .tn-house chromacal-house-view {
+        height: 100%;
+      }
+
+      .tn.wide.roomy .tn-bottom {
+        margin-top: auto;
+      }
+
+      .tn.wide.roomy .tn-top,
+      .tn.wide.roomy .tn-bottom {
+        pointer-events: none;
+      }
+
+      .tn.wide.roomy .tn-bottom button {
+        pointer-events: auto;
+      }
+
       /* No picture of the house yet: the lights themselves, big. */
       .tn-orbs {
         display: flex;
@@ -4714,13 +4748,13 @@ export class ChromaCalTonightCard extends ChromaCalHouseCard {
       .tn .tn-white {
         position: sticky;
         top: calc(var(--tn-header) + 8px);
-        bottom: 12px;
+        bottom: calc(12px + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)));
         z-index: 2;
       }
 
       .tn.wide:not(.hud) .tn-bottom {
         position: sticky;
-        bottom: 12px;
+        bottom: calc(12px + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)));
         z-index: 2;
       }
 
@@ -4804,7 +4838,7 @@ export class ChromaCalTonightCard extends ChromaCalHouseCard {
       "50% 80%",
       "15% 75%",
     ].map((at, i) => (safe.length ? `radial-gradient(circle at ${at}, ${safe[i % safe.length]}, transparent 38%)` : ""));
-    const { look, hide, flip, effect } = this._options;
+    const { look, hide, flip } = this._options;
     const glow = hide.has("glow") ? "" : spots.filter(Boolean).join(", ");
     const dim = this._isDim(model, nowHour);
     // Emergency Mode keeps its own red, whatever accent was picked.
@@ -4815,10 +4849,12 @@ export class ChromaCalTonightCard extends ChromaCalHouseCard {
     if (look !== "classic") {
       return this._renderStage(model, nowHour, dim, glow, safe, { label, title }, accent, frame);
     }
+    const hasHouse = !hide.has("house") && Boolean(model.houseView.path2d || model.houseView.path3d);
+    const flat = this._shows2d(model);
     return html`
       <ha-card>
         <div
-          class="tn ${frame}"
+          class="tn ${frame} ${hasHouse && !flat ? "roomy" : ""}"
           style=${styleMap(accent ? { "--tn-accent": accent } : {})}
           @pointerdown=${() => (this._awakeUntil = Date.now() + 60_000)}
         >
@@ -4844,11 +4880,16 @@ export class ChromaCalTonightCard extends ChromaCalHouseCard {
             </div>
           </div>
           ${this._renderAlerts(model)} ${this._renderEffectNote(model)}
-          <div class="tn-house">
+          <div class="tn-house ${flat ? "flat" : ""}">
             ${hide.has("house")
               ? nothing
-              : model.houseView.path2d || model.houseView.path3d
-              ? this._renderHouse(model, { look: effect === "off" ? undefined : "clear" })
+              : hasHouse
+              ? this._renderHouse(model, {
+                  look: "clear",
+                  calm: !this._isMoving(dim),
+                  fill: true,
+                  zoom: this._options.houseSize,
+                })
               : html`<div class="tn-orbs">
                   ${model.lights.map(
                     (light) => html`<div>${this._renderOrb(light, "full")}<span>${light.lightName}</span></div>`,

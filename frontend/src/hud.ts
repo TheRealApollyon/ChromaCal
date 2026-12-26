@@ -264,6 +264,7 @@ export const hudStyles = css`
   }
 
   .hud-count {
+    text-wrap: balance;
     width: fit-content;
     margin: calc(12 * var(--px)) auto 0;
     padding: calc(6 * var(--px)) calc(14 * var(--px));
@@ -455,7 +456,7 @@ export const hudStyles = css`
 
   .hud.wide .tn-house {
     grid-area: 1 / 1 / 4 / 4;
-    margin: 0 calc(150 * var(--px));
+    margin: 0 calc(165 * var(--px));
   }
 
   /* A phone, a narrow column or a tablet stood upright: clock and holiday

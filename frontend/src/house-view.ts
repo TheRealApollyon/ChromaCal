@@ -85,7 +85,7 @@ const LIT_PART_MAX_SHARE = 0.05;
 const HOLOGRAM_SWAY_ANGLE = 0.45;
 const HOLOGRAM_SWAY_MS = 48_000;
 /** 8-bit look: how many pixels wide the house is drawn. */
-const PIXEL_WIDTH = 256;
+const PIXEL_WIDTH = 360;
 const HOLOGRAM_MAX_POINTS = 600_000;
 /** A part with many tiny edges (a bush, a tree) gets faint ones, or it would
  * shine brighter than the lights. Tiny = this share of the model's size. */
@@ -197,9 +197,14 @@ export class ChromaCalHouseView extends LitElement {
   @property() tint = "";
   /** With display: the 3D view takes the height it's given, instead of 16:9. */
   @property({ type: Boolean, reflect: true }) fill = false;
+  /** With fill: how big the house is, in percent of filling its space. */
+  @property({ type: Number }) zoom = 100;
   /** With hologram: hold still (dimmed for the night, or no movement wanted). */
   @property({ type: Boolean }) calm = false;
   /** How far the sway has turned the house from where it was left. */
+  private _houseCorners: THREE.Vector3[] | null = null;
+  /** Turned or zoomed by hand since it was last fitted. */
+  private _handPlaced = false;
   private _sway = 0;
   private _swayClock = 0;
   private _needsDraw = true;
@@ -330,6 +335,7 @@ export class ChromaCalHouseView extends LitElement {
       this._movedLines = settled(this._movedLines, (m, p) => samePoints(m.points, p));
       this._sizePreview = settled(this._sizePreview, (m, s) => m.size === s);
     }
+    if (changed.has("zoom")) this._onResize();
     if (changed.has("model") && this.model && !changed.get("model")) {
       // First time `model` arrives -- seed the path input from it.
       this._pathInput = this._modePath;
@@ -1070,7 +1076,10 @@ export class ChromaCalHouseView extends LitElement {
 
     const controls = new this._OrbitControlsCtor!(camera, renderer.domElement);
     controls.enableDamping = true;
-    controls.addEventListener("end", () => this._saveCamera());
+    controls.addEventListener("end", () => {
+      this._handPlaced = true;
+      this._saveCamera();
+    });
 
     renderer.domElement.addEventListener("pointerup", (e) => {
       const down = this._pointerDownPos;
@@ -1085,7 +1094,9 @@ export class ChromaCalHouseView extends LitElement {
     });
 
     renderer.domElement.addEventListener("dblclick", () => {
-      if (this.display && !this.still) this._fitHouse();
+      if (!this.display || this.still) return;
+      this._fitHouse();
+      this._saveCamera();
     });
 
     this._scene = scene;
@@ -1203,58 +1214,134 @@ export class ChromaCalHouseView extends LitElement {
     return seen ? total / seen : 0;
   }
 
-  /** Double-click or double-tap on a dashboard: the whole model back in view,
-   * from the same direction, however far it was turned or zoomed. */
+  /** The corners of the building itself: what stands on the ground and is
+   * made mostly of big flat surfaces, like walls and roofs. Not the lawn, and
+   * not trees, which would leave the house tiny in the middle. */
+  private _findHouse(model: THREE.Object3D): THREE.Vector3[] {
+    const THREE = this._threeMod!;
+    const all = new THREE.Box3().setFromObject(model);
+    const size = all.getSize(new THREE.Vector3());
+    const bigEnough = size.x * size.z * 0.0005;
+    const [a, b, c] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+    const triangle = new THREE.Triangle(a, b, c);
+    const normal = new THREE.Vector3();
+    model.updateWorldMatrix(true, true);
+    const eachTriangle = (use: (part: THREE.Object3D) => void) =>
+      model.traverse((part) => {
+        if (!(part as THREE.Mesh).isMesh) return;
+        const { index, attributes } = (part as THREE.Mesh).geometry;
+        const points = attributes.position;
+        if (!points) return;
+        const count = index ? index.count : points.count;
+        for (let k = 0; k + 2 < count; k += 3) {
+          [a, b, c].forEach((corner, n) =>
+            part.localToWorld(corner.fromBufferAttribute(points, index ? index.getX(k + n) : k + n)),
+          );
+          use(part);
+        }
+      });
+
+    // The ground is the height with the most level surface facing up, in the
+    // lower half. Models can have things hidden far below it.
+    const levels = new Array<number>(64).fill(0);
+    eachTriangle(() => {
+      triangle.getNormal(normal);
+      if (normal.y < 0.95) return;
+      const level = Math.floor((((a.y + b.y + c.y) / 3 - all.min.y) / (size.y || 1)) * 63.99);
+      if (level < 40) levels[Math.max(0, level)] += triangle.getArea();
+    });
+    const widest = levels.indexOf(Math.max(...levels));
+    const hasGround = levels[widest] > size.x * size.z * 0.1;
+    const ground = hasGround ? all.min.y + (size.y * (widest + 1.5)) / 64 : all.min.y;
+
+    const standing = new THREE.Box3();
+    const parts = new Map<THREE.Object3D, { walls: THREE.Vector3[]; big: number; total: number }>();
+    eachTriangle((part) => {
+      if (Math.max(a.y, b.y, c.y) <= ground) return;
+      for (const corner of [a, b, c]) standing.expandByPoint(corner);
+      const seen = parts.get(part) ?? { walls: [], big: 0, total: 0 };
+      parts.set(part, seen);
+      const area = triangle.getArea();
+      seen.total += area;
+      if (area < bigEnough) return;
+      seen.big += area;
+      seen.walls.push(a.clone(), b.clone(), c.clone());
+    });
+    const walls = [...parts.values()].flatMap((seen) => (seen.big > seen.total / 2 ? seen.walls : []));
+    const cornersOf = (box: THREE.Box3) =>
+      [0, 1, 2, 3, 4, 5, 6, 7].map(
+        (k) =>
+          new THREE.Vector3(
+            k & 1 ? box.max.x : box.min.x,
+            k & 2 ? box.max.y : box.min.y,
+            k & 4 ? box.max.z : box.min.z,
+          ),
+      );
+    // A scan of a real house is all small pieces: frame everything standing.
+    const found = new THREE.Box3().setFromPoints(walls).getSize(new THREE.Vector3());
+    if (walls.length && Math.max(found.x, found.z) > Math.max(size.x, size.z) * 0.2) return walls;
+    return cornersOf(standing.isEmpty() ? all : standing);
+  }
+
+  /** The whole house in view, as large as it fits, from the direction it's
+   * already seen from. On a dashboard it opens like this, and a double-click
+   * or double-tap brings it back. */
   private _fitHouse(): void {
     const THREE = this._threeMod;
     const camera = this._camera;
     const controls = this._controls;
     if (!THREE || !camera || !controls || !this._model3d) return;
-    const all = new THREE.Box3().setFromObject(this._model3d);
-    if (all.isEmpty()) return;
-    // Whatever stands clear of the ground: the house, not its lawn.
-    const ground = all.min.y + (all.max.y - all.min.y) * 0.12;
-    const spot = new THREE.Vector3();
-    const eachPoint = (use: (point: THREE.Vector3) => void) =>
-      this._model3d?.traverse((part) => {
-        const points = (part as THREE.Mesh).isMesh && (part as THREE.Mesh).geometry.getAttribute("position");
-        if (!points) return;
-        for (let k = 0; k < points.count; k++) {
-          part.localToWorld(spot.fromBufferAttribute(points, k));
-          if (spot.y > ground) use(spot);
-        }
-      });
-    const box = new THREE.Box3();
-    eachPoint((point) => box.expandByPoint(point));
-    if (box.isEmpty()) box.copy(all);
-    const center = box.getCenter(new THREE.Vector3());
+    this._houseCorners ??= this._findHouse(this._model3d);
+    const center = new THREE.Box3().setFromPoints(this._houseCorners).getCenter(new THREE.Vector3());
+    this._turnCamera(-this._sway);
+    this._sway = 0;
+    this._swayClock = 0;
     const away = camera.position.clone().sub(controls.target).normalize();
-    away.y = Math.min(0.5, Math.max(0.12, away.y)); // not from below or straight above
+    away.y = Math.min(0.5, Math.max(0.03, away.y)); // not from below or straight above
     if (Math.hypot(away.x, away.z) < 0.1) away.z = 1;
     away.normalize();
     const right = new THREE.Vector3(0, 1, 0).cross(away).normalize();
     const up = away.clone().cross(right);
     const tanV = Math.tan((camera.fov * Math.PI) / 360);
     const tanH = tanV * camera.aspect;
+    // Twice: the first pass finds how far, the second centers what's seen.
     let distance = 0;
-    eachPoint((point) => {
-      point.sub(center);
-      const reach = Math.max(Math.abs(point.dot(right)) / tanH, Math.abs(point.dot(up)) / tanV);
-      distance = Math.max(distance, point.dot(away) + reach);
-    });
-    if (!distance) distance = all.getSize(spot).length();
+    const offset = new THREE.Vector3();
+    for (let pass = 0; pass < 3; pass++) {
+      distance = 0;
+      for (const corner of this._houseCorners) {
+        offset.copy(corner).sub(center);
+        const reach = Math.max(Math.abs(offset.dot(right)) / tanH, Math.abs(offset.dot(up)) / tanV);
+        distance = Math.max(distance, offset.dot(away) + reach);
+      }
+      if (!(distance > 0)) return;
+      let [left, rightmost, low, high] = [Infinity, -Infinity, Infinity, -Infinity];
+      for (const corner of this._houseCorners) {
+        offset.copy(corner).sub(center);
+        const depth = Math.max(distance - offset.dot(away), distance * 0.05);
+        left = Math.min(left, offset.dot(right) / depth);
+        rightmost = Math.max(rightmost, offset.dot(right) / depth);
+        low = Math.min(low, offset.dot(up) / depth);
+        high = Math.max(high, offset.dot(up) / depth);
+      }
+      if (pass < 2) {
+        center.addScaledVector(right, ((left + rightmost) / 2) * distance);
+        center.addScaledVector(up, ((low + high) / 2) * distance);
+      }
+    }
     controls.target.copy(center);
-    camera.position.copy(center).addScaledVector(away, distance * 1.04);
-    this._sway = 0;
-    this._swayClock = 0;
+    camera.position.copy(center).addScaledVector(away, distance * 1.05);
+    this._handPlaced = false;
     controls.update();
     this._needsDraw = true;
-    this._saveCamera();
   }
 
   /** Camera angles are picked in a 16:9 view. In a taller one, look wider so
    * the sides of the house aren't cut off. */
   private _viewAngle(aspect: number): number {
+    // _fitHouse() picks the distance itself: from further away, a porch roof
+    // doesn't hide the lights under it.
+    if (this.fill) return 28;
     const half = Math.tan((25 * Math.PI) / 180);
     return aspect >= 16 / 9 ? 50 : (2 * Math.atan((half * 16) / 9 / aspect) * 180) / Math.PI;
   }
@@ -1266,7 +1353,9 @@ export class ChromaCalHouseView extends LitElement {
     const h = host.clientHeight || 1;
     this._camera.aspect = w / h;
     this._camera.fov = this._viewAngle(w / h);
+    this._camera.zoom = this.fill ? this.zoom / 100 : 1;
     this._camera.updateProjectionMatrix();
+    if (this.fill && !this._handPlaced) this._fitHouse();
     if (this.look === "pixel") this._renderer.setPixelRatio(PIXEL_WIDTH / w);
     this._renderer.setSize(w, h);
     this._needsDraw = true; // resizing clears the canvas
@@ -1287,6 +1376,8 @@ export class ChromaCalHouseView extends LitElement {
           const THREE = this._threeMod!;
           if (this._model3d) this._scene?.remove(this._model3d);
           this._model3d = gltf.scene;
+          this._houseCorners = null;
+          this._handPlaced = false;
           this._sway = 0;
           this._swayClock = 0;
           if (this.look === "hologram") this._makeHologram(this._model3d);
@@ -1307,6 +1398,7 @@ export class ChromaCalHouseView extends LitElement {
             this._controls.update();
           }
           this._restoreCamera(path);
+          if (this.fill) this._onResize();
           resolve();
         },
         undefined,
@@ -1667,8 +1759,14 @@ export class ChromaCalHouseView extends LitElement {
     if (!this._camera || !this._controls || !this._loaded3dPath) return;
     // Saved without the hologram's sway, or the angle would creep.
     this._turnCamera(-this._sway);
+    const position = this._camera.position.clone();
+    if (this.fill) {
+      // As far as House View's own, wider lens needs to be for the same size.
+      const closer = Math.tan((14 * Math.PI) / 180) / Math.tan((25 * Math.PI) / 180) / this._camera.zoom;
+      position.sub(this._controls.target).multiplyScalar(closer).add(this._controls.target);
+    }
     const view: SavedCamera = {
-      position: this._camera.position.toArray(),
+      position: position.toArray(),
       target: this._controls.target.toArray(),
     };
     this._turnCamera(this._sway);

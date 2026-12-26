@@ -64,6 +64,8 @@ export interface TonightOptions {
   effect: EffectChoice;
   /** Percent, on top of fitting the screen by itself. */
   size: number;
+  /** Percent of filling its space. */
+  houseSize: number;
   flip: boolean;
   dim: boolean;
   accent: string;
@@ -83,6 +85,7 @@ export function readOptions(config: ChromaCalTonightCardConfig): TonightOptions 
     motion: pick("motion", config.motion, MOTIONS, "auto"),
     effect: pick("effect", config.effect, EFFECTS, "off"),
     size: Math.min(200, Math.max(60, Number(config.size) || 100)),
+    houseSize: Math.min(200, Math.max(50, Number(config.house_size) || 100)),
     flip: config.flip === true,
     dim: config.dim !== false,
     // Half-typed colors reach here while someone types, so no error for one.
@@ -117,7 +120,8 @@ export const OPTION_LABELS: Record<string, string> = {
   look: "Style",
   accent: "Accent color",
   effect: "Holiday effect",
-  size: "Size",
+  size: "Size of the words and buttons",
+  house_size: "Size of the 3D house",
   still: "Lock the house in place (no turning or swaying)",
   hide: "Hide these (Force White always stays)",
   flip: "Swap the left and right sides",
@@ -128,6 +132,7 @@ export const OPTION_LABELS: Record<string, string> = {
 /** Small print under a setting. */
 export const OPTION_HELP: Record<string, string> = {
   effect: "Shows behind the house, and only while Movement is on.",
+  house_size: "It fills the screen by itself. This makes it bigger or smaller.",
   size: "Everything fits the screen by itself. Above 100% it may need scrolling.",
   still: "Unlocked, drag the house to turn it, and double-tap it to fit it back in view.",
   motion: "Sways the house and plays holiday effects. Hold still is easier on a slow tablet.",
@@ -140,6 +145,10 @@ export const FIRST_FIELDS = [
   {
     name: "size",
     selector: { number: { min: 60, max: 200, step: 5, mode: "slider", unit_of_measurement: "%" } },
+  },
+  {
+    name: "house_size",
+    selector: { number: { min: 50, max: 200, step: 5, mode: "slider", unit_of_measurement: "%" } },
   },
   { name: "hide", selector: { select: { mode: "list", multiple: true, options: choices(PARTS) } } },
   { name: "flip", selector: { boolean: {} } },
