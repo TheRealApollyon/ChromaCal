@@ -136,6 +136,8 @@ class ChromaCalScheduleSensor(CoordinatorEntity[ChromaCalCoordinator], SensorEnt
             "light_name": schedule.light_name,
             "sunset_hour": schedule.sunset_hour,
             "schedule_end_time": _format_hour(schedule.schedule_end_hour),
+            # Event name -> the light effect that runs instead of its colors.
+            "effects": self.coordinator.effects_for(self._light_entity),
             "segments": [
                 {
                     "name": segment.event.name,
@@ -204,6 +206,11 @@ class ChromaCalScheduleSensor(CoordinatorEntity[ChromaCalCoordinator], SensorEnt
         active = self.coordinator.active_color(self._light_entity, dt_util.now())
         attrs["active_color_event"] = active[0] if active else None
         attrs["active_color_index"] = active[1] if active else None
+        # Every color showing right now: more than one when the group is
+        # split into color sets.
+        attrs["active_color_indexes"] = self.coordinator.active_color_indexes(
+            self._light_entity, dt_util.now()
+        )
 
         current = schedule.current_segment
         if current is not None:
@@ -281,6 +288,9 @@ class ChromaCalUpcomingEventsSensor(CoordinatorEntity[ChromaCalCoordinator], Sen
             # panel compares an event's own name against these to decide
             # whether its ☆/🎨 buttons show as active.
             "tonight_pick": self.coordinator.tonight_pick,
+            "event_effects": {
+                name: dict(lights) for name, lights in self.coordinator.event_effects.items()
+            },
             "color_overrides": {
                 name: list(colors) for name, colors in self.coordinator.color_overrides.items()
             },

@@ -26,6 +26,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.loader import async_get_integration
 
 from .const import (
+    CONF_COLOR_START,
     CONF_END_TIME,
     CONF_END_TYPE,
     CONF_ENTITY,
@@ -49,12 +50,15 @@ from .const import (
     DOMAIN,
 )
 from .coordinator import ChromaCalCoordinator
+from .groups import group_members
+from .scheduling.bridge import build_light_config
 
 REDACTED = "**REDACTED**"
 
 # The only per-light settings that go in the file. Add one here only if a
 # stranger could read it without learning who or where someone is.
 _SHARED_LIGHT_SETTINGS = (
+    CONF_COLOR_START,
     CONF_START_TYPE,
     CONF_START_TIME,
     CONF_END_TYPE,
@@ -107,6 +111,7 @@ async def async_get_config_entry_diagnostics(
         "skipped_events_count": len(coordinator.skipped_events),
         "tonight_skips_count": len(coordinator.tonight_skips),
         "color_overrides_count": len(coordinator.color_overrides),
+        "event_effects_count": sum(len(v) for v in coordinator.event_effects.values()),
         "custom_events": [
             {
                 "mode": event.mode,
@@ -146,12 +151,14 @@ def _light_diagnostics(
     return {
         "id": light_id,
         "settings": {key: light[key] for key in _SHARED_LIGHT_SETTINGS if key in light},
+        # How many lights are in each color set, never which ones.
+        "color_set_sizes": [len(lights) for lights in build_light_config(light).color_sets],
         "notify_service_set": bool(light.get(CONF_VERIFY_OFF_NOTIFY_SERVICE)),
         "light": None
         if state is None
         else {
             "state": state.state,
-            "is_group": isinstance(state.attributes.get("entity_id"), list),
+            "is_group": bool(group_members(hass, entity_id)),
             # Effect and preset names can be the user's own words.
             "effect_set": bool(state.attributes.get("effect")),
             **{key: state.attributes.get(key) for key in _LIGHT_STATE_KEYS},

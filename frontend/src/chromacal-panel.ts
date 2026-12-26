@@ -1,9 +1,10 @@
 import { LitElement, html, css, nothing } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 
-import type { ChromaCalCardConfig, HomeAssistant, PanelInfo } from "./types";
+import type { ChromaCalCardConfig, ChromaCalHouseCardConfig, HomeAssistant, PanelInfo } from "./types";
 import {
   buildViewModel,
+  groupMembers,
   type CustomEventMode,
   type CustomEventModel,
   type LightCardModel,
@@ -11,6 +12,7 @@ import {
   type SkipModel,
   type UpcomingEventModel,
 } from "./grouping";
+import { effectList, type EffectLight } from "./effect-picker";
 import { nativeThemeVars, presetThemeVars, PRESET_IDS, PRESET_LABELS, type PresetId } from "./theme";
 import {
   addMinutesToHHMM,
@@ -171,7 +173,7 @@ export class ChromaCalPanel extends LitElement {
   @state() private _manageSkipsOpen = false;
   @state() private _controlsOpen = false;
   @state() private _houseViewOpen = localStorage.getItem(HOUSE_VIEW_OPEN_STORAGE_KEY) === "1";
-  @state() private _houseViewLoadFailed = false;
+  @state() protected _houseViewLoadFailed = false;
 
   /** Color Override modal state -- null means closed. This is the
    * Upcoming Events 🎨 button's modal (persists against an EVENT by
@@ -180,6 +182,9 @@ export class ChromaCalPanel extends LitElement {
   @state() private _colorModalEvent: string | null = null;
   @state() private _colorModalColors: string[] = [];
   @state() private _colorModalPickerValue = "#ffffff";
+
+  /** The event whose light effect is being chosen (null = closed). */
+  @state() private _effectEvent: string | null = null;
 
   private static readonly MAX_COLORS = 6;
 
@@ -215,12 +220,19 @@ export class ChromaCalPanel extends LitElement {
     }
     this._applyThemeAttribute();
 
+    if (!this._isPanel) return;
     if (this._houseViewOpen) this._loadHouseView();
 
     this._clockText = new Date().toLocaleTimeString(undefined, { hour12: isUse12Hour() });
     this._clockInterval = setInterval(() => {
       this._clockText = new Date().toLocaleTimeString(undefined, { hour12: isUse12Hour() });
     }, 1000);
+  }
+
+  /** False on the dashboard cards, which have no clock to keep ticking and
+   * no House View section to open. */
+  protected get _isPanel(): boolean {
+    return true;
   }
 
   disconnectedCallback(): void {
@@ -304,7 +316,7 @@ export class ChromaCalPanel extends LitElement {
     if (open) this._loadHouseView();
   }
 
-  private _loadHouseView(): void {
+  protected _loadHouseView(): void {
     // After an update, a tab that still holds the previous panel code asks
     // for the previous House View file, which the update removed. Say so
     // instead of leaving the section silently empty.
@@ -576,6 +588,7 @@ export class ChromaCalPanel extends LitElement {
         </div>
 
         ${this._colorModalEvent ? this._renderColorModal() : nothing}
+        ${this._effectEvent ? this._renderEffectPicker(model) : nothing}
         ${this._quickColorOverride ? this._renderQuickColorOverrideModal() : nothing}
         ${this._customDraft ? this._renderCustomModal(model) : nothing}
 
@@ -633,6 +646,30 @@ export class ChromaCalPanel extends LitElement {
         </div>
       </div>
     `;
+  }
+
+  /** Lights this event runs on that have effects, or had one chosen. */
+  private _effectLights(event: UpcomingEventModel, model: PanelViewModel): EffectLight[] {
+    return model.lights
+      .filter((l) => event.allLights || event.lights.includes(l.lightEntity))
+      .filter((l) => event.effects[l.lightEntity] || effectList(this.hass, l.lightEntity).length > 0)
+      .map((l) => ({
+        entity: l.lightEntity,
+        name: l.lightName,
+        trying: l.overrideSource === "color_override",
+      }));
+  }
+
+  private _renderEffectPicker(model: PanelViewModel) {
+    const event = model.upcomingEvents.find((e) => e.name === this._effectEvent);
+    if (!event) return nothing;
+    return html`<chromacal-effect-picker
+      .hass=${this.hass}
+      .eventName=${event.name}
+      .lights=${this._effectLights(event, model)}
+      .saved=${event.effects}
+      @close=${() => (this._effectEvent = null)}
+    ></chromacal-effect-picker>`;
   }
 
   /** The chip list + picker shared by the 🎨 built-in color modal and the
@@ -1199,7 +1236,21 @@ export class ChromaCalPanel extends LitElement {
     </button>`;
   }
 
+  /** What shows tonight instead of today's `event`: "" when the event does
+   * run on some light, or when no light has a schedule yet. */
+  private _showingInstead(event: UpcomingEventModel, model: PanelViewModel): string {
+    if (!event.isToday || event.permanentSkip?.isOn || event.tonightSkip?.isOn) return "";
+    const segments = model.lights.flatMap((l) => l.segments);
+    if (segments.some((s) => s.name === event.name)) return "";
+    return [...new Set(segments.map((s) => s.name))].join(", ");
+  }
+
   private _renderUpcomingRow(event: UpcomingEventModel, model: PanelViewModel) {
+    const instead = this._showingInstead(event, model);
+    // Sacred and vigil nights can't be swapped for another event.
+    const fixedNight =
+      instead !== "" &&
+      model.lights.some((l) => l.segments.some((s) => ["sacred", "vigil"].includes(s.eventType)));
     const permSkip = event.permanentSkip;
     const nightSkip = event.tonightSkip;
     const custom = event.customId
@@ -1209,7 +1260,11 @@ export class ChromaCalPanel extends LitElement {
       <div class="upcoming-row ${event.isToday ? "today" : ""} ${permSkip?.isOn ? "skipped" : ""}">
         <span class="up-date">${event.isToday ? "TODAY" : this._formatEventDate(event.date)}</span>
         <span class="up-icon">${event.icon}</span>
-        <span class="up-name">${event.name}</span>
+        <span class="up-name"
+          >${event.name}${instead
+            ? html`<span class="up-instead">Not showing tonight: ${instead} is on instead</span>`
+            : nothing}</span
+        >
         ${custom
           ? html`<span class="up-badge custom-badge">${CUSTOM_MODE_BADGES[custom.mode]}</span>
               ${this._renderLightsBadge(custom.allLights, custom.lights, model)}`
@@ -1217,11 +1272,11 @@ export class ChromaCalPanel extends LitElement {
         <span class="up-chips">
           ${event.colors.map((c) => html`<span class="up-chip" style="background:${c}"></span>`)}
         </span>
-        ${event.isToday && !custom && !permSkip?.isOn && !nightSkip?.isOn
+        ${event.isToday && !custom && !fixedNight && !permSkip?.isOn && !nightSkip?.isOn
           ? html`<button
               class="up-action-btn ${event.isPicked ? "active" : ""}"
               @click=${() => this._setTonightPick(event.name)}
-              title=${event.isPicked ? "Clear -- resume split" : "Pick this event tonight"}
+              title=${event.isPicked ? "Clear -- back to the normal night" : "Show this event tonight"}
             >
               ${event.isPicked ? "★" : "☆"}
             </button>`
@@ -1243,6 +1298,16 @@ export class ChromaCalPanel extends LitElement {
             >
               🎨
             </button>`}
+        ${this._isAdmin && this._effectLights(event, model).length > 0
+          ? html`<button
+              class="up-action-btn ${Object.keys(event.effects).length > 0 ? "active" : ""}"
+              @click=${() => (this._effectEvent = event.name)}
+              title=${Object.values(event.effects).join(", ") || "Run a light effect for this event"}
+              aria-label="Light effect for ${event.name}"
+            >
+              ✨
+            </button>`
+          : nothing}
         ${nightSkip
           ? html`<button
               class="up-action-btn ${nightSkip.isOn ? "active" : ""}"
@@ -1306,10 +1371,9 @@ export class ChromaCalPanel extends LitElement {
       // just told to show before its bulbs get there, so the orb ran ahead
       // of the house view during a change. Read the first member bulb
       // that's on instead, like the house view's markers do.
-      const members = state.attributes.entity_id;
-      const member = Array.isArray(members)
-        ? members.map((id) => this.hass?.states[String(id)]).find((s) => s?.state === "on")
-        : undefined;
+      const member = groupMembers(this.hass, light.lightEntity)
+        .map((id) => this.hass?.states[id])
+        .find((s) => s?.state === "on");
       const source = member ?? state;
       const rgb = source.attributes.rgb_color as number[] | undefined;
       if (Array.isArray(rgb) && rgb.length === 3) return { color: rgbToHex(rgb), isOn };
@@ -1321,15 +1385,31 @@ export class ChromaCalPanel extends LitElement {
     return { color: light.currentColors[liveIndex ?? 0], isOn };
   }
 
+  /** The scheduled colors showing at once on a group split into color
+   * sets; [] when it shows a single color or something else owns it. */
+  private _splitColors(light: LightCardModel): string[] {
+    if (light.currentEffect || light.overrideSource || light.activeColorEvent !== light.currentEventName) return [];
+    const colors = light.activeColorIndexes.map((i) => light.currentColors[i]).filter(Boolean);
+    return colors.length > 1 ? colors : [];
+  }
+
   private _renderOrb(light: LightCardModel, size: "full" | "compact") {
     const { color: activeColor, isOn } = this._orbColor(light);
+    const split = isOn ? this._splitColors(light) : [];
+    // A group in color sets: a slice of the orb per color, under the shine.
+    const slices = split
+      .map((hex, i) => `${hex} ${(i * 360) / split.length}deg ${((i + 1) * 360) / split.length}deg`)
+      .join(", ");
+    const fill = split.length
+      ? `radial-gradient(circle at 38% 30%, rgba(255,255,255,.45) 0%, transparent 45%, rgba(0,0,0,.4) 100%), conic-gradient(${slices})`
+      : `radial-gradient(circle at 38% 30%, rgba(255,255,255,.45) 0%, ${activeColor} 45%, rgba(0,0,0,.5) 100%)`;
     const spinning = isOn && !light.overrideSource && light.currentColors.length >= SPINNING_COLOR_THRESHOLD;
     // Highlight opacity and glow alpha/blur values are pulled directly from
     // v1's own setOrb(), scaled down from its 84px
     // orb to this component's 64px/32px sizes -- real rendered ground
     // truth, not a guessed approximation.
     const style = activeColor
-      ? `background: radial-gradient(circle at 38% 30%, rgba(255,255,255,.45) 0%, ${activeColor} 45%, rgba(0,0,0,.5) 100%); box-shadow: 0 0 ${
+      ? `background: ${fill}; box-shadow: 0 0 ${
           size === "full" ? "24px" : "12px"
         } ${hexToRgba(activeColor, 0.627)}, 0 0 ${size === "full" ? "46px" : "23px"} ${hexToRgba(
           activeColor,
@@ -1579,12 +1659,20 @@ export class ChromaCalPanel extends LitElement {
    * re-derived here, and only counts when it belongs to the event this
    * card is showing (the cached schedule can trail a segment change). */
   private _renderColorBreakdown(light: LightCardModel) {
+    if (light.currentEffect && !light.overrideSource) {
+      return html`<div class="color-breakdown">
+        <div class="cb-row on">
+          <span class="cb-hex">✨ ${light.currentEffect}</span>
+          <span class="cb-state">ON</span>
+        </div>
+      </div>`;
+    }
     if (light.currentColors.length === 0) return nothing;
-    const liveIndex = light.activeColorEvent === light.currentEventName ? light.activeColorIndex : null;
+    const live = light.activeColorEvent === light.currentEventName ? light.activeColorIndexes : [];
     return html`
       <div class="color-breakdown">
         ${light.currentColors.map((hex, i) => {
-          const on = i === liveIndex;
+          const on = live.includes(i);
           const value = parseInt(hex.replace("#", ""), 16);
           const rgb = `${(value >> 16) & 255}, ${(value >> 8) & 255}, ${value & 255}`;
           return html`<div class="cb-row ${on ? "on" : ""}">
@@ -2814,6 +2902,13 @@ export class ChromaCalPanel extends LitElement {
         white-space: nowrap;
       }
 
+      .up-instead {
+        display: block;
+        color: var(--cc-muted);
+        font-size: 11px;
+        white-space: normal;
+      }
+
       .up-badge {
         flex-shrink: 0;
         background: var(--cc-s2);
@@ -3301,6 +3396,10 @@ export class ChromaCalCard extends ChromaCalPanel {
   // config object at all, including the {} getStubConfig() returns.
   setConfig(_config: ChromaCalCardConfig): void {}
 
+  protected get _isPanel(): boolean {
+    return false;
+  }
+
   protected get _canExpandLights(): boolean {
     return false; // a dashboard card stays one compact row per light
   }
@@ -3380,6 +3479,104 @@ export class ChromaCalCard extends ChromaCalPanel {
   }
 }
 
+/** The house on a dashboard: House View's picture or 3D model with its
+ * markers in live color, and none of the setup controls. Add it to a "Panel
+ * (single card)" view and it fills the screen, to leave up on a wall tablet.
+ * Placing lights stays in the ChromaCal panel. */
+@customElement("chromacal-house-card")
+export class ChromaCalHouseCard extends ChromaCalCard {
+  @state() private _config: ChromaCalHouseCardConfig = { type: "custom:chromacal-house-card" };
+
+  connectedCallback(): void {
+    super.connectedCallback();
+    this._loadHouseView();
+  }
+
+  setConfig(config: ChromaCalHouseCardConfig): void {
+    if (config.view && !["auto", "2d", "3d"].includes(config.view)) {
+      throw new Error('"view" must be auto, 2d or 3d.');
+    }
+    this._config = config;
+  }
+
+  /** Home Assistant builds the card's settings form from this. */
+  static getConfigForm() {
+    const labels: Record<string, string> = {
+      view: "What to show",
+      still: "Keep the house still (can't be turned by touch)",
+      show_lights: "Show each light and Force White under the house",
+    };
+    return {
+      schema: [
+        {
+          name: "view",
+          selector: {
+            select: {
+              mode: "dropdown",
+              options: [
+                { value: "auto", label: "Whichever I picked last" },
+                { value: "3d", label: "3D model" },
+                { value: "2d", label: "2D picture" },
+              ],
+            },
+          },
+        },
+        { name: "still", selector: { boolean: {} } },
+        { name: "show_lights", selector: { boolean: {} } },
+      ],
+      computeLabel: (field: { name: string }) => labels[field.name] ?? field.name,
+    };
+  }
+
+  static getStubConfig(): Partial<ChromaCalHouseCardConfig> {
+    return { view: "auto", show_lights: true };
+  }
+
+  getCardSize(): number {
+    return 6 + (this._config.show_lights ? super.getCardSize() : 0);
+  }
+
+  static styles = [
+    ...ChromaCalCard.styles,
+    css`
+      ha-card {
+        overflow: hidden;
+      }
+
+      .house-lights {
+        container-type: inline-size;
+        padding: 12px;
+      }
+    `,
+  ];
+
+  render() {
+    if (!this.hass) return nothing;
+    setUse12Hour(resolveUse12Hour(this.hass.locale));
+    const model = buildViewModel(this.hass);
+    const view = this._config.view;
+    return html`
+      <ha-card>
+        ${this._houseViewLoadFailed
+          ? html`<p class="house-view-reload">
+              ChromaCal was updated since this page loaded. Reload the page to see your house.
+            </p>`
+          : html`<chromacal-house-view
+              display
+              ?still=${this._config.still ?? false}
+              .view=${view === "2d" || view === "3d" ? view : ""}
+              .hass=${this.hass}
+              .model=${model.houseView}
+              .lights=${model.lights}
+            ></chromacal-house-view>`}
+        ${this._config.show_lights
+          ? html`<div class="house-lights">${this._renderLightGrid(model)}</div>`
+          : nothing}
+      </ha-card>
+    `;
+  }
+}
+
 // Bare tag name here, NOT "custom:chromacal-card" -- the custom: prefix
 // is a Lovelace YAML/UI-config convention users type to disambiguate from
 // HA's own built-in card types, not part of this registration object
@@ -3390,11 +3587,17 @@ window.customCards.push({
   name: "ChromaCal",
   description: "Compact status for your ChromaCal lights.",
 });
+window.customCards.push({
+  type: "chromacal-house-card",
+  name: "ChromaCal House",
+  description: "Your house in 2D or 3D, glowing in your lights' live colors.",
+});
 
 declare global {
   interface HTMLElementTagNameMap {
     "chromacal-panel": ChromaCalPanel;
     "chromacal-card": ChromaCalCard;
+    "chromacal-house-card": ChromaCalHouseCard;
   }
   interface Window {
     customCards?: Array<{ type: string; name: string; description?: string }>;

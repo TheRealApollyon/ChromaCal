@@ -33,6 +33,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_track_time_change, async_track_time_interval
 
 from .const import (
+    ATTR_ALSO_AT,
     ATTR_ALL_LIGHTS,
     ATTR_COLOR,
     ATTR_COLORS,
@@ -49,6 +50,7 @@ from .const import (
     ATTR_LIGHTS,
     ATTR_MARKER_ID,
     ATTR_PART,
+    ATTR_POINTS,
     ATTR_SIZE,
     MARKER_SIZE_MAX,
     MARKER_SIZE_MIN,
@@ -87,7 +89,10 @@ from .const import (
     SERVICE_REMOVE_HOUSE_MARKER,
     SERVICE_UPDATE_HOUSE_MARKER,
     SERVICE_SET_HOUSE_MARKER_SIZES,
+    SERVICE_PLAY_EFFECT,
     SERVICE_RESET_COLOR_OVERRIDE,
+    SERVICE_SET_EVENT_EFFECT,
+    ATTR_EFFECT,
     SERVICE_RESUME_LIGHT,
     SERVICE_SET_COLOR_OVERRIDE,
     SERVICE_SET_HOUSE_VIEW,
@@ -109,7 +114,7 @@ from .scheduling.models import (
 from .frontend import async_register_frontend, async_unregister_frontend
 from .house_files import async_register_house_file_views
 from .permissions import async_require_admin
-from .validation import MAX_HOUSE_MARKERS
+from .validation import MAX_HOUSE_MARKERS, MAX_LINE_POINTS
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -172,6 +177,23 @@ FIRE_COLOR_OVERRIDE_SCHEMA = vol.Schema(
     }
 )
 
+# No effect: back to the event's colors.
+SET_EVENT_EFFECT_SCHEMA = vol.Schema(
+    {
+        vol.Required(ATTR_EVENT_NAME): _NAME,
+        vol.Required(ATTR_LIGHT_ENTITY): cv.entity_domain("light"),
+        vol.Optional(ATTR_EFFECT): _NAME,
+    }
+)
+
+PLAY_EFFECT_SCHEMA = vol.Schema(
+    {
+        vol.Required(ATTR_LIGHT_ENTITY): cv.entity_domain("light"),
+        vol.Required(ATTR_EFFECT): _NAME,
+        vol.Required(ATTR_DURATION_MINUTES): vol.All(vol.Coerce(int), vol.Range(min=0, max=1440)),
+    }
+)
+
 RESUME_LIGHT_SCHEMA = vol.Schema({vol.Required(ATTR_LIGHT_ENTITY): cv.entity_domain("light")})
 
 STOP_EMERGENCY_SCHEMA = vol.Schema(
@@ -202,6 +224,13 @@ _MARKER_SIZE = vol.All(vol.Coerce(float), vol.Range(min=MARKER_SIZE_MIN, max=MAR
 # A model part as child indexes from the model's root, e.g. "0/12/3".
 _MARKER_PART = vol.Any(None, vol.All(cv.string, vol.Length(max=200), vol.Match(r"^\d{1,5}(/\d{1,5})*$")))
 
+_SHARE = vol.All(vol.Coerce(float), vol.Range(min=0, max=1))
+_LINE_POINTS = vol.All(
+    list,
+    vol.Length(min=2, max=MAX_LINE_POINTS),
+    [vol.All(list, vol.Length(min=2, max=2), [_SHARE])],
+)
+
 ADD_HOUSE_MARKER_SCHEMA = vol.Schema(
     {
         vol.Required(ATTR_MODE): _HOUSE_VIEW_MODE,
@@ -212,6 +241,23 @@ ADD_HOUSE_MARKER_SCHEMA = vol.Schema(
         vol.Optional(ATTR_SIZE): _MARKER_SIZE,
         vol.Optional(ATTR_LIGHT_ENTITY): cv.entity_domain("light"),
         vol.Optional(ATTR_PART): _MARKER_PART,
+        vol.Optional(ATTR_POINTS): _LINE_POINTS,
+        # More spots for the same light and size, saved in one step: the
+        # panel's "Add all" for matching parts of a 3D model.
+        vol.Optional(ATTR_ALSO_AT): vol.All(
+            cv.ensure_list,
+            vol.Length(max=MAX_HOUSE_MARKERS),
+            [
+                vol.Schema(
+                    {
+                        vol.Required(ATTR_X): _COORD,
+                        vol.Required(ATTR_Y): _COORD,
+                        vol.Optional(ATTR_Z): _COORD,
+                        vol.Optional(ATTR_PART): _MARKER_PART,
+                    }
+                )
+            ],
+        ),
     }
 )
 
@@ -250,6 +296,7 @@ UPDATE_HOUSE_MARKER_SCHEMA = vol.Schema(
         vol.Optional(ATTR_Z): _COORD,
         vol.Optional(ATTR_SIZE): _MARKER_SIZE,
         vol.Optional(ATTR_PART): _MARKER_PART,
+        vol.Optional(ATTR_POINTS): _LINE_POINTS,
     }
 )
 
@@ -315,6 +362,7 @@ ADMIN_SERVICES = frozenset(
     {
         SERVICE_SET_COLOR_OVERRIDE,
         SERVICE_RESET_COLOR_OVERRIDE,
+        SERVICE_SET_EVENT_EFFECT,
         SERVICE_SET_HOUSE_VIEW,
         SERVICE_ADD_HOUSE_MARKER,
         SERVICE_ASSIGN_HOUSE_MARKER,
@@ -481,6 +529,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: ChromaCalConfigEntry) ->
             call.data[ATTR_EVENT_NAME], call.data[ATTR_COLORS]
         )
 
+    async def _async_set_event_effect(call: ServiceCall) -> None:
+        await coordinator.async_set_event_effect(
+            call.data[ATTR_EVENT_NAME], call.data[ATTR_LIGHT_ENTITY], call.data.get(ATTR_EFFECT)
+        )
+
+    async def _async_play_effect(call: ServiceCall) -> None:
+        await coordinator.async_play_effect(
+            call.data[ATTR_LIGHT_ENTITY], call.data[ATTR_EFFECT], call.data[ATTR_DURATION_MINUTES]
+        )
+
     async def _async_reset_color_override(call: ServiceCall) -> None:
         await coordinator.async_reset_color_override(call.data[ATTR_EVENT_NAME])
 
@@ -500,6 +558,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ChromaCalConfigEntry) ->
             size=call.data.get(ATTR_SIZE),
             light_entity=call.data.get(ATTR_LIGHT_ENTITY),
             part=call.data.get(ATTR_PART),
+            also_at=call.data.get(ATTR_ALSO_AT, ()),
+            points=call.data.get(ATTR_POINTS),
         )
 
     async def _async_assign_house_marker(call: ServiceCall) -> None:
@@ -516,7 +576,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ChromaCalConfigEntry) ->
     async def _async_update_house_marker(call: ServiceCall) -> None:
         await coordinator.async_update_house_marker(
             call.data[ATTR_MARKER_ID],
-            {key: call.data[key] for key in (ATTR_X, ATTR_Y, ATTR_Z, ATTR_SIZE, ATTR_PART) if key in call.data},
+            {key: call.data[key] for key in (ATTR_X, ATTR_Y, ATTR_Z, ATTR_SIZE, ATTR_PART, ATTR_POINTS) if key in call.data},
         )
 
     async def _async_force_white(call: ServiceCall) -> None:
@@ -573,6 +633,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ChromaCalConfigEntry) ->
     for service_name, schema, handler in (
         (SERVICE_SET_TONIGHT_PICK, SET_TONIGHT_PICK_SCHEMA, _async_set_tonight_pick),
         (SERVICE_SET_COLOR_OVERRIDE, SET_COLOR_OVERRIDE_SCHEMA, _async_set_color_override),
+        (SERVICE_SET_EVENT_EFFECT, SET_EVENT_EFFECT_SCHEMA, _async_set_event_effect),
+        (SERVICE_PLAY_EFFECT, PLAY_EFFECT_SCHEMA, _async_play_effect),
         (SERVICE_RESET_COLOR_OVERRIDE, RESET_COLOR_OVERRIDE_SCHEMA, _async_reset_color_override),
         (SERVICE_SET_HOUSE_VIEW, SET_HOUSE_VIEW_SCHEMA, _async_set_house_view),
         (SERVICE_ADD_HOUSE_MARKER, ADD_HOUSE_MARKER_SCHEMA, _async_add_house_marker),

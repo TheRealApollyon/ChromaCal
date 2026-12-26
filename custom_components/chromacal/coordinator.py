@@ -60,6 +60,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 
 from .const import (
     CONF_COLOR_OVERRIDES,
+    CONF_EVENT_EFFECTS,
     CONF_CUSTOM_EVENTS,
     CONF_EMERGENCY_WAS_ACTIVE,
     CONF_NOTES_ENABLED,
@@ -79,6 +80,8 @@ from .const import (
 )
 from .light_order import ordered_light_subentries
 from .notes import DayNote, notes_for_date
+from .effects import effect_list, effect_start_data, is_solid, stop_effect_name, usable_effects
+from .groups import current_color_sets, group_members, light_name
 from .scheduling.actions import (
     EMERGENCY_TRANSITION,
     build_force_white_command,
@@ -102,7 +105,17 @@ from .scheduling.engine import (
     get_upcoming_events,
     resolve_cfg_end_hour,
 )
-from .scheduling.fire import FireCommand, build_fire_command, event_color_index, hex_to_rgb
+from .scheduling.fire import (
+    FireCommand,
+    build_fire_command,
+    color_signature,
+    JOIN_FADE_SECONDS,
+    effect_command,
+    join_sunset_fade,
+    event_color_index,
+    hex_to_rgb,
+    split_by_set,
+)
 from .scheduling.models import (
     CUSTOM_EVENT_FILLS,
     CUSTOM_EVENT_MODES,
@@ -176,6 +189,11 @@ EMERGENCY_FIRE_INTERVAL = timedelta(seconds=5)  # matches v1's default CFG.emerg
 # seconds, and a newer command for the same light cancels these.
 SEND_RETRY_DELAYS_SECONDS = (2, 5, 10)
 
+# The second pass to each light of a group, after Force White or off: when it
+# goes out after the group command (for off, once its fade is over), then once
+# more for any light that didn't confirm.
+GROUP_FOLLOWUP_DELAYS_SECONDS = (5, 15)
+
 
 def _verify_notification_id(light_entity: str) -> str:
     """Stable per-light id -- a second consecutive failure replaces the
@@ -188,6 +206,10 @@ def _send_failure_notification_id(light_entity: str) -> str:
     """Per light, like _verify_notification_id: a later failure replaces it
     and a later successful resend dismisses it."""
     return f"{DOMAIN}_send_failed_{light_entity}"
+
+
+def _group_followup_notification_id(light_entity: str) -> str:
+    return f"{DOMAIN}_group_followup_{light_entity}"
 
 
 def _verify_off_notification_id(light_entity: str) -> str:
@@ -300,7 +322,7 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
         # independently of the coarse key-change gate above. Always read with
         # .get(), never [] -- "not yet seeded" (a light's first-ever fire) is
         # a real, expected state, not a bug.
-        self._last_fired_rgb_color: dict[str, list[int]] = {}
+        self._last_fired_rgb_color: dict[str, Any] = {}  # see color_signature()
         # Last active_color_index per light that listeners were told about,
         # so the 60s recheck only pushes a sensor update when it changes.
         self._shown_color_index: dict[str, tuple[str, int] | None] = {}
@@ -317,6 +339,19 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
             name: tuple(colors)
             for name, colors in entry.options.get(CONF_COLOR_OVERRIDES, {}).items()
         }
+        # Light effects: event name -> light -> effect, persisted the same way.
+        self.event_effects: dict[str, dict[str, str]] = {
+            name: dict(lights)
+            for name, lights in entry.options.get(CONF_EVENT_EFFECTS, {}).items()
+        }
+        # Lights ChromaCal runs effects on (kept until restart when the last
+        # one is cleared, so that one still gets stopped).
+        self._effect_lights: set[str] = {
+            light for lights in self.event_effects.values() for light in lights
+        }
+        # An effect the user runs themselves, that Force White had to stop:
+        # it goes back on with the next scheduled color.
+        self._paused_effect: dict[str, str] = {}
         # Custom Events: user-created events, persisted like color_overrides.
         # List order matters -- it's the last tiebreak between overlapping
         # custom events (oldest first).
@@ -444,6 +479,15 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
         # stale and stops instead of scheduling another try.
         self._fire_generation: dict[str, int] = {}
         entry.async_on_unload(self._cancel_all_send_retries)
+        # The last command sent to each light, resent when an older one
+        # finished after it (see _schedule_group_followup).
+        self._last_command: dict[str, tuple[str, FireCommand]] = {}
+        # The second, bulb-by-bulb pass, per group.
+        self._group_followup_unsub: dict[str, Callable[[], None]] = {}
+        entry.async_on_unload(self._cancel_all_group_followups)
+        # The rest of a sunset fade joined partway, per light.
+        self._fade_rest_unsub: dict[str, Callable[[], None]] = {}
+        entry.async_on_unload(self._cancel_all_fade_rests)
         # Quick Controls' Test Tonight's Color -- same
         # async_track_time_interval idiom as Emergency Mode's own
         # _emergency_unsub, just keyed per-light instead of one global
@@ -679,6 +723,42 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
         )
         await self.async_refresh()  # same reasoning as async_set_permanent_skip above
 
+    async def async_set_event_effect(
+        self, event_name: str, light_entity: str, effect: str | None
+    ) -> None:
+        """Run one of the light's own effects during an event instead of the
+        event's colors. None goes back to the colors."""
+        light = self.light_config_for(light_entity)
+        if light is None:
+            raise ServiceValidationError("That light isn't set up in ChromaCal.")
+        if effect is not None and effect not in effect_list(self.hass, light_entity):
+            raise ServiceValidationError("That light doesn't have that effect right now.")
+        lights = {k: v for k, v in self.event_effects.get(event_name, {}).items() if k != light_entity}
+        if effect is not None:
+            lights[light_entity] = effect
+            self._effect_lights.add(light_entity)
+        self.event_effects.pop(event_name, None)
+        if lights:
+            self.event_effects[event_name] = lights
+        self._persist_event_effects()
+        await self.async_refresh()
+        # If the event is on right now, change over at once.
+        await self.async_recheck_color_cycle(dt_util.now())
+
+    def _persist_event_effects(self) -> None:
+        self.hass.config_entries.async_update_entry(
+            self._entry,
+            options={
+                **self._entry.options,
+                CONF_EVENT_EFFECTS: {k: dict(v) for k, v in self.event_effects.items()},
+            },
+        )
+
+    def effects_for(self, light_entity: str) -> dict[str, str]:
+        """Event name -> effect, for the effects this light can run now."""
+        light = self.light_config_for(light_entity)
+        return dict(light.effects) if light is not None else {}
+
     def custom_event_by_id(self, event_id: str) -> CustomEvent | None:
         return next((e for e in self.custom_events if e.id == event_id), None)
 
@@ -769,6 +849,7 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
                 **self._entry.options,
                 CONF_CUSTOM_EVENTS: [e.to_dict() for e in self.custom_events],
                 CONF_SKIPPED_EVENTS: sorted(self.skipped_events),
+                CONF_EVENT_EFFECTS: {k: dict(v) for k, v in self.event_effects.items()},
             },
         )
         self._recompute_today_candidates(dt_util.now())
@@ -796,6 +877,8 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
                 if current.name in skips:
                     skips.discard(current.name)
                     skips.add(updated.name)
+            if current.name in self.event_effects:
+                self.event_effects[updated.name] = self.event_effects.pop(current.name)
         self.custom_events = [updated if e.id == event_id else e for e in self.custom_events]
         await self._async_save_custom_events()
 
@@ -805,6 +888,7 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
             raise ServiceValidationError(f"No custom event with id {event_id}.")
         self.skipped_events.discard(current.name)
         self.tonight_skips.discard(current.name)
+        self.event_effects.pop(current.name, None)
         self.custom_events = [e for e in self.custom_events if e.id != event_id]
         await self._async_save_custom_events()
 
@@ -931,10 +1015,14 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
         size: float | None = None,
         light_entity: str | None = None,
         part: str | None = None,
+        also_at: Iterable[dict[str, Any]] = (),
+        points: list[list[float]] | None = None,
     ) -> None:
         """Drop a new, unassigned marker -- matches v1's addMarker(). Uses
         a generated id rather than list position -- see
-        CONF_HOUSE_VIEW_MARKERS for why.
+        CONF_HOUSE_VIEW_MARKERS for why. also_at adds more spots with the
+        same light and size in the same save: all of them, or none if
+        there isn't room.
 
         Rebuilds the list fresh (`[*old, new]`) rather than `.append()`,
         matching `async_assign_house_marker`'s reasoning -- `.append()`
@@ -945,25 +1033,38 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
         than leaving it as the one remaining spot in this codebase
         relying on it."""
         file = self.house_view_paths[mode]
+        if points:
+            # One line, not several spots: it starts at its first corner.
+            if mode != "2d" or part is not None or also_at:
+                raise ServiceValidationError("Lines can only be drawn on a 2D picture.")
+            x, y = points[0]
+            z = None
+        spots = [{"x": x, "y": y, "z": z, "part": part}, *also_at]
         self._check_marker_room(
-            sum(m["mode"] == mode and m["file"] == file for m in self.house_view_markers), 1
+            sum(m["mode"] == mode and m["file"] == file for m in self.house_view_markers),
+            len(spots),
         )
-        new_marker = {
-            "id": uuid.uuid4().hex,
-            "mode": mode,
-            "file": file,
-            "x": x,
-            "y": y,
-            "z": z,
-            "light_entity": light_entity,
-        }
-        # Only stored when given, so markers saved before these existed
-        # and new plain markers look the same.
-        if size is not None:
-            new_marker["size"] = size
-        if part is not None:
-            new_marker["part"] = part
-        self.house_view_markers = [*self.house_view_markers, new_marker]
+        added = []
+        for spot in spots:
+            new_marker = {
+                "id": uuid.uuid4().hex,
+                "mode": mode,
+                "file": file,
+                "x": spot["x"],
+                "y": spot["y"],
+                "z": spot.get("z"),
+                "light_entity": light_entity,
+            }
+            # Only stored when given, so markers saved before these existed
+            # and new plain markers look the same.
+            if size is not None:
+                new_marker["size"] = size
+            if spot.get("part") is not None:
+                new_marker["part"] = spot["part"]
+            if points:
+                new_marker["points"] = points
+            added.append(new_marker)
+        self.house_view_markers = [*self.house_view_markers, *added]
         self._persist_house_view()
         await self.async_refresh()  # same reasoning as async_set_permanent_skip above
 
@@ -1000,17 +1101,28 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
         self._persist_house_view()
         await self.async_refresh()  # same reasoning as async_set_permanent_skip above
 
-    async def async_update_house_marker(self, marker_id: str, changes: dict[str, float]) -> None:
+    async def async_update_house_marker(self, marker_id: str, changes: dict[str, Any]) -> None:
         """Move a placed marker (x/y, plus z in 3D) and/or change its size,
         so a marker dropped slightly off can be dragged into place instead
         of removed and re-placed. Only the keys given change. A no-op for
         an unknown marker_id, like assign. Builds new dicts for the same
         reason as async_assign_house_marker."""
         allowed = {key: value for key, value in changes.items() if key in ("x", "y", "z", "size", "part")}
-        if not allowed:
+        points = changes.get("points")
+        if not allowed and not points:
             return
+
+        def _changed(marker: dict[str, Any]) -> dict[str, Any]:
+            if "points" not in marker:
+                return {**marker, **allowed}  # a dot stays a dot
+            # A line moves only by its corners, so x/y can't drift off it.
+            changed = {**marker, "size": allowed["size"]} if "size" in allowed else dict(marker)
+            if points:
+                changed.update(points=points, x=points[0][0], y=points[0][1])
+            return changed
+
         self.house_view_markers = [
-            {**marker, **allowed} if marker["id"] == marker_id else marker
+            _changed(marker) if marker["id"] == marker_id else marker
             for marker in self.house_view_markers
         ]
         self._persist_house_view()
@@ -1092,7 +1204,22 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
         light_data = next(
             (l for l in self.lights if l.get(CONF_ENTITY) == light_entity), None
         )
-        return build_light_config(light_data) if light_data is not None else None
+        return self._light_config(light_data) if light_data is not None else None
+
+    def _light_config(self, light_data: dict[str, Any]) -> LightConfig:
+        """build_light_config(), with its color sets matched to the lights
+        that are in the group right now, and its effects to those it has."""
+        entity = light_data.get(CONF_ENTITY, "")
+        chosen = {
+            event: lights[entity] for event, lights in self.event_effects.items() if entity in lights
+        }
+        light = dc_replace(
+            build_light_config(light_data), effects=usable_effects(self.hass, entity, chosen)
+        )
+        if not light.color_sets:
+            return light
+        members = group_members(self.hass, light_data.get(CONF_ENTITY, ""))
+        return dc_replace(light, color_sets=current_color_sets(light.color_sets, members))
 
     async def _async_update_data(self) -> dict[str, LightSchedule]:
         now = dt_util.now()
@@ -1117,7 +1244,7 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
 
         result: dict[str, LightSchedule] = {}
         for light_data in self.lights:
-            light = build_light_config(light_data)
+            light = self._light_config(light_data)
             light_entity = light_data.get(CONF_ENTITY, "")
             light_config = dc_replace(config, custom_events=self._custom_events_for_light(light_entity))
             segments = get_night_segments(now, light, light_config, holidays, sunset_hour=sunset_hour)
@@ -1197,8 +1324,8 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
         # leave a real window where a key transition was visible but its
         # color wasn't yet recorded.
         self._last_fire_key[light_entity] = desired_key
-        if command is not None and "rgb_color" in command.service_data:
-            self._last_fired_rgb_color[light_entity] = command.service_data["rgb_color"]
+        if (signature := color_signature(command)) is not None:
+            self._last_fired_rgb_color[light_entity] = signature
         else:
             self._last_fired_rgb_color.pop(light_entity, None)
 
@@ -1250,13 +1377,27 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
         if not from_send_retry:
             self._cancel_pending_send_retry(light_entity)
             self._fire_generation[light_entity] = self._fire_generation.get(light_entity, 0) + 1
+            self._last_command[light_entity] = (key, command)
+        # One command for the light, or one per color for a group in color
+        # sets -- sent together, so the sets change at about the same time.
+        command = self._ending_effects(light_entity, light_entity, key, command)
+        calls: list[dict[str, Any]] = [
+            {**command.service_data, "entity_id": list(lights), "rgb_color": list(rgb)}
+            for lights, rgb in command.splits
+        ] or [{"entity_id": light_entity, **command.service_data}]
         try:
-            await self.hass.services.async_call(
-                command.domain,
-                command.service,
-                {"entity_id": light_entity, **command.service_data},
-                blocking=True,
+            results = await asyncio.gather(
+                *(
+                    self.hass.services.async_call(
+                        command.domain, command.service, data, blocking=True
+                    )
+                    for data in calls
+                ),
+                return_exceptions=True,  # one set's failure must not cut off another's
             )
+            for result in results:
+                if isinstance(result, BaseException):
+                    raise result
             _LOGGER.info(
                 "ChromaCal: fired %s.%s on %s (%s)",
                 command.domain,
@@ -1278,6 +1419,39 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
             )
             return False
         return True
+
+    def _ending_effects(
+        self, light_entity: str, target: str, key: str, command: FireCommand
+    ) -> FireCommand:
+        """Make sure a plain color or white really is plain.
+
+        WLED and a few others keep an effect running when only the color
+        changes. The effect is stopped on lights ChromaCal runs effects on,
+        and always for Force White and Emergency. A user's own effect is
+        put back with the next scheduled color. `target` is the light the
+        command goes to: `light_entity` itself, or one light in its group.
+        """
+        if not is_solid(command):
+            extra = effect_start_data(self.hass, target, command)
+            return dc_replace(command, service_data={**command.service_data, **extra})
+        # By the override, not only the key: retries and checks have their own.
+        override = self._manual_override.get(light_entity)
+        must_be_plain = key.startswith(("force_white", "emergency")) or (
+            override is not None
+            and override.source in (_OVERRIDE_SOURCE_FORCE_WHITE, _OVERRIDE_SOURCE_EMERGENCY)
+        )
+        if not must_be_plain and light_entity not in self._effect_lights:
+            own = self._paused_effect.pop(light_entity, None)
+            effect = own if own in effect_list(self.hass, target) else None
+        else:
+            effect = stop_effect_name(self.hass, target)
+            state = self.hass.states.get(target)
+            running = state.attributes.get("effect") if state is not None else None
+            if effect and running and running != effect and light_entity not in self._effect_lights:
+                self._paused_effect.setdefault(light_entity, running)
+        if effect is None:
+            return command
+        return dc_replace(command, service_data={**command.service_data, "effect": effect})
 
     def _cancel_all_send_retries(self) -> None:
         for light_entity in list(self._send_retry_unsub):
@@ -1381,7 +1555,16 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
         from the original scheduled 'off' must not survive to misreport
         against a now-deliberately-on light.
         """
-        if await self._call_fire_command(light_entity, light, key, command):
+        # Before the send, not after: sending can take seconds, and an old
+        # check that comes due meanwhile would re-send the old color on top
+        # of this command.
+        self._cancel_pending_verify(light_entity)
+        self._cancel_pending_verify_off(light_entity)
+        generation = self._fire_generation.get(light_entity, 0) + 1
+        sent = await self._call_fire_command(light_entity, light, key, command)
+        if self._fire_generation.get(light_entity, 0) != generation:
+            return  # a newer command went out meanwhile and does its own checks
+        if sent:
             persistent_notification.async_dismiss(
                 self.hass, _send_failure_notification_id(light_entity)
             )
@@ -1390,8 +1573,8 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
             # it?", this is "did the command even leave HA?"
             self._schedule_send_retry(light_entity, light, key, command)
 
-        self._cancel_pending_verify(light_entity)
-        self._cancel_pending_verify_off(light_entity)
+        if key == "off":
+            self._schedule_off_followup(light_entity, light, command)
         if key == "off" and light.verify_off_enabled:
             self._schedule_verify_off_check(light_entity, light)
 
@@ -1402,8 +1585,14 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
             result="pending", checked_at=None, attempts_used=0
         )
 
+        fade_ends = dt_util.utcnow() + timedelta(
+            seconds=command.service_data.get("transition", 0)
+        )
+
         async def _first_check(_now: datetime) -> None:
-            await self._run_verify_check(light_entity, light, command, light.verify_retry_count)
+            await self._run_verify_check(
+                light_entity, light, command, light.verify_retry_count, fade_ends
+            )
 
         self._verify_pending_unsub[light_entity] = async_call_later(
             self.hass, timedelta(seconds=light.verify_check_delay), _first_check
@@ -1507,18 +1696,26 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
         light: LightConfig,
         command: FireCommand,
         attempts_left: int,
+        fade_ends: datetime | None = None,
     ) -> None:
         """One verify check. On a match, records success and clears any
         stale failure notification. On a mismatch with attempts remaining,
         re-fires a short-transition retry (see build_retry_command) and
         schedules the next check VERIFY_RETRY_INTERVAL_SECONDS later. On a
         mismatch with no attempts left, notifies.
+
+        Until `fade_ends` the light is still on its way, so only on/off is
+        checked, and a retry takes the rest of the fade: a 45-minute sunset
+        fade must not jump to full brightness at its first check.
         """
+        fade_left = (fade_ends - dt_util.utcnow()).total_seconds() if fade_ends else 0
         self._verify_pending_unsub.pop(light_entity, None)  # this timer just fired
         state = self.hass.states.get(light_entity)
         attempts_used = light.verify_retry_count - attempts_left
         actual_state = state.state if state is not None else None
         actual_brightness = state.attributes.get("brightness") if state is not None else None
+        if fade_left > 0:
+            actual_brightness = None
 
         if state_matches(command, actual_state, actual_brightness):
             self._verify_state[light_entity] = VerifyState(
@@ -1549,10 +1746,17 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
             result="pending", checked_at=dt_util.now(), attempts_used=attempts_used
         )
         retry_command = build_retry_command(command)
+        if fade_left > retry_command.service_data.get("transition", 0):
+            retry_command = dc_replace(
+                command, service_data={**command.service_data, "transition": round(fade_left)}
+            )
+        generation = self._fire_generation.get(light_entity, 0) + 1
         await self._call_fire_command(light_entity, light, "verify_retry", retry_command)
+        if self._fire_generation.get(light_entity, 0) != generation:
+            return  # a newer command went out meanwhile; this check is stale
 
         async def _next_check(_now: datetime) -> None:
-            await self._run_verify_check(light_entity, light, command, attempts_left - 1)
+            await self._run_verify_check(light_entity, light, command, attempts_left - 1, fade_ends)
 
         self._verify_pending_unsub[light_entity] = async_call_later(
             self.hass, timedelta(seconds=VERIFY_RETRY_INTERVAL_SECONDS), _next_check
@@ -1668,11 +1872,11 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
             )
             if light_data is None:
                 continue
-            light = build_light_config(light_data)
+            light = self._light_config(light_data)
 
             command = build_fire_command(last_key, light, schedule.segments, now)
-            if command is None or "rgb_color" not in command.service_data:
-                continue  # single-color event, or key no longer resolves -- nothing to cycle
+            if color_signature(command) is None:
+                continue  # key no longer resolves -- nothing to cycle
 
             # Reusing verify-and-retry's retry-transition helper here on purpose, not
             # a retry: build_fire_command() always returns the full
@@ -1684,11 +1888,12 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
             # just a different caller.
             command = build_retry_command(command)
 
-            if self._last_fired_rgb_color.get(light_entity) == command.service_data["rgb_color"]:
+            signature = color_signature(command)
+            if self._last_fired_rgb_color.get(light_entity) == signature:
                 continue  # same color as last time -- nothing changed, don't refire
 
             # Seed before the await, same reasoning as _auto_fire above.
-            self._last_fired_rgb_color[light_entity] = command.service_data["rgb_color"]
+            self._last_fired_rgb_color[light_entity] = signature
             await self._call_fire_command(light_entity, light, last_key, command)
 
         # Sensors only re-read their attributes when listeners are told to;
@@ -1713,8 +1918,21 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
         if not key.startswith("event:"):
             return None
         name = key[len("event:") :]
-        index = event_color_index(name, schedule.segments, now)
+        index = event_color_index(name, schedule.segments, now, light.color_offset)
         return (name, index) if index is not None else None
+
+    def active_color_indexes(self, light_entity: str, now: datetime) -> list[int]:
+        """Every color index showing on this light right now: one, or one
+        per set when the group is split into color sets."""
+        active = self.active_color(light_entity, now)
+        light = self.light_config_for(light_entity)
+        if active is None or light is None:
+            return []
+        name, index = active
+        segment = next(s for s in self.data[light_entity].segments if s.event.name == name)
+        count = len(segment.event.colors) or 1
+        offsets = [i for i, lights in enumerate(light.color_sets) if lights] or [0]
+        return sorted({(index + offset) % count for offset in offsets})
 
     async def async_force_fire(self, light_entities: Iterable[str] | None = None) -> None:
         """Recompute and unconditionally re-issue the current desired
@@ -1764,7 +1982,7 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
             if not light_entity or (targets is not None and light_entity not in targets):
                 continue
             try:
-                light = build_light_config(light_data)
+                light = self._light_config(light_data)
                 light_config = dc_replace(
                     config, custom_events=self._custom_events_for_light(light_entity)
                 )
@@ -1786,11 +2004,16 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
                         self._cancel_pending_verify_off(light_entity)
                         self._verify_state.pop(light_entity, None)
                         idle_key, idle_command = _idle_phase_command(desired_key, light, segments, now)
-                        await self._call_fire_command(light_entity, light, idle_key, idle_command)
+                        if not await self._call_fire_command(
+                            light_entity, light, idle_key, idle_command
+                        ):
+                            self._schedule_send_retry(light_entity, light, idle_key, idle_command)
+                        if idle_key == "off":
+                            self._schedule_off_followup(light_entity, light, idle_command)
                     continue
 
                 command = build_fire_command(desired_key, light, segments, now)
-                if command is not None and was_overridden:
+                if command is not None and was_overridden and desired_key != "sunset_fade":
                     # Coming back from Force White, Emergency, a Color
                     # Override or Test Tonight: change over in a few seconds
                     # instead of replaying the evening's fade-in (120 s on
@@ -1801,12 +2024,15 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
 
                 # Reseed the gate before the await, same reasoning as _auto_fire.
                 self._last_fire_key[light_entity] = desired_key
-                if command is not None and "rgb_color" in command.service_data:
-                    self._last_fired_rgb_color[light_entity] = command.service_data["rgb_color"]
+                if (signature := color_signature(command)) is not None:
+                    self._last_fired_rgb_color[light_entity] = signature
                 else:
                     self._last_fired_rgb_color.pop(light_entity, None)
 
                 if command is None:
+                    continue
+                if desired_key == "sunset_fade":
+                    await self._join_sunset_fade(light_entity, light, command, sunset_hour, now)
                     continue
                 await self._call_fire_command_verified(light_entity, light, desired_key, command)
             except Exception:
@@ -2115,6 +2341,13 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
         # treatment because nothing read its override state until now.
         self.async_update_listeners()
         await self._call_fire_command_verified(light_entity, light, "force_white", command)
+        # Only this exact press: a second press starts its own.
+        self._schedule_group_followup(
+            light_entity,
+            light,
+            command,
+            lambda: self._manual_override.get(light_entity) is override,
+        )
 
         if duration_minutes <= 0:
             return  # indefinite -- only Stop/another override ever clears this
@@ -2129,6 +2362,164 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
                 await self.async_force_fire([light_entity])
 
         async_call_later(self.hass, timedelta(minutes=duration_minutes), _resume)
+
+    def _cancel_all_fade_rests(self) -> None:
+        for light_entity in list(self._fade_rest_unsub):
+            self._fade_rest_unsub.pop(light_entity)()
+
+    async def _join_sunset_fade(
+        self,
+        light_entity: str,
+        light: LightConfig,
+        command: FireCommand,
+        sunset_hour: float | None,
+        now: datetime,
+    ) -> None:
+        """Pick up the sunset fade where it should be by now (after Force
+        White, or Catch Up)."""
+        step, rest = join_sunset_fade(command, light, sunset_hour, now)
+        if rest is None:
+            await self._call_fire_command_verified(light_entity, light, "sunset_fade", step)
+            return
+        if (unsub := self._fade_rest_unsub.pop(light_entity, None)) is not None:
+            unsub()
+        # An older command's check must not undo this one.
+        self._cancel_pending_verify(light_entity)
+        self._cancel_pending_verify_off(light_entity)
+        self._verify_state.pop(light_entity, None)
+        generation = self._fire_generation.get(light_entity, 0) + 1
+
+        async def _rest(_now: datetime) -> None:
+            self._fade_rest_unsub.pop(light_entity, None)
+            if self._fire_generation.get(light_entity, 0) == generation:
+                await self._call_fire_command_verified(light_entity, light, "sunset_fade", rest)
+
+        # If the step can't be sent, the rest still goes out (and has its own
+        # resends).
+        self._fade_rest_unsub[light_entity] = async_call_later(
+            self.hass, timedelta(seconds=JOIN_FADE_SECONDS + 1), _rest
+        )
+        await self._call_fire_command(light_entity, light, "sunset_fade", step)
+
+    def _cancel_all_group_followups(self) -> None:
+        for light_entity in list(self._group_followup_unsub):
+            self._group_followup_unsub.pop(light_entity)()
+
+    def _schedule_off_followup(
+        self, light_entity: str, light: LightConfig, command: FireCommand
+    ) -> None:
+        """Second pass for a group just told to turn off."""
+        generation = self._fire_generation.get(light_entity, 0)
+        self._schedule_group_followup(
+            light_entity,
+            light,
+            command,
+            lambda: self._fire_generation.get(light_entity, 0) == generation,
+        )
+
+    def _schedule_group_followup(
+        self,
+        light_entity: str,
+        light: LightConfig,
+        command: FireCommand,
+        still_wanted: Callable[[], bool],
+        attempt: int = 0,
+        only: list[str] | None = None,
+    ) -> None:
+        """Send Force White, or off, again to each light in a group.
+
+        A Zigbee group message is a broadcast: nothing confirms that every
+        bulb heard it, and the group can say "white" (or "off") while one
+        bulb still shows the old color. A command to a single bulb is
+        confirmed and retried by the network. Off only goes to bulbs that
+        are still on.
+
+        Stops as soon as anything newer is sent to the light. If that
+        happens while these commands are going out, they may land after it
+        (Stop White, and the bulbs came back on), so the newer command is
+        then sent once more.
+        """
+        if (unsub := self._group_followup_unsub.pop(light_entity, None)) is not None:
+            unsub()
+        lights = only if only is not None else group_members(self.hass, light_entity)
+        if not lights:
+            return
+        turning_on = command.service == "turn_on"
+        fade_seconds = command.service_data.get("transition", 0)
+        if not turning_on:
+            command = build_retry_command(command)  # they're late already: no slow fade
+
+        async def _send(_now: datetime) -> None:
+            self._group_followup_unsub.pop(light_entity, None)
+            if not still_wanted():
+                return
+            reachable = [
+                e
+                for e in lights
+                if (state := self.hass.states.get(e)) is not None
+                and (state.state != "unavailable" if turning_on else state.state == "on")
+            ]
+            results = await asyncio.gather(
+                *(
+                    self.hass.services.async_call(
+                        command.domain,
+                        command.service,
+                        {
+                            "entity_id": e,
+                            **self._ending_effects(
+                                light_entity, e, "force_white", command
+                            ).service_data,
+                        },
+                        blocking=True,
+                    )
+                    for e in reachable
+                ),
+                return_exceptions=True,
+            )
+            if not still_wanted():
+                if reachable and light_entity in self._last_command:
+                    key, newer = self._last_command[light_entity]
+                    await self._call_fire_command(
+                        light_entity, light, key, build_retry_command(newer), from_send_retry=True
+                    )
+                return
+            failed = [e for e, r in zip(reachable, results, strict=True) if isinstance(r, Exception)]
+            if not failed:
+                persistent_notification.async_dismiss(
+                    self.hass, _group_followup_notification_id(light_entity)
+                )
+                return
+            _LOGGER.warning(
+                "ChromaCal: %d of %d lights in %s didn't confirm %s",
+                len(failed),
+                len(reachable),
+                self._log_id(light_entity),
+                command.service,
+            )
+            if attempt + 1 < len(GROUP_FOLLOWUP_DELAYS_SECONDS):
+                self._schedule_group_followup(
+                    light_entity, light, command, still_wanted, attempt + 1, failed
+                )
+                return
+            names = ", ".join(light_name(self.hass, e) for e in failed)
+            persistent_notification.async_create(
+                self.hass,
+                (
+                    f"These lights in **{light.name or light_entity}** may not have "
+                    f"turned {'white' if turning_on else 'off'}: **{names}**. Check that they "
+                    "have power and a good signal, then press "
+                    f"{'Force White' if turning_on else 'Turn Off Now'} again."
+                ),
+                title="💡 ChromaCal: Light Didn't Respond",
+                notification_id=_group_followup_notification_id(light_entity),
+            )
+
+        delay = GROUP_FOLLOWUP_DELAYS_SECONDS[attempt]
+        if not turning_on and attempt == 0:
+            delay += fade_seconds
+        self._group_followup_unsub[light_entity] = async_call_later(
+            self.hass, timedelta(seconds=delay), _send
+        )
 
     async def async_fire_color_override(
         self, light_entity: str, color: str, duration_minutes: int
@@ -2147,14 +2538,33 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
         with no duration, and is a completely different v1 feature (the
         Upcoming Events list's 🎨 button, not Quick Controls').
         """
+        r, g, b = hex_to_rgb(color)
+        await self._fire_timed_override(
+            light_entity,
+            FireCommand(
+                "light", "turn_on", {"rgb_color": [r, g, b], "brightness_pct": 100, "transition": 2}
+            ),
+            duration_minutes,
+        )
+
+    async def async_play_effect(
+        self, light_entity: str, effect: str, duration_minutes: int
+    ) -> None:
+        """Color Override, with one of the light's own effects."""
+        if self.light_config_for(light_entity) is None:
+            raise ServiceValidationError("That light isn't set up in ChromaCal.")
+        if effect not in effect_list(self.hass, light_entity):
+            raise ServiceValidationError("That light doesn't have that effect right now.")
+        self._effect_lights.add(light_entity)
+        await self._fire_timed_override(light_entity, effect_command(effect), duration_minutes)
+
+    async def _fire_timed_override(
+        self, light_entity: str, command: FireCommand, duration_minutes: int
+    ) -> None:
         light = self.light_config_for(light_entity)
         if light is None:
             return
 
-        r, g, b = hex_to_rgb(color)
-        command = FireCommand(
-            "light", "turn_on", {"rgb_color": [r, g, b], "brightness_pct": 100, "transition": 2}
-        )
         expires_at = (
             dt_util.now() + timedelta(minutes=duration_minutes) if duration_minutes > 0 else None
         )
@@ -2210,6 +2620,7 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
         command = FireCommand("light", "turn_off", {"transition": 5})
         if not await self._call_fire_command(light_entity, light, "turn_off_now", command):
             self._schedule_send_retry(light_entity, light, "turn_off_now", command)
+        self._schedule_off_followup(light_entity, light, command)
 
     async def async_toggle_test_tonight(self, light_entity: str) -> None:
         """Quick Controls' Test Tonight's Color: press to start a
@@ -2234,8 +2645,17 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
         light = self.light_config_for(light_entity)
         schedule = self.data.get(light_entity)
         segments = schedule.segments if schedule is not None else []
-        steps = [color for segment in segments for color in segment.event.colors]
-        if light is None or not steps:
+        if light is None:
+            return
+        # (its colors, which one), or (its light effect, 0).
+        steps: list[tuple[tuple[str, ...] | str, int]] = [
+            (light.effects.get(segment.event.name) or tuple(segment.event.colors), index)
+            for segment in segments
+            for index in range(
+                1 if segment.event.name in light.effects else len(segment.event.colors)
+            )
+        ]
+        if not steps:
             return
 
         self._mark_overridden(light_entity)
@@ -2251,13 +2671,20 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
             if current is None or current.source != _OVERRIDE_SOURCE_TEST_TONIGHT:
                 self._stop_test_tonight_loop(light_entity)
                 return
-            r, g, b = hex_to_rgb(steps[cycle_index["value"] % len(steps)])
+            colors, index = steps[cycle_index["value"] % len(steps)]
             cycle_index["value"] += 1
+            if isinstance(colors, str):
+                await self._call_fire_command(
+                    light_entity, light, "test_tonight", effect_command(colors)
+                )
+                return
+            r, g, b = hex_to_rgb(colors[index])
             # transition: 0 -- v1's own "instant cut (crisp, visible)" for
             # this loop specifically, deliberately not fade_in.
             command = FireCommand(
                 "light", "turn_on", {"rgb_color": [r, g, b], "brightness_pct": 100, "transition": 0}
             )
+            command = split_by_set(command, colors, index, light)
             await self._call_fire_command(light_entity, light, "test_tonight", command)
 
         await _fire(dt_util.utcnow())  # fire the first color immediately, matching v1

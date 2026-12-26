@@ -19,6 +19,9 @@ CONF_SKIPPED_EVENTS = "skipped_events"
 # above (survives restarts, until explicitly changed/reset), unlike
 # tonight_pick below which is deliberately NOT persisted.
 CONF_COLOR_OVERRIDES = "color_overrides"
+# Light effects to run instead of an event's colors:
+# {event name: {light entity id: effect name}}.
+CONF_EVENT_EFFECTS = "event_effects"
 
 # Custom Events: list of CustomEvent dicts, persisted like color_overrides.
 CONF_CUSTOM_EVENTS = "custom_events"
@@ -71,6 +74,13 @@ CONF_WARMWHITE_ENABLED = "warmwhite_enabled"
 # light pollution for an all-night safety light.
 CONF_WARMWHITE_KELVIN = "warmwhite_kelvin"
 CONF_WARMWHITE_BRIGHTNESS = "warmwhite_brightness"
+# Which of an event's colors this light starts on (1 = the first).
+CONF_COLOR_START = "color_start"
+MAX_COLOR_START = 6
+# A group's lights sorted into sets, each starting one color after the last:
+# [["light.left"], ["light.right"]]. Missing or [] = all the same color.
+CONF_COLOR_SETS = "color_sets"
+MAX_COLOR_SETS = 6
 WARMWHITE_KELVIN_OPTIONS = (2200, 2700, 3000, 4000)
 WARMWHITE_BRIGHTNESS_MIN = 5
 WARMWHITE_BRIGHTNESS_MAX = 100
@@ -195,6 +205,9 @@ BRAND_STATIC_URL_BASE = "/chromacal_static/brand"
 SERVICE_SET_TONIGHT_PICK = "set_tonight_pick"
 SERVICE_SET_COLOR_OVERRIDE = "set_color_override"
 SERVICE_RESET_COLOR_OVERRIDE = "reset_color_override"
+SERVICE_SET_EVENT_EFFECT = "set_event_effect"
+SERVICE_PLAY_EFFECT = "play_effect"
+ATTR_EFFECT = "effect"
 
 ATTR_EVENT_NAME = "event_name"
 ATTR_COLORS = "colors"
@@ -324,6 +337,11 @@ ATTR_SIZE = "size"
 # Which part of the 3D model a marker lights up: child indexes from the
 # model's root, e.g. "0/12/3". None means the marker is drawn as a dot.
 ATTR_PART = "part"
+ATTR_ALSO_AT = "also_at"
+# A line on a 2D picture (a roofline) instead of a dot: its corners as
+# [x, y] shares of the picture. x/y stay the first corner, so an older
+# version shows the marker as a dot there.
+ATTR_POINTS = "points"
 # A marker's size is a multiplier of the default dot (1.0), which is
 # itself scaled to the picture or model, so the same setting looks the
 # same on any house file.

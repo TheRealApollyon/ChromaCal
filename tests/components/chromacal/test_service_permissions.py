@@ -29,6 +29,7 @@ GAME_NIGHT = {
 ADMIN_CALLS = {
     "set_color_override": {"event_name": "Veterans Day", "colors": ["#FF0000"]},
     "reset_color_override": {"event_name": "Veterans Day"},
+    "set_event_effect": {"event_name": "Veterans Day", "light_entity": LIGHT_ENTITY},
     "set_house_view": {"mode": "2d", "path": "/local/house.png"},
     "add_house_marker": {"mode": "2d", "x": 0.5, "y": 0.5},
     "assign_house_marker": {"marker_id": "m1", "light_entity": LIGHT_ENTITY},

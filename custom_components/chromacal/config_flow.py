@@ -29,17 +29,20 @@ entities' entity_ids.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 import voluptuous as vol
 
 from homeassistant import config_entries
-from homeassistant.core import callback
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import selector
 
 from .const import (
     CATEGORIES,
     CONF_CATEGORIES,
+    CONF_COLOR_SETS,
+    CONF_COLOR_START,
     CONF_END_TIME,
     CONF_END_TYPE,
     CONF_ENTITY,
@@ -79,6 +82,8 @@ from .const import (
     DEFAULT_VERIFY_RETRY_COUNT,
     DEFAULT_WARMWHITE_TIME,
     DOMAIN,
+    MAX_COLOR_SETS,
+    MAX_COLOR_START,
     FADE_IN_OPTIONS,
     FADE_OUT_OPTIONS,
     LIGHT_SUBENTRY_TYPE,
@@ -89,6 +94,7 @@ from .const import (
     VERIFY_CHECK_DELAY_OPTIONS,
     VERIFY_RETRY_COUNT_OPTIONS,
 )
+from .groups import group_members, light_name
 from .light_order import next_light_position
 from .validation import is_valid_notify_service
 from .scheduling.engine import normalize_hhmm
@@ -129,6 +135,14 @@ def _categories_schema(*, default: list[str] | None = None) -> vol.Schema:
     )
 
 
+_COLOR_START_LABELS = {1: "1st color (normal)", 2: "2nd color", 3: "3rd color"} | {
+    n: f"{n}th color" for n in range(4, MAX_COLOR_START + 1)
+}
+_TOGETHER = "together"
+_EACH = "each"
+_SPLIT_CHOICE = "split"
+
+
 def _light_schema(light: dict[str, Any] | None = None) -> vol.Schema:
     """Schema for adding a light (light=None) or editing one (pre-filled
     from its current subentry data). Name/entity get no default when
@@ -161,6 +175,17 @@ def _light_schema(light: dict[str, Any] | None = None) -> vol.Schema:
             vol.Optional(
                 CONF_END_TIME, default=light.get(CONF_END_TIME, DEFAULT_END_TIME)
             ): selector.TimeSelector(),
+            vol.Required(
+                CONF_COLOR_START, default=str(light.get(CONF_COLOR_START, 1))
+            ): selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=[
+                        selector.SelectOptionDict(value=str(n), label=label)
+                        for n, label in _COLOR_START_LABELS.items()
+                    ],
+                    mode=selector.SelectSelectorMode.DROPDOWN,
+                )
+            ),
             vol.Required(
                 CONF_FADE_IN, default=str(light.get(CONF_FADE_IN, DEFAULT_FADE_IN))
             ): selector.SelectSelector(
@@ -275,6 +300,7 @@ def _light_dict_from_input(user_input: dict[str, Any]) -> dict[str, Any]:
         CONF_START_TIME: normalize_hhmm(user_input.get(CONF_START_TIME, DEFAULT_START_TIME)),
         CONF_END_TYPE: "time",
         CONF_END_TIME: normalize_hhmm(user_input.get(CONF_END_TIME, DEFAULT_END_TIME)),
+        CONF_COLOR_START: int(user_input.get(CONF_COLOR_START, 1)),
         CONF_FADE_IN: int(user_input[CONF_FADE_IN]),
         CONF_FADE_OUT: int(user_input[CONF_FADE_OUT]),
         CONF_SUNSET_FADE_ENABLED: user_input[CONF_SUNSET_FADE_ENABLED],
@@ -330,7 +356,136 @@ def _light_errors(user_input: dict[str, Any]) -> dict[str, str]:
     return errors
 
 
-class ChromaCalConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
+class _ColorSetSteps:
+    """The extra questions after the light form when the light is a group:
+    keep its lights the same color, or sort them into sets that show
+    different colors and trade places. A single light skips them.
+
+    Shared by first-time setup and adding or editing a light; each says how
+    to save in _save_light().
+    """
+
+    hass: HomeAssistant
+    _light: dict[str, Any]
+    _members: list[str]
+    _old_sets: list[list[str]]
+    _set_count: int
+
+    def _save_light(self, light: dict[str, Any]) -> Any:
+        raise NotImplementedError
+
+    async def _after_light_form(
+        self, light: dict[str, Any], old: Mapping[str, Any] | None = None
+    ) -> Any:
+        self._light = light
+        same_light = old is not None and old.get(CONF_ENTITY) == light[CONF_ENTITY]
+        self._old_sets = list(old.get(CONF_COLOR_SETS) or []) if old and same_light else []
+        self._members = sorted(
+            group_members(self.hass, light[CONF_ENTITY]),
+            key=lambda e: light_name(self.hass, e).casefold(),
+        )
+        if len(self._members) < 2:
+            # Not a group -- or one that's offline, which must not lose its sets.
+            return self._save_light({**light, CONF_COLOR_SETS: self._old_sets})
+        return await self.async_step_color_split()
+
+    async def async_step_color_split(self, user_input: dict[str, Any] | None = None) -> Any:
+        """Same color, or split? And into how many sets?"""
+        members = self._members
+        if user_input is not None:
+            choice = user_input[_SPLIT_CHOICE]
+            if choice == _TOGETHER:
+                return self._save_light({**self._light, CONF_COLOR_SETS: []})
+            if choice == _EACH:
+                return self._save_light({**self._light, CONF_COLOR_SETS: [[m] for m in members]})
+            self._set_count = int(choice)
+            return await self.async_step_color_sets()
+
+        counts = range(2, min(len(members) - 1, MAX_COLOR_SETS) + 1)
+        labels = {_TOGETHER: "Yes, all the same color"}
+        labels |= {str(n): f"No, split them into {n} sets" for n in counts}
+        labels[_EACH] = "No, every light on its own"
+        if not self._old_sets:
+            current = _TOGETHER
+        elif all(len(lights) == 1 for lights in self._old_sets):
+            current = _EACH
+        else:
+            current = str(len(self._old_sets))
+        return self.async_show_form(  # type: ignore[attr-defined]
+            step_id="color_split",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(
+                        _SPLIT_CHOICE, default=current if current in labels else _TOGETHER
+                    ): selector.SelectSelector(
+                        selector.SelectSelectorConfig(
+                            options=[
+                                selector.SelectOptionDict(value=value, label=label)
+                                for value, label in labels.items()
+                            ],
+                            mode=selector.SelectSelectorMode.LIST,
+                        )
+                    )
+                }
+            ),
+            description_placeholders={
+                "count": str(len(members)),
+                "lights": ", ".join(light_name(self.hass, m) for m in members),
+            },
+        )
+
+    async def async_step_color_sets(self, user_input: dict[str, Any] | None = None) -> Any:
+        """Which lights go in each set. The last set is whatever is left."""
+        count = self._set_count
+        fields = [f"set_{n}" for n in range(1, count)]
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            chosen = [list(user_input.get(field) or []) for field in fields]
+            picked = [light for lights in chosen for light in lights]
+            sets = [*chosen, [m for m in self._members if m not in picked]]
+            if len(picked) != len(set(picked)):
+                errors["base"] = "light_in_two_sets"
+            elif not all(sets):
+                errors["base"] = "empty_set"
+            else:
+                return self._save_light({**self._light, CONF_COLOR_SETS: sets})
+        else:
+            chosen = self._suggested_sets(count)
+
+        options = [
+            selector.SelectOptionDict(value=m, label=light_name(self.hass, m))
+            for m in self._members
+        ]
+        return self.async_show_form(  # type: ignore[attr-defined]
+            step_id="color_sets",
+            data_schema=vol.Schema(
+                {
+                    vol.Optional(field, default=lights): selector.SelectSelector(
+                        selector.SelectSelectorConfig(
+                            options=options, multiple=True, mode=selector.SelectSelectorMode.LIST
+                        )
+                    )
+                    for field, lights in zip(fields, chosen, strict=False)
+                }
+            ),
+            errors=errors,
+            description_placeholders={"last": str(count)},
+        )
+
+    def _suggested_sets(self, count: int) -> list[list[str]]:
+        """What to tick at first: the saved sets, else lefts apart from the
+        rest, else an even deal."""
+        members = self._members
+        if len(self._old_sets) == count:
+            return [[m for m in members if m in lights] for lights in self._old_sets]
+        if count == 2:
+            left = [m for m in members if "left" in light_name(self.hass, m).casefold()]
+            if 0 < len(left) < len(members):
+                return [left]
+        return [members[n::count] for n in range(count)]
+
+
+class ChromaCalConfigFlow(_ColorSetSteps, config_entries.ConfigFlow, domain=DOMAIN):
     """Handle the ChromaCal setup wizard: Region -> Categories -> First Light."""
 
     VERSION = 2
@@ -372,27 +527,27 @@ class ChromaCalConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         a real subentry from the start, not a data-list item."""
         errors = _light_errors(user_input) if user_input is not None else {}
         if user_input is not None and not errors:
-            light = _light_dict_from_input(user_input)
-            return self.async_create_entry(
-                title="ChromaCal",
-                data={
-                    CONF_REGION: self._region,
-                    CONF_CATEGORIES: {
-                        key: key in self._categories for key in CATEGORIES
-                    },
-                },
-                subentries=[
-                    {
-                        "subentry_type": LIGHT_SUBENTRY_TYPE,
-                        "title": light[CONF_NAME],
-                        "unique_id": None,
-                        "data": light,
-                    }
-                ],
-            )
+            return await self._after_light_form(_light_dict_from_input(user_input))
 
         return self.async_show_form(
             step_id="light", data_schema=_light_schema(user_input), errors=errors
+        )
+
+    def _save_light(self, light: dict[str, Any]) -> config_entries.ConfigFlowResult:
+        return self.async_create_entry(
+            title="ChromaCal",
+            data={
+                CONF_REGION: self._region,
+                CONF_CATEGORIES: {key: key in self._categories for key in CATEGORIES},
+            },
+            subentries=[
+                {
+                    "subentry_type": LIGHT_SUBENTRY_TYPE,
+                    "title": light[CONF_NAME],
+                    "unique_id": None,
+                    "data": light,
+                }
+            ],
         )
 
     # ── Reconfigure: region + categories live in entry.data, so they're
@@ -447,7 +602,7 @@ class ChromaCalConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         return {LIGHT_SUBENTRY_TYPE: LightSubentryFlowHandler}
 
 
-class LightSubentryFlowHandler(config_entries.ConfigSubentryFlow):
+class LightSubentryFlowHandler(_ColorSetSteps, config_entries.ConfigSubentryFlow):
     """Add a new light, or edit/remove an existing one.
 
     Removal needs no code here -- HA's own subentry UI (a delete action
@@ -458,7 +613,17 @@ class LightSubentryFlowHandler(config_entries.ConfigSubentryFlow):
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> config_entries.SubentryFlowResult:
-        """Add a new light.
+        """Add a new light."""
+        errors = _light_errors(user_input) if user_input is not None else {}
+        if user_input is not None and not errors:
+            return await self._after_light_form(_light_dict_from_input(user_input))
+
+        return self.async_show_form(
+            step_id="user", data_schema=_light_schema(user_input), errors=errors
+        )
+
+    def _save_light(self, light: dict[str, Any]) -> config_entries.SubentryFlowResult:
+        """Save an edited light, or create the new one.
 
         Unlike editing (async_update_reload_and_abort), there's no
         built-in create-and-reload helper -- ConfigSubentryFlowManager
@@ -479,21 +644,21 @@ class LightSubentryFlowHandler(config_entries.ConfigSubentryFlow):
         iteration, which only happens after this whole synchronous call
         chain (including async_finish_flow) has completed.
         """
-        errors = _light_errors(user_input) if user_input is not None else {}
-        if user_input is not None and not errors:
-            light = _light_dict_from_input(user_input)
-            light[CONF_POSITION] = next_light_position(self._get_entry())
-            result = self.async_create_entry(title=light[CONF_NAME], data=light)
-            self.hass.async_create_task(
-                self.hass.config_entries.async_reload(self._entry_id),
-                "chromacal_add_light_reload",
-                eager_start=False,
+        if self.source == config_entries.SOURCE_RECONFIGURE:
+            return self.async_update_reload_and_abort(
+                self._get_entry(),
+                self._get_reconfigure_subentry(),
+                title=light[CONF_NAME],
+                data=light,
             )
-            return result
-
-        return self.async_show_form(
-            step_id="user", data_schema=_light_schema(user_input), errors=errors
+        light[CONF_POSITION] = next_light_position(self._get_entry())
+        result = self.async_create_entry(title=light[CONF_NAME], data=light)
+        self.hass.async_create_task(
+            self.hass.config_entries.async_reload(self._entry_id),
+            "chromacal_add_light_reload",
+            eager_start=False,
         )
+        return result
 
     async def async_step_reconfigure(
         self, user_input: dict[str, Any] | None = None
@@ -505,12 +670,7 @@ class LightSubentryFlowHandler(config_entries.ConfigSubentryFlow):
             light = _light_dict_from_input(user_input)
             if CONF_POSITION in subentry.data:  # editing settings keeps its place
                 light[CONF_POSITION] = subentry.data[CONF_POSITION]
-            return self.async_update_reload_and_abort(
-                self._get_entry(),
-                subentry,
-                title=light[CONF_NAME],
-                data=light,
-            )
+            return await self._after_light_form(light, subentry.data)
 
         return self.async_show_form(
             step_id="reconfigure",

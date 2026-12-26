@@ -17,9 +17,18 @@ every real light, not something that only kicks in alongside start_offset.
 
 from __future__ import annotations
 
-from pytest_homeassistant_custom_component.common import MockConfigEntry, async_mock_service
+from datetime import timedelta
+
+import homeassistant.util.dt as dt_util
+import pytest
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    async_fire_time_changed,
+    async_mock_service,
+)
 
 from custom_components.chromacal.const import DOMAIN
+from custom_components.chromacal.scheduling.fire import FireCommand
 
 FRONT_ENTITY = "light.front_porch"
 
@@ -135,3 +144,78 @@ async def test_sunset_fade_enabled_still_fires_nothing_before_its_own_window(has
     await hass.async_block_till_done()
 
     assert len(turn_on_calls) == 0
+
+
+# ── A fade that's already under way ─────────────────────────────────────
+
+FADE = {
+    "sunset_fade_enabled": True,
+    "sunset_fade_offset_min": 30,
+    "sunset_fade_duration_sec": 2700,
+}
+
+
+async def _mid_fade(hass, freezer, entry_id):
+    """A light 10 minutes into a 45-minute fade."""
+    freezer.move_to("2026-07-04 12:00:00-05:00")
+    await hass.config.async_set_time_zone("America/Chicago")
+    entry = await _setup_entry(hass, entry_id, FADE)
+    coordinator = entry.runtime_data
+    _pin_sunset_to_20h(hass, coordinator)
+    light = coordinator.lights[0]["entity"]
+    config = coordinator.light_config_for(light)
+    sunset = coordinator._resolve_sunset()
+    start = dt_util.now().replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(
+        hours=sunset, minutes=-30
+    )
+    freezer.move_to(start + timedelta(minutes=10))
+    hass.states.async_set(light, "on", {"brightness": 255})
+    coordinator._last_fire_key[light] = "sunset_fade"  # the schedule already sent it
+    return coordinator, light, config
+
+
+async def _wait(hass, freezer, seconds):
+    freezer.tick(seconds)
+    async_fire_time_changed(hass, dt_util.utcnow())
+    await hass.async_block_till_done()
+
+
+async def test_stop_white_joins_the_fade_where_it_should_be(hass, freezer):
+    on = async_mock_service(hass, "light", "turn_on")
+    coordinator, light, _ = await _mid_fade(hass, freezer, "fade_join")
+    await coordinator.async_fire_force_white(light, duration_minutes=0)
+    on.clear()
+    await coordinator.async_resume_light(light)
+    assert on[-1].data["brightness"] == pytest.approx(255 * 10 / 45, abs=2)
+    assert on[-1].data["transition"] == 5
+    await _wait(hass, freezer, 7)
+    assert len(on) == 2
+    assert on[-1].data["brightness"] == 255
+    assert on[-1].data["transition"] == pytest.approx(35 * 60, abs=10)
+
+
+async def test_force_white_right_after_stop_is_not_faded_over(hass, freezer):
+    on = async_mock_service(hass, "light", "turn_on")
+    coordinator, light, _ = await _mid_fade(hass, freezer, "fade_white")
+    await coordinator.async_fire_force_white(light, duration_minutes=0)
+    await coordinator.async_resume_light(light)
+    await coordinator.async_fire_force_white(light, duration_minutes=0)
+    on.clear()
+    await _wait(hass, freezer, 7)
+    assert all(call.data.get("brightness_pct") == 100 for call in on)
+
+
+async def test_the_check_does_not_jump_a_running_fade_to_full(hass, freezer):
+    on = async_mock_service(hass, "light", "turn_on")
+    coordinator, light, config = await _mid_fade(hass, freezer, "fade_check")
+    ramp = FireCommand("light", "turn_on", {"brightness": 255, "transition": 2700})
+    await coordinator._call_fire_command_verified(light, config, "sunset_fade", ramp)
+    hass.states.async_set(light, "on", {"brightness": 20})
+    await _wait(hass, freezer, config.verify_check_delay + 1)
+    assert len(on) == 1
+    assert coordinator.verify_state_for(light).result == "ok"
+    # Off altogether: turned back on for the rest of the fade, not in 5 seconds.
+    await coordinator._call_fire_command_verified(light, config, "sunset_fade", ramp)
+    hass.states.async_set(light, "off")
+    await _wait(hass, freezer, config.verify_check_delay + 1)
+    assert on[-1].data["transition"] == pytest.approx(2700 - config.verify_check_delay, abs=3)

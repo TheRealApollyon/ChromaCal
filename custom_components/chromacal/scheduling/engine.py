@@ -148,6 +148,9 @@ class LightConfig:
     # Percent (1-100) for the overnight Warm White only; the sunset fade
     # and the "default" fallback keep their own brightness.
     warmwhite_brightness_pct: int = 100
+    # Event name -> light effect to run instead of that event's colors. Only
+    # effects the light has right now (see effects.py).
+    effects: dict[str, str] = field(default_factory=dict)
     warmwhite_color: str | None = None
     verify_enabled: bool = True
     verify_retry_count: int = 2
@@ -169,6 +172,11 @@ class LightConfig:
     sunset_fade_enabled: bool = False
     sunset_fade_offset_min: int = 30
     sunset_fade_duration_sec: int = 2700
+    # How many colors ahead of the event's first one this light starts.
+    color_offset: int = 0
+    # A group's lights in sets that show different colors at the same time;
+    # () = the whole group together. See fire.py's split_by_set().
+    color_sets: tuple[tuple[str, ...], ...] = ()
 
 
 def get_enabled_holidays(config: ScheduleConfig, year: int) -> list[HolidayEvent]:
@@ -614,6 +622,15 @@ def _builtin_segments(
     if vigil:
         return [NightSegment(_to_segment_event(vigil), color_start_h, color_end_h)]
 
+    awares = [h for h in holidays if h.event_type == "awareness" and in_window(h) and not_skipped(h)]
+    if tonight_pick:
+        # Before the holidays: picking a season on a holiday's night (Advent
+        # on Christmas Eve) has to show the season. Sacred and vigil nights
+        # above still come first.
+        picked = next((h for h in awares if h.name == tonight_pick), None)
+        if picked:
+            return [NightSegment(_to_segment_event(picked), color_start_h, color_end_h, is_pick=True)]
+
     holiday_candidates = [
         h for h in holidays
         if h.event_type in ("holiday", "pagan_solstice") and in_window(h) and not_skipped(h)
@@ -622,15 +639,8 @@ def _builtin_segments(
     if holiday:
         return [NightSegment(_to_segment_event(holiday), color_start_h, color_end_h)]
 
-    awares = [h for h in holidays if h.event_type == "awareness" and in_window(h) and not_skipped(h)]
-
     if not awares:
         return [_default_segment(color_start_h, color_end_h)]
-
-    if tonight_pick:
-        picked = next((h for h in awares if h.name == tonight_pick), None)
-        if picked:
-            return [NightSegment(_to_segment_event(picked), color_start_h, color_end_h, is_pick=True)]
 
     total_h = max(color_end_h - color_start_h, 0)
     per_h = total_h / len(awares) if awares else total_h

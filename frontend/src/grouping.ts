@@ -63,6 +63,11 @@ export interface LightCardModel {
    * activeColorEvent matches currentEventName. */
   activeColorEvent: string | null;
   activeColorIndex: number | null;
+  /** Every color showing now; more than one when a group is split into
+   * color sets. Same trust rule as activeColorIndex. */
+  activeColorIndexes: number[];
+  /** The light effect running instead of the current event's colors. */
+  currentEffect: string | null;
   /** 0-based display rank (sensor.py's `position`). Null only
    * before the backend publishes it. */
   position: number | null;
@@ -136,6 +141,8 @@ export interface UpcomingEventModel {
    * built-in default colors. Present regardless of date (v1's 🎨 button
    * works on any day, not just today -- see chromacal-panel.ts). */
   overrideColors: string[] | null;
+  /** Light effects chosen for this event: light entity -> effect name. */
+  effects: Record<string, string>;
   /** Custom events only (null for built-ins) -- see engine.py's CustomEvent. */
   customId: string | null;
   mode: CustomEventMode | null;
@@ -212,6 +219,7 @@ interface RawUpcomingAttrs {
   events?: RawUpcomingEvent[];
   tonight_pick?: string | null;
   color_overrides?: Record<string, string[]>;
+  event_effects?: Record<string, Record<string, string>>;
   custom_events?: RawCustomEvent[];
 }
 
@@ -230,7 +238,12 @@ export interface HouseViewMarker {
   size: number;
   /** 3D only: the model part this marker lights up, or null for a dot. */
   part: string | null;
+  /** 2D only: the corners of a line (a roofline), or null for a dot. */
+  points: LinePoint[] | null;
 }
+
+/** One corner of a line, as shares of the picture's width and height. */
+export type LinePoint = [number, number];
 
 /** The wire shape of one entry in the House View sensor's `markers`
  * attribute -- see sensor.py's ChromaCalHouseViewSensor. */
@@ -243,6 +256,7 @@ interface RawHouseViewMarker {
   light_entity: string | null;
   size?: number;
   part?: string | null;
+  points?: LinePoint[];
 }
 
 export interface HouseViewModel {
@@ -411,6 +425,11 @@ export function buildViewModel(hass: HomeAssistant): PanelViewModel {
       currentColors: (scheduleAttrs.colors as string[]) ?? [],
       activeColorEvent: (scheduleAttrs.active_color_event as string) ?? null,
       activeColorIndex: (scheduleAttrs.active_color_index as number) ?? null,
+      currentEffect:
+        (scheduleAttrs.effects as Record<string, string> | undefined)?.[
+          scheduleState?.state ?? ""
+        ] ?? null,
+      activeColorIndexes: (scheduleAttrs.active_color_indexes as number[]) ?? [],
       position: (scheduleAttrs.position as number) ?? null,
       currentIcon: (scheduleAttrs.icon as string) ?? null,
       currentStart: (scheduleAttrs.start_time as string) ?? null,
@@ -465,6 +484,7 @@ export function buildViewModel(hass: HomeAssistant): PanelViewModel {
     tonightSkip: e.is_today ? (tonightSkipByName.get(e.name) ?? null) : null,
     isPicked: e.is_today && tonightPick === e.name,
     overrideColors: colorOverrides[e.name] ?? null,
+    effects: upcomingAttrs?.event_effects?.[e.name] ?? {},
     customId: e.custom_id ?? null,
     mode: e.mode ?? null,
     allLights: e.all_lights ?? true,
@@ -512,6 +532,7 @@ export function buildViewModel(hass: HomeAssistant): PanelViewModel {
       lightEntity: m.light_entity,
       size: typeof m.size === "number" && m.size > 0 ? m.size : 1,
       part: typeof m.part === "string" ? m.part : null,
+      points: Array.isArray(m.points) && m.points.length > 1 ? m.points : null,
     })),
   };
 
@@ -525,4 +546,19 @@ export function buildViewModel(hass: HomeAssistant): PanelViewModel {
     houseView,
     notes,
   };
+}
+
+/** The single lights inside a light group, or [] for a single light. Home
+ * Assistant's own list first (ZHA groups have it), then the older attribute
+ * that light groups and Hue rooms use. */
+export function groupMembers(hass: HomeAssistant | undefined, entityId: string): string[] {
+  const attributes = hass?.states[entityId]?.attributes;
+  for (const list of [attributes?.group_entities, attributes?.entity_id]) {
+    if (!Array.isArray(list)) continue;
+    const lights = list.filter(
+      (m): m is string => typeof m === "string" && m.startsWith("light.") && m !== entityId,
+    );
+    if (lights.length) return lights;
+  }
+  return [];
 }

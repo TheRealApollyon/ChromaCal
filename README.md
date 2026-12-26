@@ -39,8 +39,10 @@ Add more lights any time from the ChromaCal integration page (**Add light**). Th
 - **Zero maintenance** — Easter, Thanksgiving and Mardi Gras are calculated, and Islamic, Jewish, Hindu and Lunar New Year dates are built in through 2035, so there are no dates to update each year.
 - **130+ events** across Federal, Military, Cultural, Heritage, Pride, Awareness, Religious and Pagan categories, plus your own.
 - **Split nights** — when several events share a date (June has a lot of them), the color window is split between them automatically.
-- **Tonight's Pick** (⭐) — let one event own the whole evening.
+- **Tonight's Pick** (⭐) — let one event own the whole evening. It can also show a season, like Advent, on a night when a holiday would normally take over.
 - **Skip** — skip an event permanently (⊘) or just tonight (🌙, resets at midnight). Both are always reversible. Permanent skips need an administrator account.
+- **Color sets** — split a light group so its bulbs show different colors at the same time and trade places every minute, like red on the left and green on the right. ChromaCal asks when you add or edit a group.
+- **Light effects** (✨) — on any event, run one of the light's own effects instead of colors, such as a WLED effect or a Govee DIY scene. The ✨ button shows up when a light lists effects in Home Assistant, with search, favorites and a one-minute try-out. If the effect is ever renamed or removed, the event's colors show instead. (WLED presets aren't listed; they're a separate setting in Home Assistant.)
 - **Custom colors** (🎨) — change any event's colors and they stick.
 - **Custom Events** — birthdays, anniversaries, game nights, a team's big game. One-off or yearly, all lights or just some, with an optional time window. Military Tribute and Memorial types load fitting colors automatically.
 - **Warm white cutoff** — switch to plain warm white at a set time before lights-off. Pick its color (2200K amber, which draws the fewest bugs, up to 4000K) and how bright it is, per light, so it can stay on as a dim safety light.
@@ -62,7 +64,7 @@ Every light has one-tap controls in the panel:
 
 ### House View
 
-Optionally add a photo or floor plan (2D) or a 3D model of your house, then choose a light and click every spot where it shines. The markers glow in that light's live color, and in 3D, a marker placed on a lantern or lamp shade makes the fixture itself glow. Drag markers to move them, size them, duplicate them, and point at a row to find its markers. Markers for the same light share one row, so you can give them all another light or remove them together. You can upload several pictures and models, like one for outside and one for inside, and each keeps its own markers. Show a 2D picture or a 3D model; the 2D/3D buttons only switch the screen you're on, so a wall tablet can stay on 3D while your phone shows 2D. The **Help** button in House View walks through all of this.
+Optionally add a photo or floor plan (2D) or a 3D model of your house, then choose a light and click every spot where it shines. The markers glow in that light's live color. On a picture, you can also draw a line along a roof. In 3D, a marker placed on a lantern or lamp shade makes the fixture itself glow. If the model has more parts just like it, such as the rest of a roofline, ChromaCal offers to add them all in one click. Drag markers to move them, size them, duplicate them, and point at a row to find its markers. Markers for the same light share one row, so you can give them all another light or remove them together. You can upload several pictures and models, like one for outside and one for inside, and each keeps its own markers. Show a 2D picture or a 3D model; the 2D/3D buttons only switch the screen you're on, so a wall tablet can stay on 3D while your phone shows 2D. The **Help** button in House View walks through all of this.
 
 #### Getting your house into ChromaCal
 
@@ -77,7 +79,7 @@ Optionally add a photo or floor plan (2D) or a 3D model of your house, then choo
 
 No naming or labeling is needed in the model: ChromaCal lights up whatever small part you click (a lantern, a shade), and gives larger parts like walls and windows a dot instead.
 
-### Dashboard card
+### Dashboard cards
 
 ChromaCal also adds a compact card for any dashboard: each light with an orb in the color it's showing right now (tonight's color, dimmed, while it's off), its name and current event. In the dashboard editor, choose **Add card** and search for **ChromaCal**, or in YAML:
 
@@ -86,6 +88,15 @@ type: custom:chromacal-card
 ```
 
 It works in Masonry and Sections views, and needs no setup or separate resource.
+
+**ChromaCal House** shows just your house from House View, glowing in your lights' live colors, with no setup controls. To fill a wall tablet or TV with it, make a dashboard, set its view type to **Panel (single card)**, and add the card:
+
+```yaml
+type: custom:chromacal-house-card
+view: auto         # auto, 2d or 3d
+still: false       # true: the house can't be turned by touch
+show_lights: true  # each light and Force White under the house
+```
 
 ---
 
