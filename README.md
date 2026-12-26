@@ -49,6 +49,7 @@ Add more lights any time from the ChromaCal integration page (**Add light**). Th
 - **Sunset fade-in** — an optional warm-white ramp that starts before sunset, replacing a separate automation.
 - **Verify and retry** — after turning a light on or off, ChromaCal checks it actually happened and retries if not. **Verify Off** can also check 30 minutes after off-time and send you a notification.
 - **Multiple lights** — each light keeps its own schedule. Light groups and single lights get their own sections, each light is one short row with Force White, and tapping a row opens its timeline and controls. Admins can use Move up/Move down there to set the order.
+- **Customize Layout** — move sections up or down (like House View to the top) and hide the ones you don't use. It's saved per person, so it follows you to every device and doesn't change anyone else's view. The lights can move but never hide, so Force White is always on the page.
 - **On This Day** (optional, off until you turn it on) — a short note about today's holiday on the panel, like why we celebrate it or how it started. Written for ChromaCal and checked against solid sources. Turn it on with the "Show a short note about each holiday" link under Upcoming Events.
 
 ### Quick Controls

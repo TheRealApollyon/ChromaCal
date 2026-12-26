@@ -1,5 +1,6 @@
 import { LitElement, html, css, nothing } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
+import { repeat } from "lit/directives/repeat.js";
 
 import type { ChromaCalCardConfig, ChromaCalHouseCardConfig, HomeAssistant, PanelInfo } from "./types";
 import {
@@ -35,7 +36,20 @@ import {
   timelineView,
   fadeInSpan,
 } from "./timeline";
-import { defaultLayout, loadLayout, parseLayout, saveLayout, type PanelLayout, type SectionId } from "./layout";
+import {
+  BLOCK_TITLES,
+  canHide,
+  defaultLayout,
+  loadLayout,
+  moveBlock,
+  parseLayout,
+  saveLayout,
+  toggleHidden,
+  type BlockId,
+  type ColumnId,
+  type PanelLayout,
+  type SectionId,
+} from "./layout";
 
 const THEME_STORAGE_KEY = "chromacal-panel-theme-preset";
 /** Remembers whether House View was left open, across dashboard switches. */
@@ -516,6 +530,13 @@ export class ChromaCalPanel extends LitElement {
             >
               Emergency Mode ${model.globals.emergencyOn ? "(Active)" : ""}
             </button>
+            <button
+              class="control-btn"
+              aria-pressed=${this._customizing ? "true" : "false"}
+              @click=${() => (this._customizing = !this._customizing)}
+            >
+              Customize Layout
+            </button>
             <label class="theme-picker">
               <span class="visually-hidden">Panel theme</span>
               <select @change=${this._onThemeChange} .value=${this._themePreset}>
@@ -529,104 +550,22 @@ export class ChromaCalPanel extends LitElement {
           </div>
         </header>
 
+        ${this._customizing
+          ? html`<div class="customize-note" role="status">
+              <span>
+                Move or hide sections to suit you. This only changes your own view, and Force White
+                always stays on the page.
+              </span>
+              <button class="control-btn" @click=${this._resetLayout}>Reset</button>
+              <button class="control-btn control-btn-primary" @click=${() => (this._customizing = false)}>
+                Done
+              </button>
+            </div>`
+          : nothing}
+
         <div class="page-grid ${this.narrow ? "narrow" : ""}">
-          <main class="main-col">
-            ${this._renderLightSections(model)}
-
-            ${this._renderNotes(model)}
-            <details
-              class="collapsible-section upcoming-section"
-              ?open=${this._layout.open.upcoming}
-              @toggle=${(e: Event) =>
-                this._setSectionOpen("upcoming", (e.target as HTMLDetailsElement).open)}
-            >
-              <summary>Upcoming Events</summary>
-              ${this._isAdmin
-                ? html`<div class="upcoming-header">
-                    <button class="control-btn" @click=${() => this._openCustomModal(null)}>＋ Custom Event</button>
-                  </div>`
-                : nothing}
-              ${this._renderCustomEventList(model)}
-              ${model.upcomingEvents.length === 0
-                ? html`<p class="muted">No events in the next 45 days for your selected categories.</p>`
-                : html`<div class="upcoming-list">
-                    ${model.upcomingEvents.map((event) => this._renderUpcomingRow(event, model))}
-                  </div>`}
-              ${this._renderNotesOffer(model)}
-            </details>
-
-            <details
-              class="collapsible-section house-view-section"
-              ?open=${this._houseViewOpen}
-              @toggle=${this._onHouseViewToggle}
-            >
-              <summary>House View</summary>
-              ${this._houseViewOpen && this._houseViewLoadFailed
-                ? html`<p class="house-view-reload">
-                    ChromaCal was updated since this page loaded. Reload the page (Ctrl+Shift+R) to
-                    open House View.
-                  </p>`
-                : nothing}
-              ${this._houseViewOpen && !this._houseViewLoadFailed
-                ? html`<chromacal-house-view
-                    .hass=${this.hass}
-                    .model=${model.houseView}
-                    .lights=${model.lights}
-                  ></chromacal-house-view>`
-                : nothing}
-            </details>
-          </main>
-
-          <aside class="side-col">
-            <section class="skip-section">
-              <h2>Tonight's Skips</h2>
-              ${model.tonightSkips.length === 0
-                ? html`<p class="muted">Nothing skipped tonight.</p>`
-                : html`<div class="chip-row">
-                    ${model.tonightSkips.map((skip) => this._renderSkipChip(skip))}
-                  </div>`}
-            </section>
-
-            <details
-              class="collapsible-section"
-              ?open=${this._controlsOpen}
-              @toggle=${(e: Event) => (this._controlsOpen = (e.target as HTMLDetailsElement).open)}
-            >
-              <summary>Controls</summary>
-              <div class="controls-bar">
-                <button
-                  class="control-btn"
-                  ?disabled=${!model.globals.saluteEntityId}
-                  @click=${() => this._pressButton(model.globals.saluteEntityId)}
-                >
-                  ${model.globals.saluteRunning ? "Cancel Salute" : "21 Gun Salute"}
-                </button>
-              </div>
-            </details>
-
-            ${this._isAdmin
-              ? html`<details
-              class="collapsible-section"
-              ?open=${this._manageSkipsOpen}
-              @toggle=${(e: Event) => (this._manageSkipsOpen = (e.target as HTMLDetailsElement).open)}
-            >
-              <summary>Manage Skips (${model.permanentSkips.length} events)</summary>
-              <input
-                type="search"
-                placeholder="Filter events..."
-                .value=${this._skipFilter}
-                @input=${(e: Event) => (this._skipFilter = (e.target as HTMLInputElement).value)}
-              />
-              <div class="chip-row">
-                ${model.permanentSkips
-                  .filter((skip) =>
-                    skip.eventName.toLowerCase().includes(this._skipFilter.toLowerCase()),
-                  )
-                  .map((skip) => this._renderSkipChip(skip))}
-              </div>
-            </details>`
-              : nothing}
-          </aside>
+          <main class="main-col">${this._renderColumn("main", model)}</main>
+          <aside class="side-col">${this._renderColumn("side", model)}</aside>
         </div>
 
         ${this._colorModalEvent ? this._renderColorModal() : nothing}
@@ -643,6 +582,176 @@ export class ChromaCalPanel extends LitElement {
         </footer>
       </div>
     `;
+  }
+
+  /** One movable block of the page. Null: this person doesn't have it. */
+  private _renderBlock(id: BlockId, model: PanelViewModel) {
+    switch (id) {
+      case "lights":
+        return html`${this._renderLightSections(model)} ${this._renderNotes(model)}`;
+      case "upcoming":
+        return html`<details
+          class="collapsible-section upcoming-section"
+          ?open=${this._layout.open.upcoming}
+          @toggle=${(e: Event) =>
+            this._setSectionOpen("upcoming", (e.target as HTMLDetailsElement).open)}
+        >
+          <summary>Upcoming Events</summary>
+          ${this._isAdmin
+            ? html`<div class="upcoming-header">
+                <button class="control-btn" @click=${() => this._openCustomModal(null)}>＋ Custom Event</button>
+              </div>`
+            : nothing}
+          ${this._renderCustomEventList(model)}
+          ${model.upcomingEvents.length === 0
+            ? html`<p class="muted">No events in the next 45 days for your selected categories.</p>`
+            : html`<div class="upcoming-list">
+                ${model.upcomingEvents.map((event) => this._renderUpcomingRow(event, model))}
+              </div>`}
+          ${this._renderNotesOffer(model)}
+        </details>`;
+      case "house":
+        return html`<details
+          class="collapsible-section house-view-section"
+          ?open=${this._houseViewOpen}
+          @toggle=${this._onHouseViewToggle}
+        >
+          <summary>House View</summary>
+          ${this._houseViewOpen && this._houseViewLoadFailed
+            ? html`<p class="house-view-reload">
+                ChromaCal was updated since this page loaded. Reload the page (Ctrl+Shift+R) to
+                open House View.
+              </p>`
+            : nothing}
+          ${this._houseViewOpen && !this._houseViewLoadFailed
+            ? html`<chromacal-house-view
+                .hass=${this.hass}
+                .model=${model.houseView}
+                .lights=${model.lights}
+              ></chromacal-house-view>`
+            : nothing}
+        </details>`;
+      case "skips":
+        return html`<section class="skip-section">
+          <h2>Tonight's Skips</h2>
+          ${model.tonightSkips.length === 0
+            ? html`<p class="muted">Nothing skipped tonight.</p>`
+            : html`<div class="chip-row">
+                ${model.tonightSkips.map((skip) => this._renderSkipChip(skip))}
+              </div>`}
+        </section>`;
+      case "controls":
+        return html`<details
+          class="collapsible-section"
+          ?open=${this._controlsOpen}
+          @toggle=${(e: Event) => (this._controlsOpen = (e.target as HTMLDetailsElement).open)}
+        >
+          <summary>Controls</summary>
+          <div class="controls-bar">
+            <button
+              class="control-btn"
+              ?disabled=${!model.globals.saluteEntityId}
+              @click=${() => this._pressButton(model.globals.saluteEntityId)}
+            >
+              ${model.globals.saluteRunning ? "Cancel Salute" : "21 Gun Salute"}
+            </button>
+          </div>
+        </details>`;
+      case "manage":
+        return html`<details
+        class="collapsible-section"
+        ?open=${this._manageSkipsOpen}
+        @toggle=${(e: Event) => (this._manageSkipsOpen = (e.target as HTMLDetailsElement).open)}
+      >
+        <summary>Manage Skips (${model.permanentSkips.length} events)</summary>
+        <input
+          type="search"
+          placeholder="Filter events..."
+          .value=${this._skipFilter}
+          @input=${(e: Event) => (this._skipFilter = (e.target as HTMLInputElement).value)}
+        />
+        <div class="chip-row">
+          ${model.permanentSkips
+            .filter((skip) =>
+              skip.eventName.toLowerCase().includes(this._skipFilter.toLowerCase()),
+            )
+            .map((skip) => this._renderSkipChip(skip))}
+        </div>
+      </details>`;
+    }
+  }
+
+  /** Customize layout is on: each block shows a bar to move or hide it. */
+  @state() private _customizing = false;
+
+  private _renderColumn(column: ColumnId, model: PanelViewModel) {
+    const mine = this._layout.order[column].filter((id) => id !== "manage" || this._isAdmin);
+    const shown = this._customizing ? mine : mine.filter((id) => !this._layout.hidden.includes(id));
+    // Keyed, so moving a block moves it instead of rebuilding its neighbors.
+    return repeat(
+      shown,
+      (id) => id,
+      (id) => html`<div class="block">
+        ${this._customizing ? this._renderBlockBar(column, id, mine) : nothing}
+        ${this._customizing && id !== "lights" ? nothing : this._renderBlock(id, model)}
+      </div>`,
+    );
+  }
+
+  private _renderBlockBar(column: ColumnId, id: BlockId, mine: BlockId[]) {
+    const title = BLOCK_TITLES[id];
+    const hidden = this._layout.hidden.includes(id);
+    const index = mine.indexOf(id);
+    return html`<div class="block-bar ${hidden ? "off" : ""}" data-block=${id}>
+      <span class="block-title">${title}${hidden ? " (hidden)" : ""}</span>
+      <button
+        class="move-btn"
+        data-dir="up"
+        ?disabled=${index === 0}
+        aria-label="Move ${title} up"
+        @click=${() => this._moveBlock(column, id, "up", mine)}
+      >
+        ▲
+      </button>
+      <button
+        class="move-btn"
+        data-dir="down"
+        ?disabled=${index === mine.length - 1}
+        aria-label="Move ${title} down"
+        @click=${() => this._moveBlock(column, id, "down", mine)}
+      >
+        ▼
+      </button>
+      ${canHide(id)
+        ? html`<button
+            class="move-btn block-hide"
+            aria-label="${hidden ? "Show" : "Hide"} ${title}"
+            @click=${() => this._setLayout(toggleHidden(this._layout, id))}
+          >
+            ${hidden ? "Show" : "Hide"}
+          </button>`
+        : html`<span class="muted block-hide">Always shown</span>`}
+    </div>`;
+  }
+
+  private _setLayout(layout: PanelLayout): void {
+    this._layout = layout;
+    void saveLayout(this.hass, layout);
+  }
+
+  private async _moveBlock(column: ColumnId, id: BlockId, direction: "up" | "down", mine: BlockId[]) {
+    this._setLayout(moveBlock(this._layout, column, id, direction, mine));
+    // Keep the keyboard on the block that moved, so it can move again.
+    await this.updateComplete;
+    const buttons = [
+      ...this.renderRoot.querySelectorAll<HTMLButtonElement>(`.block-bar[data-block="${id}"] [data-dir]`),
+    ].filter((button) => !button.disabled);
+    (buttons.find((button) => button.dataset.dir === direction) ?? buttons[0])?.focus();
+  }
+
+  private _resetLayout(): void {
+    const { order, hidden } = defaultLayout();
+    this._setLayout({ ...this._layout, order, hidden });
   }
 
   /** GitHub's bug form with the versions filled in. Opens in the user's
@@ -3102,6 +3211,47 @@ export class ChromaCalPanel extends LitElement {
        * browser's native closed-<details> hiding (author styles beat the UA
        * stylesheet regardless of specificity) -- add a matching
        * :not([open]) override below whenever a new child gets one. */
+      /* ── Customize layout ── */
+      .customize-note,
+      .block-bar {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 10px 14px;
+        margin-bottom: 12px;
+        background: var(--cc-s1);
+        border: 1px dashed var(--cc-accent);
+        border-radius: var(--cc-radius);
+      }
+
+      .customize-note span,
+      .block-title {
+        flex: 1;
+        min-width: 0;
+      }
+
+      .block-title {
+        font-weight: 600;
+      }
+
+      .block-bar.off {
+        border-color: var(--cc-border);
+      }
+
+      .block-bar.off .block-title {
+        color: var(--cc-muted);
+      }
+
+      .block-bar .move-btn {
+        min-width: 40px;
+        min-height: 40px;
+      }
+
+      .block-hide {
+        min-width: 56px;
+        text-align: center;
+      }
+
       .collapsible-section {
         background: var(--cc-s1);
         border: 1px solid var(--cc-border);
