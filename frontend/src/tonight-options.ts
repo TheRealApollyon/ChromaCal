@@ -1,0 +1,136 @@
+import type { ChromaCalTonightCardConfig } from "./types.js";
+
+/** Everything someone can choose for the Tonight screen, and the names shown
+ * in the card's settings. Force White isn't here on purpose: it's always on
+ * the screen. */
+
+export const LOOKS = {
+  classic: "Classic",
+  hud: "Sci-Fi HUD",
+  retro: "Retro 8-bit",
+  clock: "Big clock",
+} as const;
+export type Look = keyof typeof LOOKS;
+
+export const MOTIONS = {
+  auto: "Follow this device's setting",
+  on: "Always move",
+  off: "Hold still",
+} as const;
+
+export const EFFECTS = {
+  off: "None",
+  auto: "Match the holiday",
+  snow: "Snow",
+  fireworks: "Fireworks",
+  hearts: "Hearts",
+  bats: "Bats",
+  leaves: "Falling leaves",
+  clovers: "Clovers",
+  confetti: "Confetti in tonight's colors",
+} as const;
+export type EffectChoice = keyof typeof EFFECTS;
+export type Effect = Exclude<EffectChoice, "off" | "auto">;
+
+export const TEXT_SIZES = { normal: "Normal", large: "Large" } as const;
+
+export const PARTS = {
+  house: "The house",
+  countdown: "Countdown to lights off",
+  lights: "List of lights",
+  next: "What's next",
+  colors: "Tonight's color chips",
+  glow: "Glowing background",
+} as const;
+export type Part = keyof typeof PARTS;
+
+/** Any "#rrggbb" typed in works too. */
+export const ACCENTS: Record<string, string> = {
+  look: "The style's own",
+  tonight: "Tonight's color",
+  "#7fe9ff": "Ice blue",
+  "#6ee7a0": "Green",
+  "#ffc861": "Amber",
+  "#ff9d6e": "Orange",
+  "#ff8d8d": "Red",
+  "#ff9ad5": "Pink",
+  "#c3a6ff": "Purple",
+};
+
+const HEX = /^#[0-9a-f]{6}$/i;
+
+export interface TonightOptions {
+  look: Look;
+  motion: keyof typeof MOTIONS;
+  effect: EffectChoice;
+  text: keyof typeof TEXT_SIZES;
+  flip: boolean;
+  dim: boolean;
+  accent: string;
+  hide: ReadonlySet<Part>;
+}
+
+function pick<T extends string>(name: string, value: unknown, from: Record<T, string>, fallback: T): T {
+  if (value === undefined || value === null || value === "") return fallback;
+  if (typeof value === "string" && Object.keys(from).includes(value)) return value as T;
+  throw new Error(`"${name}" must be one of: ${Object.keys(from).join(", ")}.`);
+}
+
+export function readOptions(config: ChromaCalTonightCardConfig): TonightOptions {
+  const hide = Array.isArray(config.hide) ? config.hide : [];
+  return {
+    look: pick("look", config.look, LOOKS, "classic"),
+    motion: pick("motion", config.motion, MOTIONS, "auto"),
+    effect: pick("effect", config.effect, EFFECTS, "off"),
+    text: pick("text", config.text, TEXT_SIZES, "normal"),
+    flip: config.flip === true,
+    dim: config.dim !== false,
+    // Half-typed colors reach here while someone types, so no error for one.
+    accent:
+      config.accent === "tonight" || (typeof config.accent === "string" && HEX.test(config.accent))
+        ? config.accent
+        : "look",
+    hide: new Set(hide.filter((part): part is Part => typeof part === "string" && Object.keys(PARTS).includes(part))),
+  };
+}
+
+/** The accent as plain hex, bright enough to read on a dark screen, or null
+ * for the style's own. */
+export function accentColor(accent: string, tonight: string[]): string | null {
+  const wanted = accent === "tonight" ? tonight[0] : accent;
+  if (!wanted || !HEX.test(wanted)) return null;
+  let rgb = [1, 3, 5].map((i) => parseInt(wanted.slice(i, i + 2), 16));
+  const linear = (v: number) => (v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4);
+  const brightness = () => 0.2126 * linear(rgb[0]) + 0.7152 * linear(rgb[1]) + 0.0722 * linear(rgb[2]);
+  for (let i = 0; i < 12 && brightness() < 0.3; i++) rgb = rgb.map((v) => Math.round(v + (255 - v) * 0.15));
+  return `#${rgb.map((v) => v.toString(16).padStart(2, "0")).join("")}`;
+}
+
+const choices = (from: Record<string, string>) =>
+  Object.entries(from).map(([value, label]) => ({ value, label }));
+const dropdown = (name: string, from: Record<string, string>, extra = {}) => ({
+  name,
+  selector: { select: { mode: "dropdown", options: choices(from), ...extra } },
+});
+
+export const OPTION_LABELS: Record<string, string> = {
+  look: "Style",
+  accent: "Accent color",
+  effect: "Holiday effect",
+  text: "Text size",
+  hide: "Hide these (Force White always stays)",
+  flip: "Swap the left and right sides",
+  motion: "Movement",
+  dim: "Dim the screen after the lights go off",
+};
+
+export const FIRST_FIELDS = [
+  dropdown("look", LOOKS),
+  dropdown("accent", ACCENTS, { custom_value: true }),
+  dropdown("effect", EFFECTS),
+  dropdown("text", TEXT_SIZES),
+  { name: "hide", selector: { select: { mode: "list", multiple: true, options: choices(PARTS) } } },
+  { name: "flip", selector: { boolean: {} } },
+];
+
+export const LAST_FIELDS = [dropdown("motion", MOTIONS), { name: "dim", selector: { boolean: {} } }];

@@ -84,6 +84,8 @@ const LIT_PART_MAX_SHARE = 0.05;
 /** Hologram look: turns this far each way (radians), over this long. */
 const HOLOGRAM_SWAY_ANGLE = 0.45;
 const HOLOGRAM_SWAY_MS = 48_000;
+/** 8-bit look: how many pixels wide the house is drawn. */
+const PIXEL_WIDTH = 256;
 const HOLOGRAM_MAX_POINTS = 600_000;
 /** A part with many tiny edges (a bush, a tree) gets faint ones, or it would
  * shine brighter than the lights. Tiny = this share of the model's size. */
@@ -187,9 +189,12 @@ export class ChromaCalHouseView extends LitElement {
   @property({ type: Boolean, reflect: true }) still = false;
   /** With display: always show this view. */
   @property() view: "2d" | "3d" | "" = "";
-  /** With display: the 3D model as a glowing outline that sways slowly, or
-   * the picture tinted to match. Lights keep their real colors. */
-  @property({ type: Boolean, reflect: true }) hologram = false;
+  /** With display: "hologram" is a glowing outline that sways slowly (a
+   * picture is tinted to match), "pixel" is chunky 8-bit. Lights keep their
+   * real colors in both. */
+  @property({ reflect: true }) look: "" | "hologram" | "pixel" = "";
+  /** The hologram's color, as plain hex. */
+  @property() tint = "";
   /** With hologram: hold still (dimmed for the night, or no movement wanted). */
   @property({ type: Boolean }) calm = false;
   /** How far the sway has turned the house from where it was left. */
@@ -355,7 +360,7 @@ export class ChromaCalHouseView extends LitElement {
     if (this.model && this._mode === "2d") this._ensureImageSource();
     if (this.model && this._mode === "3d" && this._path) {
       // The look is built into the scene, so changing it starts over.
-      const lookChanged = changed.has("hologram") && changed.get("hologram") !== undefined;
+      const lookChanged = (["look", "tint"] as const).some((name) => changed.has(name) && changed.get(name) !== undefined);
       if (this._loaded3dPath !== this._path || lookChanged) {
         this._loadModel(this._path);
       } else if (changed.has("model")) {
@@ -966,8 +971,15 @@ export class ChromaCalHouseView extends LitElement {
       : `Could not load ${path} -- check the path and that the file is in your HA /www/ folder.`;
   }
 
-  private _onImageLoad(): void {
+  private _onImageLoad(event: Event): void {
     this._loadError = null;
+    const img = event.target as HTMLImageElement;
+    const small = this.renderRoot.querySelector<HTMLCanvasElement>(".hv-pixels");
+    if (!small || !img.naturalWidth) return;
+    // The picture again, tiny; the page scales it up into big square pixels.
+    small.width = PIXEL_WIDTH;
+    small.height = Math.max(1, Math.round((PIXEL_WIDTH * img.naturalHeight) / img.naturalWidth));
+    small.getContext("2d")?.drawImage(img, 0, 0, small.width, small.height);
   }
 
   // ── 3D mode ─────────────────────────────────────────────────────
@@ -1020,12 +1032,12 @@ export class ChromaCalHouseView extends LitElement {
     const h = host.clientHeight || 1;
 
     const scene = new THREE.Scene();
-    // A hologram floats over the card's own background.
-    if (!this.hologram) scene.background = new THREE.Color(0x0d1624);
+    // The other looks float over the card's own background.
+    if (!this.look) scene.background = new THREE.Color(0x0d1624);
     const camera = new THREE.PerspectiveCamera(50, w / h, 0.1, 2000);
     camera.position.set(5, 5, 5);
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: this.hologram });
+    const renderer = new THREE.WebGLRenderer({ antialias: this.look !== "pixel", alpha: this.look !== "" });
     // Explicit, not just relying on the current default -- three.js's
     // color-managed output defaults to sRGB as of the version this
     // targets, but v1's r128-era code predates that default entirely and
@@ -1033,6 +1045,7 @@ export class ChromaCalHouseView extends LitElement {
     // loud failure -- worth pinning explicitly rather than trusting an
     // upstream default to stay put.
     renderer.outputColorSpace = THREE.SRGBColorSpace;
+    if (this.look === "pixel") renderer.setPixelRatio(PIXEL_WIDTH / w);
     renderer.setSize(w, h);
     host.replaceChildren(renderer.domElement);
 
@@ -1081,8 +1094,9 @@ export class ChromaCalHouseView extends LitElement {
   private _animate = (time = 0): void => {
     this._animId = requestAnimationFrame(this._animate);
     // 30 pictures a second is plenty for a slow sway, and easier on a tablet.
-    if (this.hologram && time - this._lastDraw < 32) return;
-    if (this.hologram) this._swayHouse(time);
+    const hologram = this.look === "hologram";
+    if (hologram && time - this._lastDraw < 32) return;
+    if (hologram) this._swayHouse(time);
     const moved = this._controls?.update() ?? false;
     // A dashboard can stay open all day on a wall tablet, so there it only
     // draws when something changed, plus once a second as a safety net.
@@ -1121,16 +1135,17 @@ export class ChromaCalHouseView extends LitElement {
    * the markers light their parts, so those still show real colors. */
   private _makeHologram(model: THREE.Object3D): void {
     const THREE = this._threeMod!;
+    const glow = new THREE.Color(/^#[0-9a-f]{6}$/i.test(this.tint) ? this.tint : "#7fe9ff");
     const fill = new THREE.MeshBasicMaterial({
-      color: 0x0b3a52,
+      color: glow.clone().multiplyScalar(0.08),
       transparent: true,
       opacity: 0.55,
       polygonOffset: true, // keeps the edges in front of the walls
       polygonOffsetFactor: 1,
       polygonOffsetUnits: 1,
     });
-    const line = new THREE.LineBasicMaterial({ color: 0x7fe9ff, transparent: true, opacity: 0.55 });
-    const faint = new THREE.LineBasicMaterial({ color: 0x7fe9ff, transparent: true, opacity: 0.07 });
+    const line = new THREE.LineBasicMaterial({ color: glow, transparent: true, opacity: 0.55 });
+    const faint = new THREE.LineBasicMaterial({ color: glow, transparent: true, opacity: 0.07 });
     const meshes: THREE.Mesh[] = [];
     model.traverse((obj) => {
       const mesh = obj as THREE.Mesh;
@@ -1185,6 +1200,7 @@ export class ChromaCalHouseView extends LitElement {
     const h = host.clientHeight || 1;
     this._camera.aspect = w / h;
     this._camera.updateProjectionMatrix();
+    if (this.look === "pixel") this._renderer.setPixelRatio(PIXEL_WIDTH / w);
     this._renderer.setSize(w, h);
     this._needsDraw = true; // resizing clears the canvas
   }
@@ -1206,7 +1222,7 @@ export class ChromaCalHouseView extends LitElement {
           this._model3d = gltf.scene;
           this._sway = 0;
           this._swayClock = 0;
-          if (this.hologram) this._makeHologram(this._model3d);
+          if (this.look === "hologram") this._makeHologram(this._model3d);
           this._scene?.add(this._model3d);
 
           const box = new THREE.Box3().setFromObject(this._model3d);
@@ -1965,6 +1981,7 @@ export class ChromaCalHouseView extends LitElement {
                 @load=${this._onImageLoad}
                 @error=${this._onImageError}
               />
+              ${this.look === "pixel" ? html`<canvas class="hv-pixels"></canvas>` : nothing}
               ${this.model.markers
                 .filter((m) => m.mode === "2d")
                 .map((marker) => {
@@ -2507,21 +2524,43 @@ export class ChromaCalHouseView extends LitElement {
       cursor: default;
     }
 
-    :host([hologram]) .hv-viewer {
+    :host([look="hologram"]) .hv-viewer,
+    :host([look="pixel"]) .hv-viewer {
       background: none;
     }
 
     /* No hard edge where the picture or the lawn stops. */
-    :host([hologram]) .hv-viewer canvas,
-    :host([hologram]) .hv-viewer img {
+    :host([look="hologram"]) .hv-viewer canvas,
+    :host([look="pixel"]) .hv-viewer canvas,
+    :host([look="hologram"]) .hv-viewer img {
       mask-image:
         linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent),
         linear-gradient(transparent, #000 5%, #000 78%, transparent);
       mask-composite: intersect;
     }
 
-    :host([hologram]) .hv-viewer img {
+    :host([look="hologram"]) .hv-viewer img {
       filter: grayscale(1) sepia(1) hue-rotate(155deg) saturate(2.4) brightness(1.15);
+    }
+
+    :host([look="pixel"]) .hv-viewer canvas {
+      image-rendering: pixelated;
+    }
+
+    :host([look="pixel"]) .hv-viewer img {
+      opacity: 0; /* still there, so the markers line up with it */
+    }
+
+    :host([look="pixel"]) .hv-marker {
+      border-radius: 0;
+    }
+
+    .hv-viewer .hv-pixels {
+      position: absolute;
+      inset: 0;
+      height: 100%;
+      object-fit: contain;
+      pointer-events: none;
     }
 
     :host([display]) .hv-placeholder a {
@@ -2901,7 +2940,7 @@ export class ChromaCalHouseView extends LitElement {
 
     .control-btn-primary {
       background: var(--cc-accent);
-      color: var(--cc-s1);
+      color: var(--cc-on-accent, var(--cc-s1));
       border-color: var(--cc-accent);
     }
 

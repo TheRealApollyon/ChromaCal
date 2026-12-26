@@ -328,7 +328,7 @@ export class ChromaCalEffectPicker extends LitElement {
     }
     .primary {
       background: var(--cc-accent);
-      color: var(--cc-s1);
+      color: var(--cc-on-accent, var(--cc-s1));
       border-color: var(--cc-accent);
     }
   `;

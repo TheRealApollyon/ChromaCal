@@ -83,11 +83,14 @@ export interface ChromaCalHouseCardConfig extends ChromaCalCardConfig {
 export interface ChromaCalTonightCardConfig extends ChromaCalHouseCardConfig {
   /** Dim the screen once the lights are off for the night (default true). */
   dim?: boolean;
-  /** "classic" (or missing), or "hud": a sci-fi display with the house as a
-   * hologram. */
-  look?: "classic" | "hud";
-  /** "auto" (or missing) follows the device's own reduced-motion setting. */
-  motion?: "auto" | "on" | "off";
+  /** The rest are checked by readOptions (tonight-options.ts). */
+  look?: string;
+  motion?: string;
+  effect?: string;
+  text?: string;
+  accent?: string;
+  flip?: boolean;
+  hide?: string[];
 }
 
 /** What a card's getEntitySuggestion returns to Home Assistant's card picker. */

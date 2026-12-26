@@ -50,7 +50,7 @@ Add more lights any time from the ChromaCal integration page (**Add light**). Th
 - **Verify and retry** — after turning a light on or off, ChromaCal checks it actually happened and retries if not. **Verify Off** can also check 30 minutes after off-time and send you a notification.
 - **Multiple lights** — each light keeps its own schedule. Light groups and single lights get their own sections, each light is one short row with Force White, and tapping a row opens its timeline and controls. Admins can use Move up/Move down there to set the order.
 - **Needs attention** — a short list at the top of the page that only appears when something is wrong: a light or bulb that isn't answering, a command that didn't work, or Force White still on during the day. Hide a line until tomorrow with ✕.
-- **Customize Layout** — move sections up or down (like House View to the top) and hide the ones you don't use. It's saved per person, so it follows you to every device and doesn't change anyone else's view. The lights can move but never hide, so Force White is always on the page.
+- **Customize Layout** — start from a ready-made layout (Everything, House first, Planner or Simple), pick a color theme and an accent color, then move sections up or down and hide the ones you don't use. It's saved per person, so it follows you to every device and doesn't change anyone else's view. The lights can move but never hide, so Force White is always on the page.
 - **On This Day** (optional, off until you turn it on) — a short note about today's holiday on the panel, like why we celebrate it or how it started. Written for ChromaCal and checked against solid sources. Turn it on with the "Show a short note about each holiday" link under Upcoming Events.
 
 ### Quick Controls
@@ -104,14 +104,23 @@ show_lights: true  # each light and Force White under the house
 
 ```yaml
 type: custom:chromacal-tonight-card
-look: classic # classic or hud
-view: auto    # auto, 2d or 3d
-still: false  # true: the house can't be turned by touch
-motion: auto  # auto, on or off
-dim: true     # dim the screen after the lights go off
+look: classic  # classic, hud, retro or clock
 ```
 
-Set **Style** to **Sci-Fi HUD** (`look: hud`) and your 3D house becomes a glowing hologram that slowly sways, with your lights in their real colors and a ring around the clock counting down to lights off. A 2D picture is tinted to match. **Movement** normally follows the device's own reduced-motion setting: pick **Always move** if nothing moves, or **Hold still** for a slow tablet.
+Everything else is in the card's settings, so you can make it your own:
+
+| Setting | Choices |
+|---|---|
+| **Style** (`look`) | **Classic**; **Sci-Fi HUD**, your 3D house as a slowly swaying hologram with a countdown ring; **Retro 8-bit**, your house in chunky pixels; **Big clock**, the time large enough to read across the room |
+| **Accent color** (`accent`) | The style's own, `tonight` for tonight's color, a color from the list, or any `"#rrggbb"` |
+| **Holiday effect** (`effect`) | `off`, `auto` (snow at Christmas, fireworks on New Year's and Independence Day, bats on Halloween and so on; serious days get nothing), or always `snow`, `fireworks`, `hearts`, `bats`, `leaves`, `clovers` or `confetti` |
+| **Text size** (`text`) | `normal` or `large` |
+| **Hide these** (`hide`) | Any of `house`, `countdown`, `lights`, `next`, `colors`, `glow` |
+| **Swap sides** (`flip`) | `true` puts the left side on the right |
+| **Movement** (`motion`) | `auto` follows the device's reduced-motion setting, `on` always moves, `off` holds still (good for a slow tablet) |
+| **View**, **still**, **dim** | Which house view, whether touch can turn it, and whether the screen dims after the lights go off |
+
+**Force White** can't be hidden, and it stays on the screen while you scroll.
 
 On Home Assistant 2026.6 or newer, these cards are also offered when you add a card **By entity** and pick one of your ChromaCal lights.
 

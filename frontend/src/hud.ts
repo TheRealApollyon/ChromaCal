@@ -63,6 +63,21 @@ export function renderRing(count: Countdown | null, colors: string[]): TemplateR
   </svg>`;
 }
 
+const BAR_BLOCKS = 10;
+
+/** The 8-bit version of the ring: a row of blocks that run out. */
+export function renderBar(count: Countdown | null, colors: string[]): TemplateResult | typeof nothing {
+  if (count?.until !== "off") return nothing;
+  const paint = colors.length ? colors : ["#ffd75e"];
+  const lit = Math.max(1, Math.ceil(count.left * BAR_BLOCKS));
+  return html`<div class="hud-bar" aria-hidden="true">
+    ${Array.from(
+      { length: BAR_BLOCKS },
+      (_, i) => html`<span style=${i < lit ? `background: ${paint[i % paint.length]}` : ""}></span>`,
+    )}
+  </div>`;
+}
+
 const MAX_ROWS = 6;
 
 /** Each light in plain words, next to its live color. */
@@ -165,6 +180,12 @@ export const hudStyles = css`
     box-sizing: border-box;
     min-height: inherit;
     padding: 28px;
+  }
+
+  /* Words and buttons stay in front of falling snow. */
+  .hud-grid > div:not(.tn-house) > :not(.tn-white) {
+    position: relative;
+    z-index: 1;
   }
 
   .hud-time {
@@ -443,6 +464,7 @@ export const hudStyles = css`
     .hud-mid:empty {
       display: none;
     }
+
   }
 
   /* Only when movement is wanted, and not while dimmed for the night. */
