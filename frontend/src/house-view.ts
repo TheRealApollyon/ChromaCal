@@ -81,6 +81,14 @@ const MARKER_3D_RADIUS_SHARE = 0.0065;
 /** A part lights up only if it's at most this share of the model's size:
  * a lantern or lamp shade does, a wall or a one-piece model doesn't. */
 const LIT_PART_MAX_SHARE = 0.05;
+/** Hologram look: turns this far each way (radians), over this long. */
+const HOLOGRAM_SWAY_ANGLE = 0.45;
+const HOLOGRAM_SWAY_MS = 48_000;
+const HOLOGRAM_MAX_POINTS = 600_000;
+/** A part with many tiny edges (a bush, a tree) gets faint ones, or it would
+ * shine brighter than the lights. Tiny = this share of the model's size. */
+const HOLOGRAM_BUSY_EDGES = 1500;
+const HOLOGRAM_TINY_EDGE = 0.012;
 /** How close two parts' sizes must be to count as the same fixture, as a
  * share of the longest side. */
 const MATCH_TOLERANCE = 0.03;
@@ -179,6 +187,14 @@ export class ChromaCalHouseView extends LitElement {
   @property({ type: Boolean, reflect: true }) still = false;
   /** With display: always show this view. */
   @property() view: "2d" | "3d" | "" = "";
+  /** With display: the 3D model as a glowing outline that sways slowly, or
+   * the picture tinted to match. Lights keep their real colors. */
+  @property({ type: Boolean, reflect: true }) hologram = false;
+  /** With hologram: hold still (dimmed for the night, or no movement wanted). */
+  @property({ type: Boolean }) calm = false;
+  /** How far the sway has turned the house from where it was left. */
+  private _sway = 0;
+  private _swayClock = 0;
   private _needsDraw = true;
   private _lastDraw = 0;
 
@@ -338,7 +354,9 @@ export class ChromaCalHouseView extends LitElement {
   protected updated(changed: PropertyValues<this>): void {
     if (this.model && this._mode === "2d") this._ensureImageSource();
     if (this.model && this._mode === "3d" && this._path) {
-      if (this._loaded3dPath !== this._path) {
+      // The look is built into the scene, so changing it starts over.
+      const lookChanged = changed.has("hologram") && changed.get("hologram") !== undefined;
+      if (this._loaded3dPath !== this._path || lookChanged) {
         this._loadModel(this._path);
       } else if (changed.has("model")) {
         this._syncMarkerMeshes();
@@ -1002,11 +1020,12 @@ export class ChromaCalHouseView extends LitElement {
     const h = host.clientHeight || 1;
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x0d1624);
+    // A hologram floats over the card's own background.
+    if (!this.hologram) scene.background = new THREE.Color(0x0d1624);
     const camera = new THREE.PerspectiveCamera(50, w / h, 0.1, 2000);
     camera.position.set(5, 5, 5);
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: this.hologram });
     // Explicit, not just relying on the current default -- three.js's
     // color-managed output defaults to sRGB as of the version this
     // targets, but v1's r128-era code predates that default entirely and
@@ -1061,6 +1080,9 @@ export class ChromaCalHouseView extends LitElement {
 
   private _animate = (time = 0): void => {
     this._animId = requestAnimationFrame(this._animate);
+    // 30 pictures a second is plenty for a slow sway, and easier on a tablet.
+    if (this.hologram && time - this._lastDraw < 32) return;
+    if (this.hologram) this._swayHouse(time);
     const moved = this._controls?.update() ?? false;
     // A dashboard can stay open all day on a wall tablet, so there it only
     // draws when something changed, plus once a second as a safety net.
@@ -1072,6 +1094,89 @@ export class ChromaCalHouseView extends LitElement {
       this._renderer.render(this._scene, this._camera);
     }
   };
+
+  /** Turns the view gently from side to side. Not a full spin: the front of
+   * the house is where the lights are. */
+  private _swayHouse(time: number): void {
+    const step = Math.min(time - this._lastDraw, 100);
+    const resting = this.calm || this._pointerDownPos !== null;
+    if (resting || !this._camera || !this._controls || !this._model3d) return;
+    this._swayClock += step;
+    const next = Math.sin((this._swayClock / HOLOGRAM_SWAY_MS) * 2 * Math.PI) * HOLOGRAM_SWAY_ANGLE;
+    this._turnCamera(next - this._sway);
+    this._sway = next;
+    this._needsDraw = true;
+  }
+
+  private _turnCamera(angle: number): void {
+    const { target } = this._controls!;
+    const at = this._camera!.position;
+    const x = at.x - target.x;
+    const z = at.z - target.z;
+    at.x = target.x + x * Math.cos(angle) + z * Math.sin(angle);
+    at.z = target.z - x * Math.sin(angle) + z * Math.cos(angle);
+  }
+
+  /** Swaps every part for see-through blue with bright edges. Done before
+   * the markers light their parts, so those still show real colors. */
+  private _makeHologram(model: THREE.Object3D): void {
+    const THREE = this._threeMod!;
+    const fill = new THREE.MeshBasicMaterial({
+      color: 0x0b3a52,
+      transparent: true,
+      opacity: 0.55,
+      polygonOffset: true, // keeps the edges in front of the walls
+      polygonOffsetFactor: 1,
+      polygonOffsetUnits: 1,
+    });
+    const line = new THREE.LineBasicMaterial({ color: 0x7fe9ff, transparent: true, opacity: 0.55 });
+    const faint = new THREE.LineBasicMaterial({ color: 0x7fe9ff, transparent: true, opacity: 0.07 });
+    const meshes: THREE.Mesh[] = [];
+    model.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (mesh.isMesh) meshes.push(mesh);
+    });
+    model.updateMatrixWorld(true);
+    const size = new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3());
+    const modelSize = Math.max(size.x, size.y, size.z);
+    let budget = HOLOGRAM_MAX_POINTS;
+    for (const mesh of meshes) {
+      for (const old of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) old.dispose();
+      mesh.material = fill;
+      // Finding edges is slow on a very detailed model: past the budget, a
+      // part is only filled in.
+      const points = mesh.geometry.index?.count ?? mesh.geometry.attributes.position?.count ?? 0;
+      if (!points || points > budget || (mesh as THREE.SkinnedMesh).isSkinnedMesh || (mesh as THREE.InstancedMesh).isInstancedMesh) {
+        continue;
+      }
+      budget -= points;
+      const outline = new THREE.EdgesGeometry(mesh.geometry, 25);
+      const busy =
+        outline.attributes.position.count / 2 > HOLOGRAM_BUSY_EDGES &&
+        this._typicalEdge(outline, mesh) < HOLOGRAM_TINY_EDGE * modelSize;
+      const edges = new THREE.LineSegments(outline, busy ? faint : line);
+      edges.userData.hologramEdges = true;
+      mesh.add(edges);
+    }
+  }
+
+  /** Average edge length in the model's own units, from a sample. */
+  private _typicalEdge(outline: THREE.BufferGeometry, mesh: THREE.Mesh): number {
+    const THREE = this._threeMod!;
+    const points = outline.attributes.position;
+    const edges = points.count / 2;
+    const step = Math.max(1, Math.floor(edges / 400));
+    const a = new THREE.Vector3();
+    const b = new THREE.Vector3();
+    let total = 0;
+    let seen = 0;
+    for (let i = 0; i < edges; i += step, seen++) {
+      a.fromBufferAttribute(points, i * 2).applyMatrix4(mesh.matrixWorld);
+      b.fromBufferAttribute(points, i * 2 + 1).applyMatrix4(mesh.matrixWorld);
+      total += a.distanceTo(b);
+    }
+    return seen ? total / seen : 0;
+  }
 
   private _onResize(): void {
     const host = this._viewer3dHost;
@@ -1099,6 +1204,9 @@ export class ChromaCalHouseView extends LitElement {
           const THREE = this._threeMod!;
           if (this._model3d) this._scene?.remove(this._model3d);
           this._model3d = gltf.scene;
+          this._sway = 0;
+          this._swayClock = 0;
+          if (this.hologram) this._makeHologram(this._model3d);
           this._scene?.add(this._model3d);
 
           const box = new THREE.Box3().setFromObject(this._model3d);
@@ -1405,6 +1513,7 @@ export class ChromaCalHouseView extends LitElement {
     for (const [id, lit] of this._litParts) {
       if (wanted.get(id) !== lit.mesh) {
         lit.mesh.material = lit.original;
+        this._showEdges(lit.mesh, true);
         lit.glow.dispose();
         this._litParts.delete(id);
       }
@@ -1414,6 +1523,7 @@ export class ChromaCalHouseView extends LitElement {
       const glow = new THREE.MeshBasicMaterial({ color: 0x888888, toneMapped: false });
       this._litParts.set(id, { mesh: part, original: part.material, glow });
       part.material = glow;
+      this._showEdges(part, false); // the light's own color, nothing on top
     }
 
     for (const marker of markers3d) {
@@ -1438,6 +1548,10 @@ export class ChromaCalHouseView extends LitElement {
       if (!mesh.userData.highlighted) mesh.scale.setScalar(mesh.userData.baseScale);
     }
     this._updateLiveMarkerColors3d();
+  }
+
+  private _showEdges(part: THREE.Mesh, show: boolean): void {
+    for (const child of part.children) if (child.userData.hologramEdges) child.visible = show;
   }
 
   private _updateLiveMarkerColors3d(): void {
@@ -1468,10 +1582,13 @@ export class ChromaCalHouseView extends LitElement {
 
   private _saveCamera(): void {
     if (!this._camera || !this._controls || !this._loaded3dPath) return;
+    // Saved without the hologram's sway, or the angle would creep.
+    this._turnCamera(-this._sway);
     const view: SavedCamera = {
       position: this._camera.position.toArray(),
       target: this._controls.target.toArray(),
     };
+    this._turnCamera(this._sway);
     try {
       localStorage.setItem(this._cameraKey(this._loaded3dPath), JSON.stringify(view));
     } catch {
@@ -1507,7 +1624,7 @@ export class ChromaCalHouseView extends LitElement {
     if (THREE && this._scene) {
       this._scene.traverse((obj) => {
         const mesh = obj as THREE.Mesh;
-        if (!mesh.isMesh) return;
+        if (!mesh.isMesh && !obj.userData.hologramEdges) return;
         mesh.geometry?.dispose();
         const mat = mesh.material;
         if (Array.isArray(mat)) mat.forEach((m) => m.dispose());
@@ -2388,6 +2505,23 @@ export class ChromaCalHouseView extends LitElement {
       border-radius: var(--hv-display-radius, 0);
       overflow: hidden;
       cursor: default;
+    }
+
+    :host([hologram]) .hv-viewer {
+      background: none;
+    }
+
+    /* No hard edge where the picture or the lawn stops. */
+    :host([hologram]) .hv-viewer canvas,
+    :host([hologram]) .hv-viewer img {
+      mask-image:
+        linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent),
+        linear-gradient(transparent, #000 5%, #000 78%, transparent);
+      mask-composite: intersect;
+    }
+
+    :host([hologram]) .hv-viewer img {
+      filter: grayscale(1) sepia(1) hue-rotate(155deg) saturate(2.4) brightness(1.15);
     }
 
     :host([display]) .hv-placeholder a {

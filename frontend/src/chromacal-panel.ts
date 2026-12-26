@@ -1,3 +1,4 @@
+import { countdown, countdownText, hudStyles, lastLightOff, renderLightRows, renderRing } from "./hud.js";
 import { LitElement, html, css, nothing } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { repeat } from "lit/directives/repeat.js";
@@ -3941,7 +3942,7 @@ export class ChromaCalHouseCard extends ChromaCalCard {
     `,
   ];
 
-  protected _renderHouse(model: PanelViewModel) {
+  protected _renderHouse(model: PanelViewModel, look: { hologram?: boolean; calm?: boolean } = {}) {
     const view = this._config.view;
     return this._houseViewLoadFailed
       ? html`<p class="house-view-reload">
@@ -3949,6 +3950,8 @@ export class ChromaCalHouseCard extends ChromaCalCard {
         </p>`
       : html`<chromacal-house-view
           display
+          ?hologram=${look.hologram ?? false}
+          ?calm=${look.calm ?? false}
           ?still=${this._config.still ?? false}
           .view=${view === "2d" || view === "3d" ? view : ""}
           .hass=${this.hass}
@@ -3982,6 +3985,8 @@ export class ChromaCalTonightCard extends ChromaCalHouseCard {
   @state() private _awakeUntil = 0;
   private _tick?: ReturnType<typeof setInterval>;
   private _dimAtNight = true;
+  @state() private _hud = false;
+  private _motion: ChromaCalTonightCardConfig["motion"] = "auto";
 
   connectedCallback(): void {
     super.connectedCallback();
@@ -3995,7 +4000,15 @@ export class ChromaCalTonightCard extends ChromaCalHouseCard {
   }
 
   setConfig(config: ChromaCalTonightCardConfig): void {
+    if (config.look && !["classic", "hud"].includes(config.look)) {
+      throw new Error('"look" must be classic or hud.');
+    }
+    if (config.motion && !["auto", "on", "off"].includes(config.motion)) {
+      throw new Error('"motion" must be auto, on or off.');
+    }
     super.setConfig(config);
+    this._hud = config.look === "hud";
+    this._motion = config.motion ?? "auto";
     this._dimAtNight = config.dim !== false;
   }
 
@@ -4003,20 +4016,51 @@ export class ChromaCalTonightCard extends ChromaCalHouseCard {
     const form = ChromaCalHouseCard.getConfigForm();
     return {
       schema: [
+        {
+          name: "look",
+          selector: {
+            select: {
+              mode: "dropdown",
+              options: [
+                { value: "classic", label: "Classic" },
+                { value: "hud", label: "Sci-Fi HUD" },
+              ],
+            },
+          },
+        },
         ...form.schema.filter((field) => field.name !== "show_lights"),
+        {
+          name: "motion",
+          selector: {
+            select: {
+              mode: "dropdown",
+              options: [
+                { value: "auto", label: "Follow this device's setting" },
+                { value: "on", label: "Always move" },
+                { value: "off", label: "Hold still" },
+              ],
+            },
+          },
+        },
         { name: "dim", selector: { boolean: {} } },
       ],
       computeLabel: (field: { name: string }) =>
-        field.name === "dim" ? "Dim the screen after the lights go off" : form.computeLabel(field),
+        ({ dim: "Dim the screen after the lights go off", look: "Style", motion: "Movement" })[field.name] ??
+        form.computeLabel(field),
     };
   }
 
   static getStubConfig(): Partial<ChromaCalTonightCardConfig> {
-    return { view: "auto", dim: true };
+    return { look: "classic", view: "auto", dim: true };
   }
 
   getCardSize(): number {
     return 10;
+  }
+
+  private _isMoving(dim: boolean): boolean {
+    if (dim || this._motion === "off") return false;
+    return this._motion === "on" || !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   }
 
   private _isDim(model: PanelViewModel, nowHour: number): boolean {
@@ -4054,9 +4098,9 @@ export class ChromaCalTonightCard extends ChromaCalHouseCard {
 
   private _renderNext(model: PanelViewModel, nowHour: number) {
     const next = model.upcomingEvents.find((e) => !e.isToday && !e.permanentSkip?.isOn);
-    const light = model.lights[0];
+    const light = lastLightOff(model.lights);
     const off = light?.scheduleEndTime;
-    const stillAhead = off && nightNowMinutes(light, nowHour) < hhmmToWindowMinutes(off);
+    const stillAhead = light && off && nightNowMinutes(light, nowHour) < hhmmToWindowMinutes(off);
     return html`<div class="tn-next">
       ${stillAhead ? html`<div>Lights off at ${displayTime(off)}</div>` : nothing}
       ${next
@@ -4092,6 +4136,83 @@ export class ChromaCalTonightCard extends ChromaCalHouseCard {
     </div>`;
   }
 
+  /** The sci-fi look: same facts, alerts, dimming and Force White. */
+  private _renderHud(
+    model: PanelViewModel,
+    nowHour: number,
+    dim: boolean,
+    glow: string,
+    colors: string[],
+    { label, title }: { label: string; title: string },
+  ) {
+    const language = this.hass.locale?.language;
+    const parts = new Intl.DateTimeFormat(language, {
+      hour: "numeric",
+      minute: "2-digit",
+      hour12: isUse12Hour(),
+    }).formatToParts(this._now);
+    const ampm = parts.find((part) => part.type === "dayPeriod")?.value;
+    const time = parts
+      .filter((part) => part.type !== "dayPeriod")
+      .map((part) => part.value)
+      .join("")
+      .trim();
+    const count = countdown(model.lights, nowHour);
+    return html`<ha-card>
+      <div
+        class="tn hud ${dim ? "dim" : ""} ${this._isMoving(dim) ? "moving" : ""} ${model.globals.emergencyOn ? "alarm" : ""}"
+        @pointerdown=${() => (this._awakeUntil = Date.now() + 60_000)}
+      >
+        ${glow ? html`<div class="tn-glow" style="background: ${glow}"></div>` : nothing}
+        <div class="hud-floor"></div>
+        <div class="hud-visor"></div>
+        <div class="hud-grid">
+          <div class="tn-house">
+            ${model.houseView.path2d || model.houseView.path3d
+              ? html`${this._renderHouse(model, { hologram: true, calm: !this._isMoving(dim) })}
+                  <div class="hud-scan"></div>`
+              : html`<div class="tn-orbs">
+                  ${model.lights.map(
+                    (light) => html`<div>${this._renderOrb(light, "full")}<span>${light.lightName}</span></div>`,
+                  )}
+                </div>`}
+          </div>
+          <div class="hud-left">
+            <div class="hud-dial">
+              <div class="hud-time">
+                ${renderRing(count, colors)}
+                <div class="hud-clock">
+                  <div class="time">${time}</div>
+                  ${ampm ? html`<div class="ampm">${ampm}</div>` : nothing}
+                  <div class="date">
+                    ${this._now.toLocaleDateString(language, { weekday: "short", month: "short", day: "numeric" })}
+                  </div>
+                </div>
+              </div>
+              ${count ? html`<div class="hud-count">${countdownText(count)}</div>` : nothing}
+            </div>
+            ${renderLightRows(
+              model,
+              (light) => this.hass.states[light.lightEntity]?.state,
+              (light) => this._renderOrb(light, "full"),
+            )}
+          </div>
+          <div class="hud-mid">${this._renderAlerts(model)}</div>
+          <div class="hud-right">
+            <div class="hud-box hud-event tn-event">
+              <div class="tn-label">${label}</div>
+              <div class="tn-title">${title}</div>
+              <div class="tn-colors">${colors.map((color) => html`<span style="background: ${color}"></span>`)}</div>
+            </div>
+            <div class="hud-box hud-next">${this._renderNext(model, nowHour)}</div>
+            ${this._renderBigWhite(model)}
+          </div>
+        </div>
+        <div class="tn-dim"></div>
+      </div>
+    </ha-card>`;
+  }
+
   static styles = [
     ...ChromaCalHouseCard.styles,
     css`
@@ -4124,8 +4245,11 @@ export class ChromaCalTonightCard extends ChromaCalHouseCard {
         inset: -30%;
         filter: blur(70px);
         opacity: 0.38;
-        animation: tn-drift 40s ease-in-out infinite alternate;
         pointer-events: none;
+      }
+
+      .tn.moving .tn-glow {
+        animation: tn-drift 40s ease-in-out infinite alternate;
       }
 
       @keyframes tn-drift {
@@ -4134,12 +4258,6 @@ export class ChromaCalTonightCard extends ChromaCalHouseCard {
         }
         to {
           transform: translate(7%, 5%) rotate(7deg) scale(1.12);
-        }
-      }
-
-      @media (prefers-reduced-motion: reduce) {
-        .tn-glow {
-          animation: none;
         }
       }
 
@@ -4266,10 +4384,6 @@ export class ChromaCalTonightCard extends ChromaCalHouseCard {
         opacity: 0.72;
       }
 
-      .tn.dim .tn-glow {
-        animation-play-state: paused;
-      }
-
       .tn .alerts {
         margin: 0;
         color: var(--cc-text);
@@ -4292,6 +4406,7 @@ export class ChromaCalTonightCard extends ChromaCalHouseCard {
         }
       }
     `,
+    hudStyles,
   ];
 
   render() {
@@ -4310,10 +4425,14 @@ export class ChromaCalTonightCard extends ChromaCalHouseCard {
       "15% 75%",
     ].map((at, i) => (safe.length ? `radial-gradient(circle at ${at}, ${safe[i % safe.length]}, transparent 38%)` : ""));
     const glow = spots.filter(Boolean).join(", ");
+    const dim = this._isDim(model, nowHour);
+    if (this._hud) {
+      return this._renderHud(model, nowHour, dim, glow, safe, { label, title });
+    }
     return html`
       <ha-card>
         <div
-          class="tn ${this._isDim(model, nowHour) ? "dim" : ""}"
+          class="tn ${dim ? "dim" : ""} ${this._isMoving(dim) ? "moving" : ""}"
           @pointerdown=${() => (this._awakeUntil = Date.now() + 60_000)}
         >
           ${glow ? html`<div class="tn-glow" style="background: ${glow}"></div>` : nothing}

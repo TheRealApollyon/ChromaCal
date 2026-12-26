@@ -104,10 +104,14 @@ show_lights: true  # each light and Force White under the house
 
 ```yaml
 type: custom:chromacal-tonight-card
-view: auto   # auto, 2d or 3d
-still: false # true: the house can't be turned by touch
-dim: true    # dim the screen after the lights go off
+look: classic # classic or hud
+view: auto    # auto, 2d or 3d
+still: false  # true: the house can't be turned by touch
+motion: auto  # auto, on or off
+dim: true     # dim the screen after the lights go off
 ```
+
+Set **Style** to **Sci-Fi HUD** (`look: hud`) and your 3D house becomes a glowing hologram that slowly sways, with your lights in their real colors and a ring around the clock counting down to lights off. A 2D picture is tinted to match. **Movement** normally follows the device's own reduced-motion setting: pick **Always move** if nothing moves, or **Hold still** for a slow tablet.
 
 On Home Assistant 2026.6 or newer, these cards are also offered when you add a card **By entity** and pick one of your ChromaCal lights.
 
