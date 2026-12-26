@@ -2,7 +2,14 @@ import { LitElement, html, css, nothing } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { repeat } from "lit/directives/repeat.js";
 
-import type { ChromaCalCardConfig, ChromaCalHouseCardConfig, HomeAssistant, PanelInfo } from "./types";
+import type {
+  CardSuggestion,
+  ChromaCalCardConfig,
+  ChromaCalHouseCardConfig,
+  ChromaCalTonightCardConfig,
+  HomeAssistant,
+  PanelInfo,
+} from "./types";
 import {
   buildViewModel,
   groupMembers,
@@ -14,6 +21,7 @@ import {
   type UpcomingEventModel,
 } from "./grouping";
 import { effectList, type EffectLight } from "./effect-picker";
+import { ALERT_SETTLE_MS, findAlerts, outsideHours, type LightAlert } from "./alerts";
 import { nativeThemeVars, presetThemeVars, PRESET_IDS, PRESET_LABELS, type PresetId } from "./theme";
 import {
   addMinutesToHHMM,
@@ -52,6 +60,8 @@ import {
 } from "./layout";
 
 const THEME_STORAGE_KEY = "chromacal-panel-theme-preset";
+/** Alerts hidden on this screen, and the day they were hidden. */
+const HIDDEN_ALERTS_STORAGE_KEY = "chromacal-hidden-alerts";
 /** Remembers whether House View was left open, across dashboard switches. */
 const HOUSE_VIEW_OPEN_STORAGE_KEY = "chromacal-house-view-open";
 
@@ -436,7 +446,7 @@ export class ChromaCalPanel extends LitElement {
     this._forceWhiteHold = { ...this._forceWhiteHold, [lightEntity]: value };
   }
 
-  private _fireForceWhiteCustom(lightEntity: string): void {
+  protected _fireForceWhiteCustom(lightEntity: string): void {
     const kelvin = this._forceWhiteKelvin[lightEntity] ?? FORCE_WHITE_KELVIN_OPTIONS[1].value; // 2700K default
     const hold = this._forceWhiteHold[lightEntity] ?? FORCE_WHITE_DEFAULT_HOLD;
     this.hass.callService("chromacal", "force_white", {
@@ -448,7 +458,7 @@ export class ChromaCalPanel extends LitElement {
 
   /** Ends this light's Force White, Color Override or Test Tonight's Color
    * and puts it back on its schedule. */
-  private _resumeLight(lightEntity: string): void {
+  protected _resumeLight(lightEntity: string): void {
     this.hass.callService("chromacal", "resume_light", { light_entity: lightEntity });
   }
 
@@ -565,6 +575,8 @@ export class ChromaCalPanel extends LitElement {
             </div>`
           : nothing}
 
+        ${this._renderAlerts(model)}
+
         <div class="page-grid ${this.narrow ? "narrow" : ""}">
           <main class="main-col">${this._renderColumn("main", model)}</main>
           <aside class="side-col">${this._renderColumn("side", model)}</aside>
@@ -584,6 +596,59 @@ export class ChromaCalPanel extends LitElement {
         </footer>
       </div>
     `;
+  }
+
+  @state() private _hiddenAlerts: string[] = readHiddenAlerts();
+  /** When each alert that needs time to settle was first seen. */
+  private _alertSeen = new Map<string, number>();
+
+  private _currentAlerts(model: PanelViewModel): LightAlert[] {
+    const now = new Date();
+    const found = findAlerts(this.hass, model.lights, now.getHours() + now.getMinutes() / 60);
+    const ids = new Set(found.map((alert) => alert.id));
+    for (const id of this._alertSeen.keys()) if (!ids.has(id)) this._alertSeen.delete(id);
+    return found.filter((alert) => {
+      if (this._hiddenAlerts.includes(alert.id)) return false;
+      if (!alert.settle) return true;
+      if (!this._alertSeen.has(alert.id)) this._alertSeen.set(alert.id, now.getTime());
+      return now.getTime() - this._alertSeen.get(alert.id)! >= ALERT_SETTLE_MS;
+    });
+  }
+
+  private _hideAlert(id: string): void {
+    this._hiddenAlerts = [...this._hiddenAlerts, id];
+    try {
+      localStorage.setItem(
+        HIDDEN_ALERTS_STORAGE_KEY,
+        JSON.stringify({ day: new Date().toDateString(), ids: this._hiddenAlerts }),
+      );
+    } catch {
+      // Storage blocked: it stays hidden until the page is reloaded.
+    }
+  }
+
+  /** Only there when something is wrong, so it means something when it is. */
+  protected _renderAlerts(model: PanelViewModel) {
+    const alerts = this._currentAlerts(model);
+    if (alerts.length === 0) return nothing;
+    return html`<section class="alerts" role="status" aria-label="Needs attention">
+      ${alerts.map(
+        (alert) => html`<div class="alert-row">
+          <span class="alert-text">⚠️ ${alert.text}</span>
+          ${alert.stopWhite
+            ? html`<button class="move-btn" @click=${() => this._resumeLight(alert.stopWhite!)}>Stop White</button>`
+            : nothing}
+          <button
+            class="move-btn"
+            title="Hide this on this screen until tomorrow"
+            aria-label="Hide until tomorrow: ${alert.text}"
+            @click=${() => this._hideAlert(alert.id)}
+          >
+            ✕
+          </button>
+        </div>`,
+      )}
+    </section>`;
   }
 
   /** One movable block of the page. Null: this person doesn't have it. */
@@ -1546,7 +1611,7 @@ export class ChromaCalPanel extends LitElement {
     return colors.length > 1 ? colors : [];
   }
 
-  private _renderOrb(light: LightCardModel, size: "full" | "compact") {
+  protected _renderOrb(light: LightCardModel, size: "full" | "compact") {
     const { color: activeColor, isOn } = this._orbColor(light);
     const split = isOn ? this._splitColors(light) : [];
     // A group in color sets: a slice of the orb per color, under the shine.
@@ -3248,6 +3313,36 @@ export class ChromaCalPanel extends LitElement {
        * browser's native closed-<details> hiding (author styles beat the UA
        * stylesheet regardless of specificity) -- add a matching
        * :not([open]) override below whenever a new child gets one. */
+      /* ── Needs attention ── */
+      .alerts {
+        margin-bottom: 16px;
+        padding: 4px 14px;
+        background: var(--cc-s1);
+        border: 1px solid var(--cc-red);
+        border-radius: var(--cc-radius);
+      }
+
+      .alert-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 6px 0;
+      }
+
+      .alert-row + .alert-row {
+        border-top: 1px solid var(--cc-border);
+      }
+
+      .alert-text {
+        flex: 1;
+        min-width: 0;
+      }
+
+      .alert-row .move-btn {
+        min-width: 40px;
+        min-height: 40px;
+      }
+
       /* ── Customize layout ── */
       .customize-note,
       .block-bar {
@@ -3846,31 +3941,447 @@ export class ChromaCalHouseCard extends ChromaCalCard {
     `,
   ];
 
+  protected _renderHouse(model: PanelViewModel) {
+    const view = this._config.view;
+    return this._houseViewLoadFailed
+      ? html`<p class="house-view-reload">
+          ChromaCal was updated since this page loaded. Reload the page to see your house.
+        </p>`
+      : html`<chromacal-house-view
+          display
+          ?still=${this._config.still ?? false}
+          .view=${view === "2d" || view === "3d" ? view : ""}
+          .hass=${this.hass}
+          .model=${model.houseView}
+          .lights=${model.lights}
+        ></chromacal-house-view>`;
+  }
+
   render() {
     if (!this.hass) return nothing;
     setUse12Hour(resolveUse12Hour(this.hass.locale));
     const model = buildViewModel(this.hass);
-    const view = this._config.view;
     return html`
       <ha-card>
-        ${this._houseViewLoadFailed
-          ? html`<p class="house-view-reload">
-              ChromaCal was updated since this page loaded. Reload the page to see your house.
-            </p>`
-          : html`<chromacal-house-view
-              display
-              ?still=${this._config.still ?? false}
-              .view=${view === "2d" || view === "3d" ? view : ""}
-              .hass=${this.hass}
-              .model=${model.houseView}
-              .lights=${model.lights}
-            ></chromacal-house-view>`}
+        ${this._renderHouse(model)}
         ${this._config.show_lights
           ? html`<div class="house-lights">${this._renderLightGrid(model)}</div>`
           : nothing}
       </ha-card>
     `;
   }
+}
+
+/** Full screen for a wall tablet: the time, tonight's holiday, the house in
+ * its live colors, what's next, and one big Force White for every light. */
+@customElement("chromacal-tonight-card")
+export class ChromaCalTonightCard extends ChromaCalHouseCard {
+  /** Set by Home Assistant: "panel" when the card has the whole view. */
+  @property({ reflect: true }) layout?: string;
+  @state() private _now = new Date();
+  @state() private _awakeUntil = 0;
+  private _tick?: ReturnType<typeof setInterval>;
+  private _dimAtNight = true;
+
+  connectedCallback(): void {
+    super.connectedCallback();
+    this._now = new Date();
+    this._tick = setInterval(() => (this._now = new Date()), 5000);
+  }
+
+  disconnectedCallback(): void {
+    super.disconnectedCallback();
+    clearInterval(this._tick);
+  }
+
+  setConfig(config: ChromaCalTonightCardConfig): void {
+    super.setConfig(config);
+    this._dimAtNight = config.dim !== false;
+  }
+
+  static getConfigForm() {
+    const form = ChromaCalHouseCard.getConfigForm();
+    return {
+      schema: [
+        ...form.schema.filter((field) => field.name !== "show_lights"),
+        { name: "dim", selector: { boolean: {} } },
+      ],
+      computeLabel: (field: { name: string }) =>
+        field.name === "dim" ? "Dim the screen after the lights go off" : form.computeLabel(field),
+    };
+  }
+
+  static getStubConfig(): Partial<ChromaCalTonightCardConfig> {
+    return { view: "auto", dim: true };
+  }
+
+  getCardSize(): number {
+    return 10;
+  }
+
+  private _isDim(model: PanelViewModel, nowHour: number): boolean {
+    if (!this._dimAtNight || this._now.getTime() < this._awakeUntil || model.lights.length === 0) return false;
+    const sun = this.hass.states["sun.sun"]?.state;
+    const dark = sun ? sun === "below_horizon" : nowHour < 6 || nowHour >= 21;
+    return (
+      dark &&
+      model.lights.every(
+        (light) => outsideHours(light, nowHour) && this.hass.states[light.lightEntity]?.state !== "on",
+      )
+    );
+  }
+
+  /** What's happening, in one plain line above the big name. */
+  private _headline(model: PanelViewModel, nowHour: number): { label: string; title: string; colors: string[] } {
+    const light = model.lights.find((l) => l.currentEventName) ?? model.lights[0];
+    if (!light) return { label: "ChromaCal", title: "No lights yet", colors: [] };
+    if (model.globals.emergencyOn) return { label: "Right now", title: "Emergency Mode", colors: ["#ff0000", "#0000ff"] };
+    if (model.lights.every((l) => l.overrideSource === "force_white")) {
+      return { label: "Right now", title: "Force White", colors: ["#ffd9a8"] };
+    }
+    const title = light.currentEventName ?? "Nothing planned";
+    const colors = light.currentColors;
+    if (outsideHours(light, nowHour)) {
+      const over = light.scheduleEndTime !== null && nightNowMinutes(light, nowHour) >= hhmmToWindowMinutes(light.scheduleEndTime);
+      return over ? { label: "Lights are off for the night", title, colors } : { label: "Tonight", title, colors };
+    }
+    const warm = warmWhiteSpan(light);
+    if (warm && nightNowMinutes(light, nowHour) >= hhmmToWindowMinutes(warm.startTime)) {
+      return { label: `Until ${displayTime(warm.endTime)}`, title: "Warm white", colors: [warmWhitePreview(light).color] };
+    }
+    return { label: "Right now", title, colors };
+  }
+
+  private _renderNext(model: PanelViewModel, nowHour: number) {
+    const next = model.upcomingEvents.find((e) => !e.isToday && !e.permanentSkip?.isOn);
+    const light = model.lights[0];
+    const off = light?.scheduleEndTime;
+    const stillAhead = off && nightNowMinutes(light, nowHour) < hhmmToWindowMinutes(off);
+    return html`<div class="tn-next">
+      ${stillAhead ? html`<div>Lights off at ${displayTime(off)}</div>` : nothing}
+      ${next
+        ? html`<div>
+            Next: ${next.icon} ${next.name},
+            ${new Date(`${next.date}T00:00`).toLocaleDateString(this.hass.locale?.language, {
+              weekday: "short",
+              month: "short",
+              day: "numeric",
+            })}
+          </div>`
+        : nothing}
+    </div>`;
+  }
+
+  /** Every light at once. With only some of them white, both buttons show,
+   * so white is still one tap away for the rest. */
+  private _renderBigWhite(model: PanelViewModel) {
+    const lights = model.lights.filter((light) => light.forceWhiteEntityId);
+    if (lights.length === 0) return nothing;
+    const white = lights.filter((light) => light.overrideSource === "force_white");
+    return html`<div class="tn-white">
+      ${white.length < lights.length
+        ? html`<button @click=${() => lights.forEach((l) => this._fireForceWhiteCustom(l.lightEntity))}>
+            Force White
+          </button>`
+        : nothing}
+      ${white.length > 0
+        ? html`<button class="on" @click=${() => white.forEach((l) => this._resumeLight(l.lightEntity))}>
+            Stop White
+          </button>`
+        : nothing}
+    </div>`;
+  }
+
+  static styles = [
+    ...ChromaCalHouseCard.styles,
+    css`
+      .tn {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        box-sizing: border-box;
+        min-height: 420px;
+        padding: clamp(12px, 2.5vw, 28px);
+        overflow: hidden;
+        color: #fff;
+        background: #05070d;
+        --tn-header: var(--header-height, 56px);
+      }
+
+      :host([layout="panel"]) .tn {
+        min-height: calc(100vh - var(--tn-header));
+      }
+
+      :host([layout="panel"]) ha-card {
+        border: 0;
+        border-radius: 0;
+      }
+
+      /* Tonight's colors drifting slowly behind everything. */
+      .tn-glow {
+        position: absolute;
+        inset: -30%;
+        filter: blur(70px);
+        opacity: 0.38;
+        animation: tn-drift 40s ease-in-out infinite alternate;
+        pointer-events: none;
+      }
+
+      @keyframes tn-drift {
+        from {
+          transform: translate(-7%, -4%) rotate(-5deg);
+        }
+        to {
+          transform: translate(7%, 5%) rotate(7deg) scale(1.12);
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .tn-glow {
+          animation: none;
+        }
+      }
+
+      .tn > :not(.tn-glow):not(.tn-dim) {
+        position: relative;
+      }
+
+      .tn-top,
+      .tn-bottom {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: flex-end;
+        justify-content: space-between;
+        gap: 12px 24px;
+      }
+
+      .tn-clock {
+        font-size: clamp(40px, 8vw, 92px);
+        font-weight: 300;
+        line-height: 1;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .tn-date,
+      .tn-label,
+      .tn-next {
+        font-size: clamp(14px, 1.8vw, 20px);
+        color: rgba(255, 255, 255, 0.82);
+      }
+
+      .tn-event {
+        text-align: right;
+        margin-left: auto;
+      }
+
+      .tn-title {
+        font-size: clamp(24px, 4.2vw, 50px);
+        font-weight: 700;
+        line-height: 1.15;
+      }
+
+      .tn-colors {
+        display: flex;
+        justify-content: flex-end;
+        gap: 8px;
+        margin-top: 8px;
+      }
+
+      .tn-colors span {
+        width: 34px;
+        height: 10px;
+        border-radius: 5px;
+      }
+
+      .tn-house {
+        flex: 1;
+        display: flex;
+        align-items: center;
+        /* Leaves room above and below, so the button is always on screen. */
+        --header-height: calc(var(--tn-header) + 290px);
+      }
+
+      .tn-house chromacal-house-view {
+        display: block;
+        width: 100%;
+        --hv-display-radius: 16px;
+      }
+
+      /* No picture of the house yet: the lights themselves, big. */
+      .tn-orbs {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 32px;
+        width: 100%;
+      }
+
+      .tn-orbs div {
+        text-align: center;
+      }
+
+      .tn-orbs .orb {
+        width: 110px;
+        height: 110px;
+        margin: 0 auto 14px;
+      }
+
+      .tn-white {
+        display: flex;
+        gap: 10px;
+        margin-left: auto;
+      }
+
+      .tn-white button {
+        min-height: 64px;
+        padding: 0 32px;
+        font: inherit;
+        font-size: 20px;
+        font-weight: 700;
+        color: #1a1206;
+        background: #ffe2b8;
+        border: 0;
+        border-radius: 16px;
+        cursor: pointer;
+      }
+
+      .tn-white button.on {
+        color: #fff;
+        background: rgba(255, 255, 255, 0.16);
+        box-shadow: 0 0 0 2px #ffe2b8 inset;
+      }
+
+      /* Shade only: taps go straight through it to the buttons. */
+      .tn-dim {
+        position: absolute;
+        inset: 0;
+        background: #000;
+        opacity: 0;
+        transition: opacity 1.5s;
+        pointer-events: none;
+      }
+
+      .tn.dim .tn-dim {
+        opacity: 0.72;
+      }
+
+      .tn.dim .tn-glow {
+        animation-play-state: paused;
+      }
+
+      .tn .alerts {
+        margin: 0;
+        color: var(--cc-text);
+      }
+
+      @media (max-width: 600px) {
+        .tn-event,
+        .tn-white {
+          margin-left: 0;
+          text-align: left;
+        }
+
+        .tn-colors {
+          justify-content: flex-start;
+        }
+
+        .tn-white,
+        .tn-white button {
+          flex: 1 1 100%;
+        }
+      }
+    `,
+  ];
+
+  render() {
+    if (!this.hass) return nothing;
+    setUse12Hour(resolveUse12Hour(this.hass.locale));
+    const model = buildViewModel(this.hass);
+    const nowHour = this._now.getHours() + this._now.getMinutes() / 60;
+    const { label, title, colors } = this._headline(model, nowHour);
+    const language = this.hass.locale?.language;
+    // Only real hex colors reach the style attribute.
+    const safe = colors.filter((color) => /^#[0-9a-f]{6}$/i.test(color));
+    const spots = [
+      "25% 30%",
+      "75% 35%",
+      "50% 80%",
+      "15% 75%",
+    ].map((at, i) => (safe.length ? `radial-gradient(circle at ${at}, ${safe[i % safe.length]}, transparent 38%)` : ""));
+    const glow = spots.filter(Boolean).join(", ");
+    return html`
+      <ha-card>
+        <div
+          class="tn ${this._isDim(model, nowHour) ? "dim" : ""}"
+          @pointerdown=${() => (this._awakeUntil = Date.now() + 60_000)}
+        >
+          ${glow ? html`<div class="tn-glow" style="background: ${glow}"></div>` : nothing}
+          <div class="tn-top">
+            <div>
+              <div class="tn-clock">
+                ${this._now.toLocaleTimeString(language, {
+                  hour: "numeric",
+                  minute: "2-digit",
+                  hour12: isUse12Hour(),
+                })}
+              </div>
+              <div class="tn-date">
+                ${this._now.toLocaleDateString(language, { weekday: "long", month: "long", day: "numeric" })}
+              </div>
+            </div>
+            <div class="tn-event">
+              <div class="tn-label">${label}</div>
+              <div class="tn-title">${title}</div>
+              <div class="tn-colors">${safe.map((color) => html`<span style="background: ${color}"></span>`)}</div>
+            </div>
+          </div>
+          ${this._renderAlerts(model)}
+          <div class="tn-house">
+            ${model.houseView.path2d || model.houseView.path3d
+              ? this._renderHouse(model)
+              : html`<div class="tn-orbs">
+                  ${model.lights.map(
+                    (light) => html`<div>${this._renderOrb(light, "full")}<span>${light.lightName}</span></div>`,
+                  )}
+                </div>`}
+          </div>
+          <div class="tn-bottom">${this._renderNext(model, nowHour)} ${this._renderBigWhite(model)}</div>
+          <div class="tn-dim"></div>
+        </div>
+      </ha-card>
+    `;
+  }
+}
+
+function readHiddenAlerts(): string[] {
+  try {
+    const saved = JSON.parse(localStorage.getItem(HIDDEN_ALERTS_STORAGE_KEY) ?? "null");
+    if (saved?.day !== new Date().toDateString() || !Array.isArray(saved.ids)) return [];
+    return saved.ids.filter((id: unknown): id is string => typeof id === "string");
+  } catch {
+    return [];
+  }
+}
+
+/** Offers a card in Home Assistant's "By entity" card picker (2026.6+), only
+ * for lights ChromaCal runs, their bulbs, and ChromaCal's own sensors. */
+function suggestFor(type: string, needsHouse: boolean) {
+  return (hass: HomeAssistant, entityId: string): CardSuggestion | null => {
+    try {
+      const model = buildViewModel(hass);
+      if (needsHouse && !model.houseView.path2d && !model.houseView.path3d) return null;
+      const ours = model.lights.some(
+        (light) =>
+          light.lightEntity === entityId ||
+          light.scheduleEntityId === entityId ||
+          groupMembers(hass, light.lightEntity).includes(entityId),
+      );
+      return ours ? { config: { type: `custom:${type}` } } : null;
+    } catch {
+      return null; // never break Home Assistant's own card picker
+    }
+  };
 }
 
 // Bare tag name here, NOT "custom:chromacal-card" -- the custom: prefix
@@ -3882,11 +4393,19 @@ window.customCards.push({
   type: "chromacal-card",
   name: "ChromaCal",
   description: "Compact status for your ChromaCal lights.",
+  getEntitySuggestion: suggestFor("chromacal-card", false),
 });
 window.customCards.push({
   type: "chromacal-house-card",
   name: "ChromaCal House",
   description: "Your house in 2D or 3D, glowing in your lights' live colors.",
+  getEntitySuggestion: suggestFor("chromacal-house-card", true),
+});
+window.customCards.push({
+  type: "chromacal-tonight-card",
+  name: "ChromaCal Tonight",
+  description: "Full screen for a wall tablet: the time, tonight's holiday, your house and a big Force White.",
+  getEntitySuggestion: suggestFor("chromacal-tonight-card", false),
 });
 
 declare global {
@@ -3894,8 +4413,14 @@ declare global {
     "chromacal-panel": ChromaCalPanel;
     "chromacal-card": ChromaCalCard;
     "chromacal-house-card": ChromaCalHouseCard;
+    "chromacal-tonight-card": ChromaCalTonightCard;
   }
   interface Window {
-    customCards?: Array<{ type: string; name: string; description?: string }>;
+    customCards?: Array<{
+      type: string;
+      name: string;
+      description?: string;
+      getEntitySuggestion?: (hass: HomeAssistant, entityId: string) => CardSuggestion | null;
+    }>;
   }
 }

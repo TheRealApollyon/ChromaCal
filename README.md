@@ -49,6 +49,7 @@ Add more lights any time from the ChromaCal integration page (**Add light**). Th
 - **Sunset fade-in** — an optional warm-white ramp that starts before sunset, replacing a separate automation.
 - **Verify and retry** — after turning a light on or off, ChromaCal checks it actually happened and retries if not. **Verify Off** can also check 30 minutes after off-time and send you a notification.
 - **Multiple lights** — each light keeps its own schedule. Light groups and single lights get their own sections, each light is one short row with Force White, and tapping a row opens its timeline and controls. Admins can use Move up/Move down there to set the order.
+- **Needs attention** — a short list at the top of the page that only appears when something is wrong: a light or bulb that isn't answering, a command that didn't work, or Force White still on during the day. Hide a line until tomorrow with ✕.
 - **Customize Layout** — move sections up or down (like House View to the top) and hide the ones you don't use. It's saved per person, so it follows you to every device and doesn't change anyone else's view. The lights can move but never hide, so Force White is always on the page.
 - **On This Day** (optional, off until you turn it on) — a short note about today's holiday on the panel, like why we celebrate it or how it started. Written for ChromaCal and checked against solid sources. Turn it on with the "Show a short note about each holiday" link under Upcoming Events.
 
@@ -98,6 +99,17 @@ view: auto         # auto, 2d or 3d
 still: false       # true: the house can't be turned by touch
 show_lights: true  # each light and Force White under the house
 ```
+
+**ChromaCal Tonight** is a full screen for a wall tablet: the time, tonight's holiday and colors, your house glowing live, what's next, and one big **Force White** for every light. Once the lights are off for the night it dims itself, and the button still works on the first tap. Use it the same way, in a **Panel (single card)** view:
+
+```yaml
+type: custom:chromacal-tonight-card
+view: auto   # auto, 2d or 3d
+still: false # true: the house can't be turned by touch
+dim: true    # dim the screen after the lights go off
+```
+
+On Home Assistant 2026.6 or newer, these cards are also offered when you add a card **By entity** and pick one of your ChromaCal lights.
 
 ---
 

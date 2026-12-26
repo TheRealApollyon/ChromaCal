@@ -2385,7 +2385,8 @@ export class ChromaCalHouseView extends LitElement {
       max-width: calc((100vh - var(--header-height, 56px)) * 16 / 9);
       margin: 0 auto;
       border: 0;
-      border-radius: 0;
+      border-radius: var(--hv-display-radius, 0);
+      overflow: hidden;
       cursor: default;
     }
 

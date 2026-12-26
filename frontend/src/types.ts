@@ -79,3 +79,14 @@ export interface ChromaCalHouseCardConfig extends ChromaCalCardConfig {
   /** Each light's row, with Force White, under the house. */
   show_lights?: boolean;
 }
+
+export interface ChromaCalTonightCardConfig extends ChromaCalHouseCardConfig {
+  /** Dim the screen once the lights are off for the night (default true). */
+  dim?: boolean;
+}
+
+/** What a card's getEntitySuggestion returns to Home Assistant's card picker. */
+export interface CardSuggestion {
+  config: ChromaCalCardConfig;
+  label?: string;
+}
