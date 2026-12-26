@@ -61,7 +61,7 @@ Every light has one-tap controls in the panel:
 - **Test Tonight's Color** and **Color Override** — try or force a color for a while.
 - **Catch Up / Sync** — re-send whatever should be showing right now.
 - **Stop** and **Turn Off Now**.
-- **Emergency Mode** — an alternating alert pattern across all participating lights until you turn it off.
+- **Emergency Mode** — an alternating alert pattern across all participating lights until you turn it off. Force White beats it: a light you turn white stays white, and Emergency Mode ends once every light has been taken over.
 - **21 Gun Salute** — three white volleys with a red afterglow and a slow Taps fade, for military honors. Fires automatically on Memorial Day, POW/MIA Recognition Day and your Memorial-type custom events.
 
 ### House View

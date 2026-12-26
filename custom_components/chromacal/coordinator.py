@@ -2177,8 +2177,9 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
         running cancels it first, rather than letting both loops fight
         over the same light on independent cadences (confirmed as a real,
         observable conflict before this fix). This is the one place precedence
-        needs an active preempt; Force White vs. either is handled for
-        free by ownership-aware override overwriting, no guard needed.
+        needs an active preempt. Force White, a Color Override or a test
+        started during Emergency takes that light over: the alert loop
+        leaves it alone, and ends once no light is left to it.
         """
         if self.emergency_active:
             return
@@ -2216,6 +2217,21 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
         cycle_index = {"value": 0}
 
         async def _fire(_now: datetime) -> None:
+            # A light someone took over (Force White, Color Override, Test
+            # Tonight's Color) is theirs: painting the next alert color over
+            # it broke Force White's promise to hold. One that was given
+            # back joins in again.
+            mine = {}
+            for light_entity, light in lights_by_entity.items():
+                current = self._manual_override.get(light_entity)
+                if current is None:
+                    self._mark_overridden(light_entity)
+                    self._manual_override[light_entity] = ManualOverride(
+                        source=_OVERRIDE_SOURCE_EMERGENCY
+                    )
+                elif current.source != _OVERRIDE_SOURCE_EMERGENCY:
+                    continue
+                mine[light_entity] = light
             color = sequence[cycle_index["value"] % len(sequence)]
             cycle_index["value"] += 1
             if color is None:
@@ -2230,7 +2246,7 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
             await asyncio.gather(
                 *(
                     self._call_fire_command(light_entity, light, "emergency", command)
-                    for light_entity, light in lights_by_entity.items()
+                    for light_entity, light in mine.items()
                 )
             )
 
@@ -2251,6 +2267,32 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
         # re-read state and write it, without re-running _async_update_data.
         self.async_update_listeners()
 
+    def _end_emergency(self) -> None:
+        """Stop the alert loop and clear its restart breadcrumb. What the
+        lights do next is up to the caller."""
+        self.emergency_active = False
+        if self._emergency_unsub is not None:
+            self._emergency_unsub()
+            self._emergency_unsub = None
+        self.hass.config_entries.async_update_entry(
+            self._entry,
+            options={**self._entry.options, CONF_EMERGENCY_WAS_ACTIVE: False},
+        )
+
+    def _end_emergency_if_taken_over(self) -> None:
+        """Called when one light is taken over: once every light has been,
+        Emergency Mode has nothing left to show, so it's over."""
+        if not self.emergency_active:
+            return
+        for light_data in self.lights:
+            if not (light_entity := light_data.get(CONF_ENTITY)):
+                continue
+            override = self._manual_override.get(light_entity)
+            if override is None or override.source == _OVERRIDE_SOURCE_EMERGENCY:
+                return
+        self._end_emergency()
+        _LOGGER.warning("ChromaCal: Emergency Mode ended -- every light was taken over")
+
     async def async_stop_emergency(self, then_white_kelvin: int | None = None) -> None:
         """Cancel Emergency Mode and resume the real schedule immediately.
 
@@ -2261,15 +2303,7 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
         """
         if not self.emergency_active:
             return
-        self.emergency_active = False
-        if self._emergency_unsub is not None:
-            self._emergency_unsub()
-            self._emergency_unsub = None
-
-        self.hass.config_entries.async_update_entry(
-            self._entry,
-            options={**self._entry.options, CONF_EMERGENCY_WAS_ACTIVE: False},
-        )
+        self._end_emergency()
         _LOGGER.warning(
             "ChromaCal: Emergency Mode cancelled -- %s",
             "going to Force White" if then_white_kelvin is not None else "resuming schedule",
@@ -2333,6 +2367,7 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
         )
         self._mark_overridden(light_entity)
         self._manual_override[light_entity] = override
+        self._end_emergency_if_taken_over()
         # Without this, override_for() has a real value the instant this
         # returns, but the schedule sensor (Tonight's Schedule)
         # never re-publishes it until the next natural refresh -- up to a
@@ -2572,6 +2607,7 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
         self._stop_test_tonight_loop(light_entity)
         self._mark_overridden(light_entity)
         self._manual_override[light_entity] = override
+        self._end_emergency_if_taken_over()
         self.async_update_listeners()  # same reasoning as Force White's own start transition
         await self._call_fire_command_verified(light_entity, light, "color_override", command)
 
@@ -2660,6 +2696,7 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
 
         self._mark_overridden(light_entity)
         self._manual_override[light_entity] = ManualOverride(source=_OVERRIDE_SOURCE_TEST_TONIGHT)
+        self._end_emergency_if_taken_over()
         self.async_update_listeners()
         cycle_index = {"value": 0}
 
