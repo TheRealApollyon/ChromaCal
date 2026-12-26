@@ -45,6 +45,9 @@ export interface HomeAssistant {
   /** fetch() with the signed-in user's token -- for ChromaCal's own
    * House View file endpoints, which need a logged-in user. */
   fetchWithAuth?(path: string, init?: RequestInit): Promise<Response>;
+  /** A websocket command as the signed-in user -- used for HA's per-user
+   * frontend storage (frontend/get_user_data and set_user_data). */
+  callWS?<T = unknown>(msg: Record<string, unknown>): Promise<T>;
   callService(
     domain: string,
     service: string,

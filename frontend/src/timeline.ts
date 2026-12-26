@@ -216,16 +216,16 @@ export function addMinutesToHHMM(hhmm: string, minutes: number): string {
 
 /** Ports v1's fmtFade()/fmtFS() -- "2m 5s", "2m", "45s" -- for the Color
  * Fade-In/Dim Out feature rows and the dim-out bar annotation. One
- * deliberate deviation from v1: this returns "0s" honestly for a real
+ * deliberate deviation from v1: this returns "0 sec" honestly for a real
  * configured 0 rather than v1's `fmtFade(0) || '30s'` fallback, which
  * silently relabeled an explicit "no fade" as its unrelated 30s default
  * at the call site -- this project's fade_in/fade_out are always real
  * resolved values by the time they reach the frontend, never missing. */
 export function formatFadeSeconds(seconds: number): string {
-  if (seconds <= 0) return "0s";
+  if (seconds <= 0) return "0 sec";
   const m = Math.floor(seconds / 60);
   const s = seconds % 60;
-  return m > 0 ? `${m}m${s > 0 ? ` ${s}s` : ""}` : `${s}s`;
+  return m > 0 ? `${m} min${s > 0 ? ` ${s} sec` : ""}` : `${s} sec`;
 }
 
 export interface TimelineMark {

@@ -35,6 +35,7 @@ import {
   timelineView,
   fadeInSpan,
 } from "./timeline";
+import { defaultLayout, loadLayout, parseLayout, saveLayout, type PanelLayout, type SectionId } from "./layout";
 
 const THEME_STORAGE_KEY = "chromacal-panel-theme-preset";
 /** Remembers whether House View was left open, across dashboard switches. */
@@ -174,6 +175,11 @@ export class ChromaCalPanel extends LitElement {
   @state() private _controlsOpen = false;
   @state() private _houseViewOpen = localStorage.getItem(HOUSE_VIEW_OPEN_STORAGE_KEY) === "1";
   @state() protected _houseViewLoadFailed = false;
+  /** Which sections this HA user keeps open -- see layout.ts. Starts from
+   * the defaults (and this browser's old House View choice) until the
+   * user's saved layout arrives. */
+  @state() private _layout: PanelLayout = defaultLayout(this._houseViewOpen);
+  private _layoutRequested = false;
 
   /** Color Override modal state -- null means closed. This is the
    * Upcoming Events 🎨 button's modal (persists against an EVENT by
@@ -238,6 +244,36 @@ export class ChromaCalPanel extends LitElement {
   disconnectedCallback(): void {
     super.disconnectedCallback();
     clearInterval(this._clockInterval);
+  }
+
+  /** The dashboard card has no sections, so it never loads or saves a layout. */
+  protected get _usesSavedLayout(): boolean {
+    return true;
+  }
+
+  protected willUpdate(changed: Map<PropertyKey, unknown>): void {
+    super.willUpdate(changed);
+    if (this.hass && !this._layoutRequested && this._usesSavedLayout) {
+      this._layoutRequested = true;
+      void loadLayout(this.hass).then((raw) => {
+        if (raw === null) return;
+        this._layout = parseLayout(raw, this._layout);
+        const houseOpen = this._layout.open.house;
+        if (houseOpen !== this._houseViewOpen) {
+          this._houseViewOpen = houseOpen;
+          localStorage.setItem(HOUSE_VIEW_OPEN_STORAGE_KEY, houseOpen ? "1" : "0");
+          if (houseOpen) this._loadHouseView();
+        }
+      });
+    }
+  }
+
+  /** A section opened or closed by the user. <details> also fires toggle
+   * when the panel itself sets `open`, so only a real change is saved. */
+  private _setSectionOpen(id: SectionId, open: boolean): void {
+    if (this._layout.open[id] === open) return;
+    this._layout = { ...this._layout, open: { ...this._layout.open, [id]: open } };
+    void saveLayout(this.hass, this._layout);
   }
 
   /**
@@ -311,8 +347,10 @@ export class ChromaCalPanel extends LitElement {
    * `<chromacal-house-view>` already rendered a beat earlier. */
   private _onHouseViewToggle(e: Event): void {
     const open = (e.target as HTMLDetailsElement).open;
+    if (open === this._houseViewOpen) return;
     this._houseViewOpen = open;
     localStorage.setItem(HOUSE_VIEW_OPEN_STORAGE_KEY, open ? "1" : "0");
+    this._setSectionOpen("house", open);
     if (open) this._loadHouseView();
   }
 
@@ -493,17 +531,21 @@ export class ChromaCalPanel extends LitElement {
 
         <div class="page-grid ${this.narrow ? "narrow" : ""}">
           <main class="main-col">
-            ${this._renderGlanceStrip(model)}
-            ${this._renderLightGrid(model)}
+            ${this._renderLightSections(model)}
 
             ${this._renderNotes(model)}
-            <section class="upcoming-section">
-              <div class="upcoming-header">
-                <h2>Upcoming Events</h2>
-                ${this._isAdmin
-                  ? html`<button class="control-btn" @click=${() => this._openCustomModal(null)}>＋ Custom Event</button>`
-                  : nothing}
-              </div>
+            <details
+              class="collapsible-section upcoming-section"
+              ?open=${this._layout.open.upcoming}
+              @toggle=${(e: Event) =>
+                this._setSectionOpen("upcoming", (e.target as HTMLDetailsElement).open)}
+            >
+              <summary>Upcoming Events</summary>
+              ${this._isAdmin
+                ? html`<div class="upcoming-header">
+                    <button class="control-btn" @click=${() => this._openCustomModal(null)}>＋ Custom Event</button>
+                  </div>`
+                : nothing}
               ${this._renderCustomEventList(model)}
               ${model.upcomingEvents.length === 0
                 ? html`<p class="muted">No events in the next 45 days for your selected categories.</p>`
@@ -511,7 +553,7 @@ export class ChromaCalPanel extends LitElement {
                     ${model.upcomingEvents.map((event) => this._renderUpcomingRow(event, model))}
                   </div>`}
               ${this._renderNotesOffer(model)}
-            </section>
+            </details>
 
             <details
               class="collapsible-section house-view-section"
@@ -1437,80 +1479,74 @@ export class ChromaCalPanel extends LitElement {
     </section>`;
   }
 
-  /** Orb + light name + current event -- narrow mode's whole card, the
-   * dashboard card's rows, and the glance strip's rows. */
+  /** Orb + light name + current event -- every light's row in the panel
+   * (tap to open its full card) and the dashboard card's rows. The panel
+   * also shows the event's time, which the fixed-height card rows skip. */
   private _renderCompactContent(light: LightCardModel) {
+    const showTime = this._canExpandLights && light.currentStart && light.currentEnd;
     return html`
       ${this._renderOrb(light, "compact")}
       <div class="compact-info">
         <span class="light-name-eyebrow">${light.lightName}</span>
         <span class="event-name-headline compact">${light.currentEventName ?? "—"}</span>
+        ${showTime
+          ? html`<span class="compact-time">${displayRange(light.currentStart!, light.currentEnd!)}</span>`
+          : nothing}
       </div>
     `;
   }
 
-  /** Every light at a glance above the detailed blocks. Clicking a
-   * row jumps to that light's block; the arrows change the display order
-   * (persisted per light via chromacal.move_light). Desktop only -- in
-   * narrow mode the light list already IS these compact rows. */
-  private _renderGlanceStrip(model: PanelViewModel) {
-    if (this.narrow || model.lights.length < 2) return nothing;
-    const last = model.lights.length - 1;
-    return html`<nav class="glance-strip" aria-label="Lights at a glance">
-      ${model.lights.map(
-        (light, index) => html`<div class="glance-row">
-          <button
-            class="light-card compact glance-target"
-            title="Jump to ${light.lightName}"
-            @click=${() => this._scrollToLight(light.lightEntity)}
-          >
-            ${this._renderCompactContent(light)}
-          </button>
-          ${this._isAdmin ? this._renderGlanceMove(light, index, last) : nothing}
-        </div>`,
-      )}
-    </nav>`;
-  }
-
-  private _renderGlanceMove(light: LightCardModel, index: number, last: number) {
-    return html`<div class="glance-move">
-            <button
-              class="glance-arrow"
-              ?disabled=${index === 0}
-              title="Move ${light.lightName} up"
-              aria-label="Move ${light.lightName} up"
-              @click=${() => this._moveLight(light.lightEntity, "up")}
-            >
-              ▲
-            </button>
-            <button
-              class="glance-arrow"
-              ?disabled=${index === last}
-              title="Move ${light.lightName} down"
-              aria-label="Move ${light.lightName} down"
-              @click=${() => this._moveLight(light.lightEntity, "down")}
-            >
-              ▼
-            </button>
-          </div>`;
-  }
-
-  private _scrollToLight(lightEntity: string): void {
-    const target = this.shadowRoot?.querySelector(
-      `.light-card[data-light-entity="${CSS.escape(lightEntity)}"]`,
+  /** The panel's lights, split into Groups and Single lights. These two
+   * sections can't be folded away, because that would hide Force White.
+   * With only one kind of light it's one "Lights" section. */
+  private _renderLightSections(model: PanelViewModel) {
+    if (model.lights.length === 0) return this._renderLightGrid(model);
+    const groups = model.lights.filter((light) => light.isGroup);
+    const singles = model.lights.filter((light) => !light.isGroup);
+    const both = groups.length > 0 && singles.length > 0;
+    const sections = both
+      ? [
+          { title: "Groups", lights: groups },
+          { title: "Single lights", lights: singles },
+        ]
+      : [{ title: "Lights", lights: model.lights }];
+    return sections.map(
+      ({ title, lights }) => html`<section class="light-section">
+        <h2>${title} <span class="section-count">${lights.length}</span></h2>
+        <div class="light-grid sectioned ${this.narrow ? "narrow" : ""}">
+          ${lights.map((light, index) => this._renderLightCard(light, lights, index))}
+        </div>
+      </section>`,
     );
-    target?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
-  private _moveLight(lightEntity: string, direction: "up" | "down"): void {
-    this.hass.callService("chromacal", "move_light", { light_entity: lightEntity, direction });
+  /** Move up/down inside a section. The shared order (chromacal.move_light)
+   * is one list across both sections, so this steps past lights of the
+   * other kind until it passes the neighbor in this section. */
+  private async _moveLightInSection(light: LightCardModel, sectionLights: LightCardModel[], direction: "up" | "down") {
+    if (this._movingLight) return; // a second tap mid-move would count from a stale order
+    const index = sectionLights.indexOf(light);
+    const neighbor = sectionLights[direction === "up" ? index - 1 : index + 1];
+    if (!neighbor) return;
+    const all = buildViewModel(this.hass).lights.map((l) => l.lightEntity);
+    const steps = Math.abs(all.indexOf(neighbor.lightEntity) - all.indexOf(light.lightEntity));
+    this._movingLight = light.lightEntity;
+    try {
+      for (let step = 0; step < steps; step++) {
+        await this.hass.callService("chromacal", "move_light", { light_entity: light.lightEntity, direction });
+      }
+    } finally {
+      this._movingLight = null;
+    }
   }
 
-  /** Lights the phone layout is showing in full (tapped open). */
+  @state() private _movingLight: string | null = null;
+
+  /** Lights opened into their full card (tapped open). */
   @state() private _expandedLights: string[] = [];
 
-  /** The dashboard card stays compact rows only; the panel's phone layout
-   * can open a light into its full card. */
+  /** The dashboard card stays compact rows only; in the panel every light
+   * is a row that opens into its full card. */
   protected get _canExpandLights(): boolean {
     return true;
   }
@@ -1521,10 +1557,23 @@ export class ChromaCalPanel extends LitElement {
       : [...this._expandedLights, lightEntity];
   }
 
-  private _renderLightCard(light: LightCardModel) {
-    const expandable = this.narrow && this._canExpandLights;
+  /** The one-tap white, or Stop White while it holds. On every row and at
+   * the top of an opened card: it must never need scrolling or unfolding. */
+  private _renderForceWhite(light: LightCardModel) {
+    if (!light.forceWhiteEntityId) return nothing;
+    return light.overrideSource === "force_white"
+      ? html`<button class="force-white-btn active" @click=${() => this._resumeLight(light.lightEntity)}>
+          Stop White
+        </button>`
+      : html`<button class="force-white-btn" @click=${() => this._fireForceWhiteCustom(light.lightEntity)}>
+          Force White
+        </button>`;
+  }
+
+  private _renderLightCard(light: LightCardModel, sectionLights: LightCardModel[] = [], index = 0) {
+    const expandable = this._canExpandLights;
     const expanded = expandable && this._expandedLights.includes(light.lightEntity);
-    if (this.narrow && !expanded) {
+    if (!expanded) {
       // Force White stays one tap away on a phone and on the dashboard
       // card -- it's the button you reach for standing in the driveway.
       return html`<div class="light-card compact" data-light-entity=${light.lightEntity}>
@@ -1538,15 +1587,7 @@ export class ChromaCalPanel extends LitElement {
               ${this._renderCompactContent(light)}<span class="compact-chevron">▾</span>
             </button>`
           : this._renderCompactContent(light)}
-        ${light.forceWhiteEntityId
-          ? light.overrideSource === "force_white"
-            ? html`<button class="force-white-btn active" @click=${() => this._resumeLight(light.lightEntity)}>
-                Stop White
-              </button>`
-            : html`<button class="force-white-btn" @click=${() => this._fireForceWhiteCustom(light.lightEntity)}>
-                Force White
-              </button>`
-          : nothing}
+        ${this._renderForceWhite(light)}
       </div>`;
     }
 
@@ -1559,16 +1600,36 @@ export class ChromaCalPanel extends LitElement {
     const nowWindowMin = nightNowMinutes(light, nowHour);
 
     return html`
-      <div class="light-card" data-light-entity=${light.lightEntity}>
-        ${expanded
-          ? html`<button
-              class="compact-close"
-              aria-expanded="true"
-              @click=${() => this._toggleExpanded(light.lightEntity)}
-            >
-              ▴ Show less
-            </button>`
-          : nothing}
+      <div class="light-card expanded" data-light-entity=${light.lightEntity}>
+        <div class="expanded-bar">
+          ${this._isAdmin && sectionLights.length > 1
+            ? html`<div class="move-buttons">
+                <button
+                  class="move-btn"
+                  ?disabled=${index === 0 || this._movingLight !== null}
+                  aria-label="Move ${light.lightName} up"
+                  @click=${() => this._moveLightInSection(light, sectionLights, "up")}
+                >
+                  ▲ Move up
+                </button>
+                <button
+                  class="move-btn"
+                  ?disabled=${index === sectionLights.length - 1 || this._movingLight !== null}
+                  aria-label="Move ${light.lightName} down"
+                  @click=${() => this._moveLightInSection(light, sectionLights, "down")}
+                >
+                  ▼ Move down
+                </button>
+              </div>`
+            : nothing}
+          <button
+            class="compact-close"
+            aria-expanded="true"
+            @click=${() => this._toggleExpanded(light.lightEntity)}
+          >
+            ▴ Show less
+          </button>
+        </div>
         <div class="card-top">
           ${this._renderOrb(light, "full")}
           <div class="card-info">
@@ -1580,6 +1641,7 @@ export class ChromaCalPanel extends LitElement {
                 >`
               : nothing}
           </div>
+          ${this._renderForceWhite(light)}
         </div>
         ${this._renderColorBreakdown(light)}
         ${light.segments.length > 0
@@ -1643,7 +1705,7 @@ export class ChromaCalPanel extends LitElement {
               ? html`<div class="tl-fade-row">
                   <span class="tl-fi-in"></span>
                   <span class="tl-fi-out" title="Lights dim to off over this duration"
-                    >◂ ${formatFadeSeconds(light.fadeOut)} dim out</span
+                    >Fades off over ${formatFadeSeconds(light.fadeOut)}</span
                   >
                 </div>`
               : nothing}`
@@ -2206,57 +2268,95 @@ export class ChromaCalPanel extends LitElement {
         grid-template-columns: minmax(0, 1fr);
       }
 
-      /* ── Glance strip ── */
-      .glance-strip {
-        display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-        gap: 10px;
+      /* ── Light sections (Groups / Single lights) ── styled like HA's own
+         Sections view: a plain heading over a grid of rounded tiles, the
+         way Mushroom and Tile cards look, rather than a box inside a box. */
+      .light-section {
         margin-bottom: 18px;
       }
 
-      .glance-row {
-        display: flex;
-        align-items: stretch;
-        gap: 4px;
+      .light-section > h2 {
+        padding: 6px 2px;
+        margin: 0;
       }
 
-      button.glance-target {
-        flex: 1;
-        min-width: 0;
-        font: inherit;
-        color: inherit;
-        text-align: left;
-        cursor: pointer;
-      }
-
-      button.glance-target:hover {
-        border-color: var(--cc-accent);
-      }
-
-      .glance-move {
-        display: flex;
-        flex-direction: column;
-        gap: 4px;
-      }
-
-      .glance-arrow {
-        flex: 1;
-        width: 28px;
-        font-size: 10px;
+      .section-count {
         color: var(--cc-muted);
-        background: var(--cc-s1);
+        font-size: 13px;
+        font-weight: 400;
+      }
+
+      .light-grid.sectioned {
+        grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+        gap: 10px;
+      }
+
+      .light-grid.sectioned.narrow {
+        grid-template-columns: 1fr;
+      }
+
+      /* An opened light takes the whole row so its timeline has room. */
+      .light-grid.sectioned .light-card.expanded {
+        grid-column: 1 / -1;
+      }
+
+      .light-grid.sectioned .light-card.compact {
+        border-radius: 12px;
+        padding: 10px 12px;
+        transition: border-color 0.15s;
+      }
+
+      .light-grid.sectioned .light-card.compact:hover {
+        border-color: color-mix(in srgb, var(--cc-accent) 60%, var(--cc-border));
+      }
+
+      /* In the panel a long light name wraps instead of being cut off next
+         to Force White. The dashboard card keeps one line so its rows stay
+         the same height. */
+      .light-grid.sectioned .light-name-eyebrow {
+        white-space: normal;
+        overflow-wrap: anywhere;
+      }
+
+      .compact-time {
+        color: var(--cc-muted);
+        font-size: 12px;
+        margin-top: 2px;
+      }
+
+      .expanded-bar {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin: -4px 0 8px;
+      }
+
+      .expanded-bar .compact-close {
+        margin: 0 0 0 auto;
+      }
+
+      .move-buttons {
+        display: flex;
+        gap: 6px;
+      }
+
+      .move-btn {
+        background: var(--cc-s2);
+        color: var(--cc-text);
         border: 1px solid var(--cc-border);
         border-radius: 6px;
+        padding: 4px 10px;
+        font: inherit;
+        font-size: 12px;
         cursor: pointer;
       }
 
-      .glance-arrow:hover:not(:disabled) {
-        color: var(--cc-text);
+      .move-btn:hover:not(:disabled) {
         border-color: var(--cc-accent);
       }
 
-      .glance-arrow:disabled {
-        opacity: 0.35;
+      .move-btn:disabled {
+        opacity: 0.4;
         cursor: default;
       }
 
@@ -2293,8 +2393,10 @@ export class ChromaCalPanel extends LitElement {
         cursor: pointer;
       }
 
-      .light-card.compact .force-white-btn {
+      .light-card.compact .force-white-btn,
+      .card-top .force-white-btn {
         align-self: center;
+        min-height: 40px;
         padding: 8px 12px; /* thumb-sized */
       }
 
@@ -2307,6 +2409,7 @@ export class ChromaCalPanel extends LitElement {
       .compact-close {
         display: block;
         margin: -4px 0 8px auto;
+        padding: 6px 4px;
         background: none;
         border: none;
         color: var(--cc-muted);
@@ -2697,7 +2800,7 @@ export class ChromaCalPanel extends LitElement {
       .tl-fade-row {
         display: flex;
         justify-content: space-between;
-        margin-top: 6px;
+        margin-top: 20px; /* clear of the OFF time above it */
         min-height: 20px;
       }
 
@@ -3031,6 +3134,7 @@ export class ChromaCalPanel extends LitElement {
        * origin beats specificity in the cascade, so author styles win over
        * the UA stylesheet regardless of selector weight. Restore the
        * closed-state hiding explicitly rather than relying on the default. */
+      .collapsible-section:not([open]) > :not(summary),
       .collapsible-section:not([open]) .controls-bar,
       .collapsible-section:not([open]) .chip-row,
       .collapsible-section:not([open]) input[type="search"] {
@@ -3202,6 +3306,7 @@ export class ChromaCalPanel extends LitElement {
 
       /* ── Custom Events ── */
       .upcoming-header {
+        margin: 10px 0;
         display: flex;
         align-items: center;
         justify-content: space-between;
@@ -3402,6 +3507,10 @@ export class ChromaCalCard extends ChromaCalPanel {
 
   protected get _canExpandLights(): boolean {
     return false; // a dashboard card stays one compact row per light
+  }
+
+  protected get _usesSavedLayout(): boolean {
+    return false; // no sections on the card, so nothing to remember
   }
 
   static getStubConfig(): Partial<ChromaCalCardConfig> {

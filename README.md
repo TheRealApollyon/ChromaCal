@@ -48,7 +48,7 @@ Add more lights any time from the ChromaCal integration page (**Add light**). Th
 - **Warm white cutoff** — switch to plain warm white at a set time before lights-off. Pick its color (2200K amber, which draws the fewest bugs, up to 4000K) and how bright it is, per light, so it can stay on as a dim safety light.
 - **Sunset fade-in** — an optional warm-white ramp that starts before sunset, replacing a separate automation.
 - **Verify and retry** — after turning a light on or off, ChromaCal checks it actually happened and retries if not. **Verify Off** can also check 30 minutes after off-time and send you a notification.
-- **Multiple lights** — each light keeps its own schedule. A glance strip shows every light's current event; ▲/▼ sets their order.
+- **Multiple lights** — each light keeps its own schedule. Light groups and single lights get their own sections, each light is one short row with Force White, and tapping a row opens its timeline and controls. Admins can use Move up/Move down there to set the order.
 - **On This Day** (optional, off until you turn it on) — a short note about today's holiday on the panel, like why we celebrate it or how it started. Written for ChromaCal and checked against solid sources. Turn it on with the "Show a short note about each holiday" link under Upcoming Events.
 
 ### Quick Controls
