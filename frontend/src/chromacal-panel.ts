@@ -478,7 +478,7 @@ export class ChromaCalPanel extends LitElement {
     const model = buildViewModel(this.hass);
 
     return html`
-      <div class="root">
+      <div class="root ${this.narrow ? "narrow" : ""}">
         <div class="hero">
           <h1 class="hero-brand">
             <img class="hero-logo" src="/chromacal_static/brand/icon.png" alt="" />
@@ -497,16 +497,7 @@ export class ChromaCalPanel extends LitElement {
         </div>
 
         <header>
-          <div class="header-right">
-            ${this._isAdmin
-              ? html`<a
-                  class="settings-link"
-                  href="/config/integrations/integration/chromacal"
-                  title="Manage lights, categories, and region in Settings"
-                >
-                  Manage Lights &amp; Categories
-                </a>`
-              : nothing}
+          <div class="header-group everyday">
             <button
               class="control-btn"
               ?disabled=${!model.globals.catchUpEntityId}
@@ -526,12 +517,23 @@ export class ChromaCalPanel extends LitElement {
               ?disabled=${!model.globals.emergencyEntityId}
               @click=${() =>
                 this._toggleSwitch(model.globals.emergencyEntityId, model.globals.emergencyOn)}
-              title="Emergency Mode -- broadcasts an alternating alert pattern until turned off"
+              title="Emergency Mode: flashes an alert pattern until you turn it off"
             >
               Emergency Mode ${model.globals.emergencyOn ? "(Active)" : ""}
             </button>
+          </div>
+          <div class="header-group setup">
+            ${this._isAdmin
+              ? html`<a
+                  class="settings-link"
+                  href="/config/integrations/integration/chromacal"
+                  title="Manage lights, categories, and region in Settings"
+                >
+                  Manage Lights &amp; Categories
+                </a>`
+              : nothing}
             <button
-              class="control-btn"
+              class="settings-link"
               aria-pressed=${this._customizing ? "true" : "false"}
               @click=${() => (this._customizing = !this._customizing)}
             >
@@ -841,7 +843,7 @@ export class ChromaCalPanel extends LitElement {
     return html`
       <div class="modal-chip-row">
         ${colors.length === 0
-          ? html`<p class="muted">No colors -- add at least one below.</p>`
+          ? html`<p class="muted">No colors yet. Add at least one below.</p>`
           : colors.map(
               (color, index) => html`
                 <div class="modal-chip-item">
@@ -1427,7 +1429,7 @@ export class ChromaCalPanel extends LitElement {
           ? html`<button
               class="up-action-btn ${event.isPicked ? "active" : ""}"
               @click=${() => this._setTonightPick(event.name)}
-              title=${event.isPicked ? "Clear -- back to the normal night" : "Show this event tonight"}
+              title=${event.isPicked ? "Clear this and go back to the normal night" : "Show this event tonight"}
             >
               ${event.isPicked ? "★" : "☆"}
             </button>`
@@ -1445,7 +1447,7 @@ export class ChromaCalPanel extends LitElement {
           : html`<button
               class="up-action-btn ${event.overrideColors ? "active" : ""}"
               @click=${() => this._openColorModal(event)}
-              title=${event.overrideColors ? "Customized -- click to edit" : "Customize colors for this event"}
+              title=${event.overrideColors ? "Customized. Click to edit" : "Customize colors for this event"}
             >
               🎨
             </button>`}
@@ -1464,7 +1466,7 @@ export class ChromaCalPanel extends LitElement {
               class="up-action-btn ${nightSkip.isOn ? "active" : ""}"
               @click=${() => this._toggleSwitch(nightSkip.entityId, nightSkip.isOn)}
               title=${nightSkip.isOn
-                ? "Skipped tonight -- click to restore"
+                ? "Skipped tonight. Click to restore"
                 : "Skip for tonight only (resets at midnight)"}
             >
               🌙
@@ -1476,9 +1478,9 @@ export class ChromaCalPanel extends LitElement {
               ?disabled=${!this._isAdmin}
               @click=${() => this._toggleSwitch(permSkip.entityId, permSkip.isOn)}
               title=${!this._isAdmin
-                ? "Skipped permanently -- an admin can turn it back on"
+                ? "Skipped permanently. An admin can turn it back on"
                 : permSkip.isOn
-                ? "Re-enable -- this event will run again"
+                ? "Turn back on, so this event runs again"
                 : "Permanently skip this event"}
             >
               ${permSkip.isOn ? "⊘" : "○"}
@@ -1501,7 +1503,7 @@ export class ChromaCalPanel extends LitElement {
       <button
         class="chip ${skip.isOn ? "skipped" : ""}"
         @click=${() => this._toggleSwitch(skip.entityId, skip.isOn)}
-        title=${skip.isOn ? "Skipped -- click to restore" : "Click to skip"}
+        title=${skip.isOn ? "Skipped. Click to restore" : "Click to skip"}
       >
         ${skip.eventName}
       </button>
@@ -1570,7 +1572,7 @@ export class ChromaCalPanel extends LitElement {
     return html`<div
       class="orb ${size} ${spinning ? "spinning" : ""} ${isOn ? "" : "idle"}"
       style=${style}
-      title=${isOn ? "What this light is showing now" : "Light is off -- showing tonight's color"}
+      title=${isOn ? "What this light is showing now" : "Light is off. This is tonight's color"}
     ></div>`;
   }
 
@@ -2219,22 +2221,54 @@ export class ChromaCalPanel extends LitElement {
         border-color: var(--cc-accent);
       }
 
+      /* Everyday buttons first; the ones for setting things up are quieter
+         and sit at the other end. */
       header {
         display: flex;
+        flex-wrap: wrap;
         align-items: center;
-        /* Right-aligned, not space-between -- the old <h1>ChromaCal</h1>
-           that used to occupy the other flex slot moved into .hero above;
-           the toolbar itself is unchanged, still exactly where it was. */
-        justify-content: flex-end;
+        justify-content: space-between;
+        gap: 10px;
         margin-bottom: 16px;
       }
 
-      .header-right {
+      .header-group {
         display: flex;
-        flex-wrap: wrap; /* on a phone, buttons wrap instead of running off screen */
-        justify-content: flex-end;
+        flex-wrap: wrap;
         align-items: center;
-        gap: 10px;
+        gap: 8px;
+      }
+
+      .header-group button,
+      .header-group a,
+      .header-group select {
+        box-sizing: border-box;
+        min-height: 40px;
+        font-size: 14px;
+      }
+
+      .header-group a {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+      }
+
+      /* Phone: even rows instead of a ragged pile of buttons. */
+      .root.narrow .header-group {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        width: 100%;
+        align-items: stretch;
+        text-align: center;
+      }
+
+      .root.narrow .header-group .emergency-toggle,
+      .root.narrow .header-group .theme-picker {
+        grid-column: 1 / -1;
+      }
+
+      .root.narrow .theme-picker select {
+        width: 100%;
       }
 
       /* Link out to Settings > Devices & Services > ChromaCal -- not a
@@ -2247,6 +2281,9 @@ export class ChromaCalPanel extends LitElement {
         border: 1px solid var(--cc-border);
         border-radius: var(--cc-radius);
         padding: 6px 12px;
+        background: none;
+        font-family: inherit;
+        cursor: pointer;
       }
 
       .settings-link:hover {

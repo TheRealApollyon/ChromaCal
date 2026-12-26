@@ -1698,30 +1698,39 @@ export class ChromaCalHouseView extends LitElement {
   }
 
   /** Every light a marker can show, for a <select>. */
-  private _renderLightOptions(selected: string | null, none = "-- Select light --") {
+  private _renderLightOptions(selected: string | null, none = "Choose a light") {
+    const singles = this.lights.filter((light) => !groupMembers(this.hass, light.lightEntity).length);
     return html`
           <option value="" ?selected=${!selected}>${none}</option>
-          ${this.lights.map((light) => {
-            const members = groupMembers(this.hass, light.lightEntity);
-            const groupOption = html`
-              <option value=${light.lightEntity} ?selected=${selected === light.lightEntity}>
-                ${light.lightName}${members.length ? " (whole group)" : ""}
-              </option>
-            `;
-            if (!members.length) return groupOption;
-            return html`
-              <optgroup label=${light.lightName}>
-                ${groupOption}
-                ${members.map(
-                  (member) => html`
-                    <option value=${member} ?selected=${selected === member}>
-                      ${this._friendlyName(member)}
+          ${this.lights
+            .filter((light) => groupMembers(this.hass, light.lightEntity).length)
+            .map(
+              (light) => html`
+                <optgroup label=${light.lightName}>
+                  <option value=${light.lightEntity} ?selected=${selected === light.lightEntity}>
+                    ${light.lightName} (whole group)
+                  </option>
+                  ${groupMembers(this.hass, light.lightEntity).map(
+                    (member) => html`
+                      <option value=${member} ?selected=${selected === member}>
+                        ${this._friendlyName(member)}
+                      </option>
+                    `,
+                  )}
+                </optgroup>
+              `,
+            )}
+          ${singles.length
+            ? html`<optgroup label="Single lights">
+                ${singles.map(
+                  (light) => html`
+                    <option value=${light.lightEntity} ?selected=${selected === light.lightEntity}>
+                      ${light.lightName}
                     </option>
                   `,
                 )}
-              </optgroup>
-            `;
-          })}
+              </optgroup>`
+            : nothing}
           ${(() => {
             const others = this._otherLights();
             if (!others.length) return nothing;
