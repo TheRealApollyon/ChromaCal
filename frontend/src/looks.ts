@@ -19,7 +19,6 @@ export const lookStyles = css`
   .retro .hud-floor,
   .retro .hud-visor,
   .retro .hud-ring,
-  .retro .hud-scan,
   .tn.hud.retro .tn-glow {
     display: none;
   }
@@ -31,16 +30,16 @@ export const lookStyles = css`
   .retro:not(.day) > .hud-stars {
     display: block;
     position: absolute;
-    top: 24px;
-    left: 24px;
-    width: 4px;
-    height: 4px;
+    top: calc(24 * var(--px));
+    left: calc(24 * var(--px));
+    width: calc(4 * var(--px));
+    height: calc(4 * var(--px));
     color: #fff;
     background: currentColor;
     box-shadow:
-      90px 60px, 210px 24px, 340px 110px, 420px 40px, 520px 84px, 610px 20px, 700px 130px, 790px 52px, 880px 96px,
-      960px 30px, 1050px 120px, 1130px 64px, 1240px 18px, 1330px 100px, 1420px 44px, 1560px 90px, 1700px 30px,
-      60px 180px, 300px 200px, 560px 190px, 840px 210px, 1100px 200px, 1380px 190px, 1640px 210px;
+      calc(90 * var(--px)) calc(60 * var(--px)), calc(210 * var(--px)) calc(24 * var(--px)), calc(340 * var(--px)) calc(110 * var(--px)), calc(420 * var(--px)) calc(40 * var(--px)), calc(520 * var(--px)) calc(84 * var(--px)), calc(610 * var(--px)) calc(20 * var(--px)), calc(700 * var(--px)) calc(130 * var(--px)), calc(790 * var(--px)) calc(52 * var(--px)), calc(880 * var(--px)) calc(96 * var(--px)),
+      calc(960 * var(--px)) calc(30 * var(--px)), calc(1050 * var(--px)) calc(120 * var(--px)), calc(1130 * var(--px)) calc(64 * var(--px)), calc(1240 * var(--px)) calc(18 * var(--px)), calc(1330 * var(--px)) calc(100 * var(--px)), calc(1420 * var(--px)) calc(44 * var(--px)), calc(1560 * var(--px)) calc(90 * var(--px)), calc(1700 * var(--px)) calc(30 * var(--px)),
+      calc(60 * var(--px)) calc(180 * var(--px)), calc(300 * var(--px)) calc(200 * var(--px)), calc(560 * var(--px)) calc(190 * var(--px)), calc(840 * var(--px)) calc(210 * var(--px)), calc(1100 * var(--px)) calc(200 * var(--px)), calc(1380 * var(--px)) calc(190 * var(--px)), calc(1640 * var(--px)) calc(210 * var(--px));
   }
 
   .retro.moving > .hud-stars {
@@ -55,14 +54,15 @@ export const lookStyles = css`
 
   .retro .hud-box,
   .retro .hud-dial {
-    padding: 14px 16px;
+    padding: calc(14 * var(--px)) calc(16 * var(--px));
     background: #10163c;
-    border: 4px solid #fff;
-    box-shadow: 0 0 0 4px #10163c;
+    border: calc(4 * var(--px)) solid #fff;
+    box-shadow: 0 0 0 calc(4 * var(--px)) #10163c;
     clip-path: none;
   }
 
   .retro .hud-time {
+    container-type: normal;
     width: auto;
     aspect-ratio: auto;
   }
@@ -73,15 +73,20 @@ export const lookStyles = css`
   }
 
   .retro .hud-clock .time {
-    font-size: 54px;
+    font-size: calc(46 * var(--px));
     font-weight: 700;
-    letter-spacing: -2px;
+    letter-spacing: calc(-2 * var(--px));
   }
 
-  .retro .hud-count {
-    margin-top: 10px;
+  .retro .hud-clock .ampm,
+  .retro .hud-clock .date {
+    font-size: calc(16 * var(--px));
+  }
+
+  .retro .hud-dial .hud-count {
+    margin-top: calc(10 * var(--px));
     padding: 0;
-    font-size: 16px;
+    font-size: calc(15 * var(--px));
     background: none;
   }
 
@@ -91,15 +96,15 @@ export const lookStyles = css`
 
   .retro .hud-bar {
     display: flex;
-    gap: 4px;
-    margin-top: 12px;
-    padding: 4px;
-    border: 3px solid #fff;
+    gap: calc(4 * var(--px));
+    margin-top: calc(12 * var(--px));
+    padding: calc(4 * var(--px));
+    border: calc(3 * var(--px)) solid #fff;
   }
 
   .hud-bar span {
     flex: 1;
-    height: 14px;
+    height: calc(14 * var(--px));
   }
 
   .retro .hud-light .orb {
@@ -108,31 +113,31 @@ export const lookStyles = css`
   }
 
   .retro .tn-title {
-    font-size: clamp(24px, 2.6vw, 34px);
+    font-size: calc(28 * var(--px));
   }
 
   .retro .tn-colors span {
-    width: 24px;
-    height: 24px;
+    width: calc(24 * var(--px));
+    height: calc(24 * var(--px));
     transform: none;
   }
 
   .retro .tn-white button {
     font-weight: 700;
-    border: 4px solid #1a1206;
-    box-shadow: 0 0 0 4px #ffe2b8;
+    border: calc(4 * var(--px)) solid #1a1206;
+    box-shadow: 0 0 0 calc(4 * var(--px)) #ffe2b8;
     clip-path: none;
   }
 
   .retro .tn-white button.on {
     border-color: #ffe2b8;
-    box-shadow: 0 0 0 4px #10163c;
+    box-shadow: 0 0 0 calc(4 * var(--px)) #10163c;
     background: #10163c;
   }
 
   .retro .tn-white {
-    padding: 4px;
-    gap: 16px;
+    padding: calc(4 * var(--px));
+    gap: calc(16 * var(--px));
   }
 
   /* ── Big clock ── */
@@ -148,22 +153,29 @@ export const lookStyles = css`
     display: none;
   }
 
-  .clock .hud-grid {
+  .hud.clock .hud-grid {
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: clamp(8px, 2.6vh, 28px);
-    padding-block: 16px;
+    gap: calc(18 * var(--px));
+    padding-block: calc(16 * var(--px));
     text-align: center;
   }
 
-  .clock .hud-left,
-  .clock .hud-right {
+  .clock .hud-mid { order: 1; }
+  .clock .hud-event { order: 2; }
+  .clock .hud-next { order: 3; }
+  .clock .tn-white { order: 4; }
+  .clock .tn-emergency { order: 5; }
+
+  .hud.clock .hud-left,
+  .hud.clock .hud-right {
     display: contents;
   }
 
   .clock .hud-time {
+    container-type: normal;
     width: auto;
     aspect-ratio: auto;
   }
@@ -173,20 +185,29 @@ export const lookStyles = css`
   }
 
   .clock .hud-clock .time {
-    font-size: clamp(72px, min(25cqw, 30vh), 330px);
+    font-size: calc(120 * var(--px));
     font-weight: 300;
     line-height: 0.95;
   }
 
   .clock .hud-clock .ampm,
   .clock .hud-clock .date {
-    font-size: clamp(18px, min(3.2cqw, 4vh), 38px);
+    font-size: calc(26 * var(--px));
   }
 
   .clock .hud-count {
-    margin-top: 6px;
+    margin-top: calc(6 * var(--px));
     background: none;
-    font-size: clamp(17px, min(2.4cqw, 3.4vh), 28px);
+    font-size: calc(22 * var(--px));
+  }
+
+  .clock.wide .hud-clock .time {
+    font-size: calc(230 * var(--px));
+  }
+
+  .clock.wide .hud-clock .ampm,
+  .clock.wide .hud-clock .date {
+    font-size: calc(34 * var(--px));
   }
 
   .clock .hud-box {
@@ -205,35 +226,35 @@ export const lookStyles = css`
   }
 
   .clock .tn-colors span {
-    width: 60px;
-    border-radius: 5px;
+    width: calc(60 * var(--px));
+    border-radius: calc(5 * var(--px));
     transform: none;
   }
 
-  .clock .hud-grid .tn-white {
+  .hud.clock .hud-grid .tn-white {
     flex-direction: row;
-    width: min(100%, 560px);
+    width: min(100%, calc(560 * var(--px)));
     margin: 0;
   }
 
-  .clock .tn-white button {
+  .hud.clock .hud-grid .tn-white button {
     flex: 1;
-    min-height: 76px;
-    border-radius: 16px;
+    min-height: calc(76 * var(--px));
+    border-radius: calc(16 * var(--px));
     clip-path: none;
   }
 
   .clock .hud-mid {
-    width: min(100%, 720px);
+    width: min(100%, calc(720 * var(--px)));
     text-align: left;
   }
 
   /* ── Choices that work on every look ── */
-  .hud.flip .hud-left {
+  .hud.wide.flip .hud-left {
     grid-column: 3 / 4;
   }
 
-  .hud.flip .hud-right {
+  .hud.wide.flip .hud-right {
     grid-column: 1 / 2;
   }
 
@@ -253,19 +274,5 @@ export const lookStyles = css`
 
   .tn.flip:not(.hud) .tn-white {
     margin: 0 auto 0 0;
-  }
-
-  .tn.big:not(.hud) .tn-top,
-  .tn.big:not(.hud) .tn-bottom,
-  .hud.big .hud-dial,
-  .hud.big .hud-box,
-  .hud.big .tn-white {
-    zoom: 1.2;
-  }
-
-  @container (min-width: 900px) {
-    .hud.big .hud-grid {
-      grid-template-columns: 340px minmax(0, 1fr) 340px;
-    }
   }
 `;

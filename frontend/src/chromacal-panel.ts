@@ -5,6 +5,7 @@ import {
   accentColor,
   FIRST_FIELDS,
   LAST_FIELDS,
+  OPTION_HELP,
   OPTION_LABELS,
   readOptions,
   type TonightOptions,
@@ -388,7 +389,7 @@ export class ChromaCalPanel extends LitElement {
     this._callService("button", "press", entityId);
   }
 
-  private _toggleSwitch(entityId: string | null, isOn: boolean): void {
+  protected _toggleSwitch(entityId: string | null, isOn: boolean): void {
     this._callService("switch", isOn ? "turn_off" : "turn_on", entityId);
   }
 
@@ -3951,7 +3952,7 @@ export class ChromaCalCard extends ChromaCalPanel {
 
   /** Sections view: a section's full width (12 columns), and as tall as its
    * rows need. People can still resize it; it stays readable at half width. */
-  getGridOptions(): { rows: "auto"; columns: number; min_columns: number } {
+  getGridOptions(): { rows: "auto"; columns: number | "full"; min_columns: number } {
     return { rows: "auto", columns: 12, min_columns: 6 };
   }
 
@@ -4015,13 +4016,20 @@ export class ChromaCalCard extends ChromaCalPanel {
   }
 }
 
+/** What getConfigForm() gives Home Assistant to draw a card's settings. */
+interface CardForm {
+  schema: { name: string; selector: Record<string, unknown> }[];
+  computeLabel: (field: { name: string }) => string;
+  computeHelper?: (field: { name: string }) => string | undefined;
+}
+
 /** The house on a dashboard: House View's picture or 3D model with its
  * markers in live color, and none of the setup controls. Add it to a "Panel
  * (single card)" view and it fills the screen, to leave up on a wall tablet.
  * Placing lights stays in the ChromaCal panel. */
 @customElement("chromacal-house-card")
 export class ChromaCalHouseCard extends ChromaCalCard {
-  @state() private _config: ChromaCalHouseCardConfig = { type: "custom:chromacal-house-card" };
+  @state() protected _config: ChromaCalHouseCardConfig = { type: "custom:chromacal-house-card" };
 
   connectedCallback(): void {
     super.connectedCallback();
@@ -4036,7 +4044,7 @@ export class ChromaCalHouseCard extends ChromaCalCard {
   }
 
   /** Home Assistant builds the card's settings form from this. */
-  static getConfigForm() {
+  static getConfigForm(): CardForm {
     const labels: Record<string, string> = {
       view: "What to show",
       still: "Keep the house still (can't be turned by touch)",
@@ -4086,7 +4094,7 @@ export class ChromaCalHouseCard extends ChromaCalCard {
     `,
   ];
 
-  protected _renderHouse(model: PanelViewModel, as: { look?: "hologram" | "pixel"; tint?: string; calm?: boolean } = {}) {
+  protected _renderHouse(model: PanelViewModel, as: { look?: "hologram" | "pixel" | "clear"; tint?: string; calm?: boolean; fill?: boolean } = {}) {
     const view = this._config.view;
     return this._houseViewLoadFailed
       ? html`<p class="house-view-reload">
@@ -4097,6 +4105,7 @@ export class ChromaCalHouseCard extends ChromaCalCard {
           .look=${as.look ?? ""}
           .tint=${as.tint ?? ""}
           ?calm=${as.calm ?? false}
+          ?fill=${as.fill ?? false}
           ?still=${this._config.still ?? false}
           .view=${view === "2d" || view === "3d" ? view : ""}
           .hass=${this.hass}
@@ -4130,16 +4139,62 @@ export class ChromaCalTonightCard extends ChromaCalHouseCard {
   @state() private _awakeUntil = 0;
   private _tick?: ReturnType<typeof setInterval>;
   @state() private _options: TonightOptions = readOptions({ type: "custom:chromacal-tonight-card" });
+  /** Set by Home Assistant while the card is being edited (older versions
+   * call it editMode). */
+  @property({ type: Boolean }) preview = false;
+  @property({ type: Boolean }) editMode = false;
+  @state() private _width = 0;
+  @state() private _emergencyArmed = false;
+  private _armTimer?: ReturnType<typeof setTimeout>;
+  private _watched: Element | null = null;
+  private _sizeWatch = new ResizeObserver(() => this._measure());
+  private _measure = (): void => {
+    this._width = this._watched?.clientWidth ?? 0;
+    this.requestUpdate(); // the height of the window counts too
+  };
 
   connectedCallback(): void {
     super.connectedCallback();
     this._now = new Date();
     this._tick = setInterval(() => (this._now = new Date()), 5000);
+    window.addEventListener("resize", this._measure);
   }
 
   disconnectedCallback(): void {
     super.disconnectedCallback();
     clearInterval(this._tick);
+    clearTimeout(this._armTimer);
+    this._emergencyArmed = false;
+    window.removeEventListener("resize", this._measure);
+    this._sizeWatch.disconnect();
+    this._watched = null;
+  }
+
+  protected updated(changed: Map<PropertyKey, unknown>): void {
+    super.updated(changed);
+    const box = this.renderRoot.querySelector(".tn");
+    if (box === this._watched) return;
+    this._sizeWatch.disconnect();
+    this._watched = box;
+    if (box) this._sizeWatch.observe(box);
+  }
+
+  /** Fits any screen, from a phone to a TV: which arrangement to use, and
+   * how big one "pixel" of the design is. */
+  private _fit(): { wide: boolean; px: number } {
+    const width = this._width || 390;
+    const height = this.layout === "panel" ? window.innerHeight - 56 : Infinity;
+    const wide = width >= 760 && width > height * (height === Infinity ? 0 : 1.05);
+    const between = (min: number, value: number, max: number) => Math.min(max, Math.max(min, value));
+    const px = wide
+      ? between(0.8, Math.min(width / 1280, height / 744), 5)
+      : between(0.82, Math.min(width / 390, height / 780), 3);
+    return { wide, px: (px * this._options.size) / 100 };
+  }
+
+  /** In a Sections view: the whole width of its section. */
+  getGridOptions(): { rows: "auto"; columns: number | "full"; min_columns: number } {
+    return { rows: "auto", columns: "full", min_columns: 6 };
   }
 
   setConfig(config: ChromaCalTonightCardConfig): void {
@@ -4148,16 +4203,17 @@ export class ChromaCalTonightCard extends ChromaCalHouseCard {
     this._options = options;
   }
 
-  static getConfigForm() {
+  static getConfigForm(): CardForm {
     const form = ChromaCalHouseCard.getConfigForm();
     return {
       schema: [...FIRST_FIELDS, ...form.schema.filter((field) => field.name !== "show_lights"), ...LAST_FIELDS],
       computeLabel: (field: { name: string }) => OPTION_LABELS[field.name] ?? form.computeLabel(field),
+      computeHelper: (field: { name: string }) => OPTION_HELP[field.name],
     };
   }
 
   static getStubConfig(): Partial<ChromaCalTonightCardConfig> {
-    return { look: "classic", view: "auto", dim: true };
+    return { look: "classic", view: "auto", size: 100, dim: true };
   }
 
   getCardSize(): number {
@@ -4189,7 +4245,8 @@ export class ChromaCalTonightCard extends ChromaCalHouseCard {
     if (model.lights.every((l) => l.overrideSource === "force_white")) {
       return { label: "Right now", title: "Force White", colors: ["#ffd9a8"] };
     }
-    const title = light.currentEventName ?? "Nothing planned";
+    const title =
+      light.currentEventType === "default" ? "Everyday lights" : (light.currentEventName ?? "Nothing planned");
     const colors = light.currentColors;
     if (outsideHours(light, nowHour)) {
       const over = light.scheduleEndTime !== null && nightNowMinutes(light, nowHour) >= hhmmToWindowMinutes(light.scheduleEndTime);
@@ -4253,6 +4310,7 @@ export class ChromaCalTonightCard extends ChromaCalHouseCard {
     { label, title }: { label: string; title: string },
     accent: string | null,
     frame: string,
+    px: number,
   ) {
     const { look, hide } = this._options;
     const language = this.hass.locale?.language;
@@ -4274,23 +4332,25 @@ export class ChromaCalTonightCard extends ChromaCalHouseCard {
     return html`<ha-card>
       <div
         class="tn hud ${look} ${day ? "day" : ""} ${frame} ${model.globals.emergencyOn ? "alarm" : ""}"
-        style=${accent ? `--hud: ${accent}; --hud-soft: ${accent}47` : ""}
+        style="--px: ${px.toFixed(3)}px; ${accent ? `--hud: ${accent}; --hud-soft: ${accent}47` : ""}"
         @pointerdown=${() => (this._awakeUntil = Date.now() + 60_000)}
       >
         ${glow ? html`<div class="tn-glow" style="background: ${glow}"></div>` : nothing}
         <div class="hud-floor"></div>
         <div class="hud-stars"></div>
         <div class="hud-visor"></div>
+        ${this._renderFx(model, dim, colors)}
         <div class="hud-grid">
           ${showHouse
-            ? html`<div class="tn-house">
+            ? html`<div class="tn-house ${this._shows2d(model) ? "flat" : ""}">
                 ${model.houseView.path2d || model.houseView.path3d
                   ? html`${this._renderHouse(model, {
                         look: look === "retro" ? "pixel" : "hologram",
                         tint: accent ?? "",
                         calm: !this._isMoving(dim),
+                        fill: true,
                       })}
-                      <div class="hud-scan"></div>`
+                      ${look === "hud" ? html`<div class="hud-scan"></div>` : nothing}`
                   : html`<div class="tn-orbs">
                       ${model.lights.map(
                         (light) => html`<div>${this._renderOrb(light, "full")}<span>${light.lightName}</span></div>`,
@@ -4320,8 +4380,9 @@ export class ChromaCalTonightCard extends ChromaCalHouseCard {
                   (light) => this.hass.states[light.lightEntity]?.state,
                   (light) => this._renderOrb(light, "full"),
                 )}
+            ${this._renderEmergency(model)}
           </div>
-          <div class="hud-mid">${this._renderAlerts(model)}</div>
+          <div class="hud-mid">${this._renderAlerts(model)}${this._renderEffectNote(model)}</div>
           <div class="hud-right">
             <div class="hud-box hud-event tn-event">
               <div class="tn-label">${label}</div>
@@ -4334,10 +4395,55 @@ export class ChromaCalTonightCard extends ChromaCalHouseCard {
             ${this._renderBigWhite(model)}
           </div>
         </div>
-        ${this._renderFx(model, dim, colors)}
         <div class="tn-dim"></div>
       </div>
     </ha-card>`;
+  }
+
+  private _shows2d(model: PanelViewModel): boolean {
+    const view = this._config.view;
+    if (view === "2d" || view === "3d") return view === "2d";
+    return (this.renderRoot.querySelector("chromacal-house-view")?.shownView ?? model.houseView.mode) === "2d";
+  }
+
+  /** Two taps to start, so a brush against a wall tablet can't set the house
+   * flashing; one tap to stop. Shown while it's on even if hidden. */
+  private _renderEmergency(model: PanelViewModel) {
+    const { emergencyEntityId, emergencyOn } = model.globals;
+    if (!emergencyEntityId || (this._options.hide.has("emergency") && !emergencyOn)) return nothing;
+    const armed = this._emergencyArmed && !emergencyOn;
+    return html`<button
+      class="tn-emergency ${emergencyOn ? "on" : ""} ${armed ? "armed" : ""}"
+      title="Flashes an alert pattern on every light until you stop it"
+      aria-live="polite"
+      @click=${() => {
+        clearTimeout(this._armTimer);
+        if (emergencyOn || armed) {
+          this._emergencyArmed = false;
+          this._toggleSwitch(emergencyEntityId, emergencyOn);
+          return;
+        }
+        this._emergencyArmed = true;
+        this._armTimer = setTimeout(() => (this._emergencyArmed = false), 5000);
+      }}
+    >
+      ${emergencyOn ? "Stop Emergency Mode" : armed ? "Tap again to start" : "Emergency Mode"}
+    </button>`;
+  }
+
+  /** While editing: why a chosen effect isn't showing. */
+  private _renderEffectNote(model: PanelViewModel) {
+    const { effect, motion } = this._options;
+    if (!(this.preview || this.editMode) || effect === "off") return nothing;
+    const event = model.lights.find((light) => light.currentEventName)?.currentEventName ?? null;
+    const why = !this._isMoving(false)
+      ? motion === "off"
+        ? "Holiday effects need Movement. Change Movement from Hold still to see them."
+        : "This device asks for less motion, so holiday effects are off here. Set Movement to Always move to see them."
+      : effectFor(effect, event)
+        ? null
+        : "No effect matches tonight. It will show on holidays like Christmas and Halloween.";
+    return why ? html`<div class="tn-note" role="status">${why}</div>` : nothing;
   }
 
   private _renderChips(colors: string[]) {
@@ -4370,7 +4476,8 @@ export class ChromaCalTonightCard extends ChromaCalHouseCard {
       }
 
       :host([layout="panel"]) .tn {
-        min-height: calc(100vh - var(--tn-header));
+        --full: calc(100vh - var(--tn-header));
+        min-height: var(--full);
       }
 
       ha-card {
@@ -4428,7 +4535,7 @@ export class ChromaCalTonightCard extends ChromaCalHouseCard {
       }
 
       .tn-clock {
-        font-size: clamp(40px, 8vw, 92px);
+        font-size: calc(46 * var(--px));
         font-weight: 300;
         line-height: 1;
         font-variant-numeric: tabular-nums;
@@ -4437,7 +4544,7 @@ export class ChromaCalTonightCard extends ChromaCalHouseCard {
       .tn-date,
       .tn-label,
       .tn-next {
-        font-size: clamp(14px, 1.8vw, 20px);
+        font-size: max(14px, calc(16 * var(--px)));
       }
 
       .tn-date,
@@ -4451,7 +4558,7 @@ export class ChromaCalTonightCard extends ChromaCalHouseCard {
       }
 
       .tn-title {
-        font-size: clamp(24px, 4.2vw, 50px);
+        font-size: calc(28 * var(--px));
         font-weight: 700;
         line-height: 1.15;
       }
@@ -4474,7 +4581,7 @@ export class ChromaCalTonightCard extends ChromaCalHouseCard {
         display: flex;
         align-items: center;
         /* Leaves room above and below, so the button is always on screen. */
-        --header-height: calc(var(--tn-header) + 290px);
+        --header-height: calc(var(--tn-header) + 300 * var(--px));
       }
 
       .tn-house chromacal-house-view {
@@ -4496,9 +4603,55 @@ export class ChromaCalTonightCard extends ChromaCalHouseCard {
         text-align: center;
       }
 
+      .tn.wide:not(.hud) .tn-clock {
+        font-size: calc(88 * var(--px));
+      }
+
+      .tn.wide:not(.hud) .tn-title {
+        font-size: calc(48 * var(--px));
+      }
+
+      .tn.wide .tn-date,
+      .tn.wide .tn-label,
+      .tn.wide .tn-next {
+        font-size: max(14px, calc(19 * var(--px)));
+      }
+
+      .tn-emergency {
+        min-height: calc(44 * var(--px));
+        margin-top: calc(8 * var(--px));
+        padding: 0 calc(16 * var(--px));
+        font: inherit;
+        font-size: max(14px, calc(15 * var(--px)));
+        color: #ffb3b3;
+        background: rgba(40, 6, 10, 0.75);
+        border: 1px solid #ff6b6b;
+        border-radius: calc(10 * var(--px));
+        cursor: pointer;
+      }
+
+      .tn-emergency.armed,
+      .tn-emergency.on {
+        font-weight: 700;
+        color: #fff;
+        background: #b3261e;
+      }
+
+      .tn-note {
+        padding: 10px 14px;
+        font-size: 15px;
+        color: #1a1206;
+        background: #ffd98a;
+        border-radius: 8px;
+      }
+
+      .tn .alerts {
+        font-size: max(14px, calc(15 * var(--px)));
+      }
+
       .tn-orbs .orb {
-        width: 110px;
-        height: 110px;
+        width: calc(110 * var(--px));
+        height: calc(110 * var(--px));
         margin: 0 auto 14px;
       }
 
@@ -4517,11 +4670,22 @@ export class ChromaCalTonightCard extends ChromaCalHouseCard {
         z-index: 2;
       }
 
+      .tn.wide:not(.hud) .tn-bottom {
+        position: sticky;
+        bottom: 12px;
+        z-index: 2;
+      }
+
+      /* Out of its row, so it can stick to the whole card's height. */
+      .tn:not(.hud):not(.wide) .tn-bottom {
+        display: contents;
+      }
+
       .tn-white button {
-        min-height: 64px;
-        padding: 0 32px;
+        min-height: calc(64 * var(--px));
+        padding: 0 calc(32 * var(--px));
         font: inherit;
-        font-size: 20px;
+        font-size: calc(20 * var(--px));
         font-weight: 700;
         color: #1a1206;
         background: #ffe2b8;
@@ -4556,7 +4720,7 @@ export class ChromaCalTonightCard extends ChromaCalHouseCard {
       }
 
       @media (max-width: 600px) {
-        .tn-event,
+        .tn:not(.hud) .tn-event,
         .tn-white {
           margin-left: 0;
           text-align: left;
@@ -4592,25 +4756,27 @@ export class ChromaCalTonightCard extends ChromaCalHouseCard {
       "50% 80%",
       "15% 75%",
     ].map((at, i) => (safe.length ? `radial-gradient(circle at ${at}, ${safe[i % safe.length]}, transparent 38%)` : ""));
-    const { look, hide, text, flip } = this._options;
+    const { look, hide, flip, effect } = this._options;
+    const { wide, px } = this._fit();
     const glow = hide.has("glow") ? "" : spots.filter(Boolean).join(", ");
     const dim = this._isDim(model, nowHour);
     // Emergency Mode keeps its own red, whatever accent was picked.
     const accent = model.globals.emergencyOn ? null : accentColor(this._options.accent, safe);
-    const frame = [dim && "dim", this._isMoving(dim) && "moving", text === "large" && "big", flip && "flip"]
+    const frame = [dim && "dim", this._isMoving(dim) && "moving", wide && "wide", flip && "flip"]
       .filter(Boolean)
       .join(" ");
     if (look !== "classic") {
-      return this._renderStage(model, nowHour, dim, glow, safe, { label, title }, accent, frame);
+      return this._renderStage(model, nowHour, dim, glow, safe, { label, title }, accent, frame, px);
     }
     return html`
       <ha-card>
         <div
           class="tn ${frame}"
-          style=${accent ? `--tn-accent: ${accent}` : ""}
+          style="--px: ${px.toFixed(3)}px; ${accent ? `--tn-accent: ${accent}` : ""}"
           @pointerdown=${() => (this._awakeUntil = Date.now() + 60_000)}
         >
           ${glow ? html`<div class="tn-glow" style="background: ${glow}"></div>` : nothing}
+          ${this._renderFx(model, dim, safe)}
           <div class="tn-top">
             <div>
               <div class="tn-clock">
@@ -4630,12 +4796,12 @@ export class ChromaCalTonightCard extends ChromaCalHouseCard {
               ${this._renderChips(safe)}
             </div>
           </div>
-          ${this._renderAlerts(model)}
+          ${this._renderAlerts(model)} ${this._renderEffectNote(model)}
           <div class="tn-house">
             ${hide.has("house")
               ? nothing
               : model.houseView.path2d || model.houseView.path3d
-              ? this._renderHouse(model)
+              ? this._renderHouse(model, { look: effect === "off" ? undefined : "clear" })
               : html`<div class="tn-orbs">
                   ${model.lights.map(
                     (light) => html`<div>${this._renderOrb(light, "full")}<span>${light.lightName}</span></div>`,
@@ -4643,9 +4809,9 @@ export class ChromaCalTonightCard extends ChromaCalHouseCard {
                 </div>`}
           </div>
           <div class="tn-bottom">
-            ${hide.has("next") ? nothing : this._renderNext(model, nowHour)} ${this._renderBigWhite(model)}
+            <div>${hide.has("next") ? nothing : this._renderNext(model, nowHour)} ${this._renderEmergency(model)}</div>
+            ${this._renderBigWhite(model)}
           </div>
-          ${this._renderFx(model, dim, safe)}
           <div class="tn-dim"></div>
         </div>
       </ha-card>

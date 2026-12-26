@@ -32,8 +32,6 @@ export const EFFECTS = {
 export type EffectChoice = keyof typeof EFFECTS;
 export type Effect = Exclude<EffectChoice, "off" | "auto">;
 
-export const TEXT_SIZES = { normal: "Normal", large: "Large" } as const;
-
 export const PARTS = {
   house: "The house",
   countdown: "Countdown to lights off",
@@ -41,6 +39,7 @@ export const PARTS = {
   next: "What's next",
   colors: "Tonight's color chips",
   glow: "Glowing background",
+  emergency: "Emergency Mode button",
 } as const;
 export type Part = keyof typeof PARTS;
 
@@ -63,7 +62,8 @@ export interface TonightOptions {
   look: Look;
   motion: keyof typeof MOTIONS;
   effect: EffectChoice;
-  text: keyof typeof TEXT_SIZES;
+  /** Percent, on top of fitting the screen by itself. */
+  size: number;
   flip: boolean;
   dim: boolean;
   accent: string;
@@ -82,7 +82,7 @@ export function readOptions(config: ChromaCalTonightCardConfig): TonightOptions 
     look: pick("look", config.look, LOOKS, "classic"),
     motion: pick("motion", config.motion, MOTIONS, "auto"),
     effect: pick("effect", config.effect, EFFECTS, "off"),
-    text: pick("text", config.text, TEXT_SIZES, "normal"),
+    size: Math.min(200, Math.max(60, Number(config.size) || 100)),
     flip: config.flip === true,
     dim: config.dim !== false,
     // Half-typed colors reach here while someone types, so no error for one.
@@ -117,18 +117,29 @@ export const OPTION_LABELS: Record<string, string> = {
   look: "Style",
   accent: "Accent color",
   effect: "Holiday effect",
-  text: "Text size",
+  size: "Size",
+  still: "Lock the house in place (no turning or swaying)",
   hide: "Hide these (Force White always stays)",
   flip: "Swap the left and right sides",
   motion: "Movement",
   dim: "Dim the screen after the lights go off",
 };
 
+/** Small print under a setting. */
+export const OPTION_HELP: Record<string, string> = {
+  effect: "Shows behind the house, and only while Movement is on.",
+  size: "Everything fits the screen by itself. This makes it bigger or smaller.",
+  motion: "Sways the house and plays holiday effects. Hold still is easier on a slow tablet.",
+};
+
 export const FIRST_FIELDS = [
   dropdown("look", LOOKS),
   dropdown("accent", ACCENTS, { custom_value: true }),
   dropdown("effect", EFFECTS),
-  dropdown("text", TEXT_SIZES),
+  {
+    name: "size",
+    selector: { number: { min: 60, max: 200, step: 5, mode: "slider", unit_of_measurement: "%" } },
+  },
   { name: "hide", selector: { select: { mode: "list", multiple: true, options: choices(PARTS) } } },
   { name: "flip", selector: { boolean: {} } },
 ];

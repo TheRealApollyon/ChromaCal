@@ -1,19 +1,18 @@
-import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W}from"./chunk-ZRTW7KL5.js";import{a as m}from"./chunk-JFKSI6I7.js";function $e(o){let[r,e]=o.split(":").map(Number);return r*60+e}function ke(o){return o>=960?o:o+1440}function ye(o){return ke(Math.round(o*60))}function f(o){return ke($e(o))}var wt=20,yt=10,_t=1.25,$t=20,kt=720,_e=30;function S(o,r){let e=Math.round(r*60)%1440;if(e>=960)return e;let t=e+1440,n=o.scheduleEndTime!==null?f(o.scheduleEndTime):null;return n!==null&&t<n?t:e}var ne=30;function Et(o){if(o.scheduleEndTime===null)return null;let r=f(o.scheduleEndTime);return o.verifyOffEnabled?r+ne:r}function Ee(o,r){let e=S(o,r),t=o.scheduleEndTime!==null?f(o.scheduleEndTime):null,n=Et(o);if(t!==null&&n!==null&&e>=n&&o.segments.length>0){let u=Math.min(...o.segments.map(p=>f(p.startTime)));return{startMin:u,spanMin:Math.max(t-u,_e)}}let c=Math.max(n!==null?n+wt-e:kt,_e),i={startMin:e,spanMin:c},l=X(o)?.startTime??o.segments[0]?.startTime;if(l!==void 0){let u=f(l)-$t,p=(u-e)/c*100,g=yt+_t*((u-e)/60);u>e&&p>g&&(i.breakMin=u,i.breakPct=g)}return i}function oe(o,r){let e=r.startMin+r.spanMin,t;return r.breakMin!==void 0&&r.breakPct!==void 0?t=o<=r.breakMin?(o-r.startMin)/(r.breakMin-r.startMin)*r.breakPct:r.breakPct+(o-r.breakMin)/(e-r.breakMin)*(100-r.breakPct):t=(o-r.startMin)/r.spanMin*100,Math.max(0,Math.min(100,t))}function Y(o,r,e){let t=oe(f(o),e),n=oe(f(r),e);return{leftPct:t,widthPct:Math.max(0,n-t)}}var ie=!1;function V(o){let r=o?.time_format;if(r==="12")return!0;if(r==="24")return!1;let e=r==="system"?void 0:o?.language;try{return new Intl.DateTimeFormat(e,{hour:"numeric"}).resolvedOptions().hour12??!1}catch{return!1}}function B(o){ie=o}function U(){return ie}function L(o){let r=/^(\d{1,2}):(\d{2})$/.exec(o);if(!ie||!r)return o;let e=Number(r[1])%24,t=e<12?"AM":"PM";return`${e%12===0?12:e%12}:${r[2]} ${t}`}function N(o,r){return`${L(o)}\u2013${L(r)}`}function P(o){let r=Math.round(o*60)%1440,e=Math.floor(r/60),t=r%60;return`${String(e).padStart(2,"0")}:${String(t).padStart(2,"0")}`}function re(o,r){if(r===null)return null;let e=f(r)-o;if(e<=0)return null;let t=Math.floor(e/60),n=e%60;return t>0?`${t}h ${n}m`:`${n}m`}function se(o,r){let e=(($e(o)+r)%1440+1440)%1440,t=Math.floor(e/60),n=e%60;return`${String(t).padStart(2,"0")}:${String(n).padStart(2,"0")}`}function Q(o){if(o<=0)return"0 sec";let r=Math.floor(o/60),e=o%60;return r>0?`${r} min${e>0?` ${e} sec`:""}`:`${e} sec`}function ae(o){if(o.warmwhiteTime===null)return null;let r=o.warmwhiteTime;for(let e of o.segments)e.isCustom&&f(e.endTime)>f(r)&&(r=e.endTime);return r}function ce(o){let r=Math.min(Math.max(o,1e3),4e4)/100,e=r<=66?255:329.698727446*Math.pow(r-60,-.1332047592),t=r<=66?99.4708025861*Math.log(r)-161.1195681661:288.1221695283*Math.pow(r-60,-.0755148492),n=r>=66?255:r<=19?0:138.5177312231*Math.log(r-10)-305.0447927307,c=i=>Math.round(Math.min(Math.max(i,0),255)).toString(16).padStart(2,"0");return`#${c(e)}${c(t)}${c(n)}`.toUpperCase()}var Mt=2700;function H(o){let r=o.warmwhiteKelvin??Mt,e=o.warmwhiteBrightness??100,t=e<100?`Warm White (${r}K, ${e}%)`:`Warm White (${r}K)`;return{color:ce(r),label:t}}function le(o){let r=ae(o);return!o.warmwhiteEnabled||r===null||o.scheduleEndTime===null||f(r)>=f(o.scheduleEndTime)?null:{startTime:r,endTime:o.scheduleEndTime}}function Me(o,r,e,t=9){let n=S(o,r),c=[],i=o.segments.reduce((h,w)=>!h||f(w.endTime)>f(h.endTime)?w:h,void 0);if(i){let h=f(i.endTime),w=o.scheduleEndTime!==null?f(o.scheduleEndTime):null;w!==null&&h<w?(c.push({label:"WARM",time:i.endTime,windowMinutes:h,emphasize:!1,priority:0}),c.push({label:"OFF",time:o.scheduleEndTime,windowMinutes:w,emphasize:!0,priority:0})):c.push({label:"OFF",time:i.endTime,windowMinutes:h,emphasize:!0,priority:0})}o.verifyOffEnabled&&o.scheduleEndTime!==null&&c.push({label:"CHECK",time:se(o.scheduleEndTime,ne),windowMinutes:f(o.scheduleEndTime)+ne,emphasize:!1,priority:2});let s=X(o);if(s){let h=f(s.startTime);h>n&&c.push({label:"FADE",time:s.startTime,windowMinutes:h,emphasize:!1,priority:2})}if(c.push({label:"NOW",time:P(r),windowMinutes:n,emphasize:!1,priority:1}),o.sunsetHour!==null){let h=ye(o.sunsetHour);h>n&&c.push({label:"SUNSET",time:P(o.sunsetHour),windowMinutes:h,emphasize:!1,priority:2})}let l=o.segments[0];if(l){let h=f(l.startTime),w=o.sunsetHour!==null&&Math.abs(h-ye(o.sunsetHour))<=1;h>n&&!w&&c.push({label:"COLORS",time:l.startTime,windowMinutes:h,emphasize:!1,priority:2})}let u=e.startMin+e.spanMin,g=c.filter(h=>h.windowMinutes>=e.startMin&&h.windowMinutes<=u).map(h=>({...h,leftPct:oe(h.windowMinutes,e)})),y=[...g].sort((h,w)=>h.priority-w.priority||h.windowMinutes-w.windowMinutes),E=[[],[]],b=new Map,_=(h,w)=>E[h].every(T=>Math.abs(w-T)>=t);for(let h of y){let w=_(0,h.leftPct)?0:_(1,h.leftPct)?1:null;w!==null?(E[w].push(h.leftPct),b.set(h,{row:w,bare:!1})):b.set(h,h.priority===0?{row:1,bare:!1}:{row:0,bare:!0})}return g.sort((h,w)=>h.windowMinutes-w.windowMinutes).map(h=>({label:h.label,time:h.time,windowMinutes:h.windowMinutes,leftPct:h.leftPct,emphasize:h.emphasize,bare:b.get(h)?.bare??!1,row:b.get(h)?.row??0,align:h.leftPct<=2?"start":h.leftPct>=98?"end":"center"}))}function X(o){let r=o.segments[0];if(!r)return null;let e=f(r.startTime),t=null;if(o.sunsetFadeEnabled&&o.sunsetHour!==null&&o.sunsetFadeOffsetMin){let i=Math.round((o.sunsetHour-o.sunsetFadeOffsetMin/60)*60);t=Math.max(i,960)}else o.fadeIn&&(t=Math.max(e-o.fadeIn/60,960));if(t===null||t>=e)return null;let n=i=>{let s=(Math.round(i)%1440+1440)%1440;return`${String(Math.floor(s/60)).padStart(2,"0")}:${String(s%60).padStart(2,"0")}`},c=o.sunsetFadeEnabled?H(o).color:r.colors[0]??"#888";return{startTime:n(t),endTime:r.startTime,color:c}}function de(o){let r=null;for(let e of o)e.scheduleEndTime!==null&&(!r||f(e.scheduleEndTime)>f(r.scheduleEndTime))&&(r=e);return r}function Le(o,r){let e=de(o),t=o.flatMap(s=>[...s.sunsetHour!==null?[Math.round(s.sunsetHour*60)]:[],...s.segments.map(l=>f(l.startTime))]);if(!e||t.length===0)return null;let n=Math.min(...t),c=f(e.scheduleEndTime),i=S(e,r);return c<=n||i>=c?null:i<n?{until:"on",minutes:n-i,left:1}:{until:"off",minutes:c-i,left:(c-i)/(c-n)}}function Oe({until:o,minutes:r}){let e=Math.max(1,Math.round(r)),t=Math.floor(e/60),n=e%60,c=[t?`${t} hr`:"",n?`${n} min`:""].filter(Boolean).join(" ");return`Lights ${o} in ${c}`}function Ce(o,r){let e=r.length?r:["#7fe9ff"],n=(o?.until==="off"?o.left*100:0)/e.length;return a`<svg class="hud-ring" viewBox="0 0 200 200" aria-hidden="true">
+import{a as _,b as c,c as _e,d,e as Y,f as D,g as T,h as b,j as ke,k as z,l as V}from"./chunk-ZRTW7KL5.js";import{a as m}from"./chunk-JFKSI6I7.js";function Me(i){let[r,e]=i.split(":").map(Number);return r*60+e}function Se(i){return i>=960?i:i+1440}function $e(i){return Se(Math.round(i*60))}function f(i){return Se(Me(i))}var yt=20,_t=10,kt=1.25,$t=20,Et=720,Ee=30;function L(i,r){let e=Math.round(r*60)%1440;if(e>=960)return e;let t=e+1440,n=i.scheduleEndTime!==null?f(i.scheduleEndTime):null;return n!==null&&t<n?t:e}var ie=30;function Mt(i){if(i.scheduleEndTime===null)return null;let r=f(i.scheduleEndTime);return i.verifyOffEnabled?r+ie:r}function Te(i,r){let e=L(i,r),t=i.scheduleEndTime!==null?f(i.scheduleEndTime):null,n=Mt(i);if(t!==null&&n!==null&&e>=n&&i.segments.length>0){let u=Math.min(...i.segments.map(p=>f(p.startTime)));return{startMin:u,spanMin:Math.max(t-u,Ee)}}let a=Math.max(n!==null?n+yt-e:Et,Ee),o={startMin:e,spanMin:a},l=J(i)?.startTime??i.segments[0]?.startTime;if(l!==void 0){let u=f(l)-$t,p=(u-e)/a*100,g=_t+kt*((u-e)/60);u>e&&p>g&&(o.breakMin=u,o.breakPct=g)}return o}function oe(i,r){let e=r.startMin+r.spanMin,t;return r.breakMin!==void 0&&r.breakPct!==void 0?t=i<=r.breakMin?(i-r.startMin)/(r.breakMin-r.startMin)*r.breakPct:r.breakPct+(i-r.breakMin)/(e-r.breakMin)*(100-r.breakPct):t=(i-r.startMin)/r.spanMin*100,Math.max(0,Math.min(100,t))}function Q(i,r,e){let t=oe(f(i),e),n=oe(f(r),e);return{leftPct:t,widthPct:Math.max(0,n-t)}}var re=!1;function U(i){let r=i?.time_format;if(r==="12")return!0;if(r==="24")return!1;let e=r==="system"?void 0:i?.language;try{return new Intl.DateTimeFormat(e,{hour:"numeric"}).resolvedOptions().hour12??!1}catch{return!1}}function j(i){re=i}function q(){return re}function O(i){let r=/^(\d{1,2}):(\d{2})$/.exec(i);if(!re||!r)return i;let e=Number(r[1])%24,t=e<12?"AM":"PM";return`${e%12===0?12:e%12}:${r[2]} ${t}`}function N(i,r){return`${O(i)}\u2013${O(r)}`}function B(i){let r=Math.round(i*60)%1440,e=Math.floor(r/60),t=r%60;return`${String(e).padStart(2,"0")}:${String(t).padStart(2,"0")}`}function ae(i,r){if(r===null)return null;let e=f(r)-i;if(e<=0)return null;let t=Math.floor(e/60),n=e%60;return t>0?`${t}h ${n}m`:`${n}m`}function se(i,r){let e=((Me(i)+r)%1440+1440)%1440,t=Math.floor(e/60),n=e%60;return`${String(t).padStart(2,"0")}:${String(n).padStart(2,"0")}`}function X(i){if(i<=0)return"0 sec";let r=Math.floor(i/60),e=i%60;return r>0?`${r} min${e>0?` ${e} sec`:""}`:`${e} sec`}function ce(i){if(i.warmwhiteTime===null)return null;let r=i.warmwhiteTime;for(let e of i.segments)e.isCustom&&f(e.endTime)>f(r)&&(r=e.endTime);return r}function le(i){let r=Math.min(Math.max(i,1e3),4e4)/100,e=r<=66?255:329.698727446*Math.pow(r-60,-.1332047592),t=r<=66?99.4708025861*Math.log(r)-161.1195681661:288.1221695283*Math.pow(r-60,-.0755148492),n=r>=66?255:r<=19?0:138.5177312231*Math.log(r-10)-305.0447927307,a=o=>Math.round(Math.min(Math.max(o,0),255)).toString(16).padStart(2,"0");return`#${a(e)}${a(t)}${a(n)}`.toUpperCase()}var St=2700;function F(i){let r=i.warmwhiteKelvin??St,e=i.warmwhiteBrightness??100,t=e<100?`Warm White (${r}K, ${e}%)`:`Warm White (${r}K)`;return{color:le(r),label:t}}function de(i){let r=ce(i);return!i.warmwhiteEnabled||r===null||i.scheduleEndTime===null||f(r)>=f(i.scheduleEndTime)?null:{startTime:r,endTime:i.scheduleEndTime}}function Le(i,r,e,t=9){let n=L(i,r),a=[],o=i.segments.reduce((h,w)=>!h||f(w.endTime)>f(h.endTime)?w:h,void 0);if(o){let h=f(o.endTime),w=i.scheduleEndTime!==null?f(i.scheduleEndTime):null;w!==null&&h<w?(a.push({label:"WARM",time:o.endTime,windowMinutes:h,emphasize:!1,priority:0}),a.push({label:"OFF",time:i.scheduleEndTime,windowMinutes:w,emphasize:!0,priority:0})):a.push({label:"OFF",time:o.endTime,windowMinutes:h,emphasize:!0,priority:0})}i.verifyOffEnabled&&i.scheduleEndTime!==null&&a.push({label:"CHECK",time:se(i.scheduleEndTime,ie),windowMinutes:f(i.scheduleEndTime)+ie,emphasize:!1,priority:2});let s=J(i);if(s){let h=f(s.startTime);h>n&&a.push({label:"FADE",time:s.startTime,windowMinutes:h,emphasize:!1,priority:2})}if(a.push({label:"NOW",time:B(r),windowMinutes:n,emphasize:!1,priority:1}),i.sunsetHour!==null){let h=$e(i.sunsetHour);h>n&&a.push({label:"SUNSET",time:B(i.sunsetHour),windowMinutes:h,emphasize:!1,priority:2})}let l=i.segments[0];if(l){let h=f(l.startTime),w=i.sunsetHour!==null&&Math.abs(h-$e(i.sunsetHour))<=1;h>n&&!w&&a.push({label:"COLORS",time:l.startTime,windowMinutes:h,emphasize:!1,priority:2})}let u=e.startMin+e.spanMin,g=a.filter(h=>h.windowMinutes>=e.startMin&&h.windowMinutes<=u).map(h=>({...h,leftPct:oe(h.windowMinutes,e)})),y=[...g].sort((h,w)=>h.priority-w.priority||h.windowMinutes-w.windowMinutes),k=[[],[]],x=new Map,$=(h,w)=>k[h].every(C=>Math.abs(w-C)>=t);for(let h of y){let w=$(0,h.leftPct)?0:$(1,h.leftPct)?1:null;w!==null?(k[w].push(h.leftPct),x.set(h,{row:w,bare:!1})):x.set(h,h.priority===0?{row:1,bare:!1}:{row:0,bare:!0})}return g.sort((h,w)=>h.windowMinutes-w.windowMinutes).map(h=>({label:h.label,time:h.time,windowMinutes:h.windowMinutes,leftPct:h.leftPct,emphasize:h.emphasize,bare:x.get(h)?.bare??!1,row:x.get(h)?.row??0,align:h.leftPct<=2?"start":h.leftPct>=98?"end":"center"}))}function J(i){let r=i.segments[0];if(!r)return null;let e=f(r.startTime),t=null;if(i.sunsetFadeEnabled&&i.sunsetHour!==null&&i.sunsetFadeOffsetMin){let o=Math.round((i.sunsetHour-i.sunsetFadeOffsetMin/60)*60);t=Math.max(o,960)}else i.fadeIn&&(t=Math.max(e-i.fadeIn/60,960));if(t===null||t>=e)return null;let n=o=>{let s=(Math.round(o)%1440+1440)%1440;return`${String(Math.floor(s/60)).padStart(2,"0")}:${String(s%60).padStart(2,"0")}`},a=i.sunsetFadeEnabled?F(i).color:r.colors[0]??"#888";return{startTime:n(t),endTime:r.startTime,color:a}}function pe(i){let r=null;for(let e of i)e.scheduleEndTime!==null&&(!r||f(e.scheduleEndTime)>f(r.scheduleEndTime))&&(r=e);return r}function Ie(i,r){let e=pe(i),t=i.flatMap(s=>[...s.sunsetHour!==null?[Math.round(s.sunsetHour*60)]:[],...s.segments.map(l=>f(l.startTime))]);if(!e||t.length===0)return null;let n=Math.min(...t),a=f(e.scheduleEndTime),o=L(e,r);return a<=n||o>=a?null:o<n?{until:"on",minutes:n-o,left:1}:{until:"off",minutes:a-o,left:(a-o)/(a-n)}}function Ae({until:i,minutes:r}){let e=Math.max(1,Math.round(r)),t=Math.floor(e/60),n=e%60,a=[t?`${t} hr`:"",n?`${n} min`:""].filter(Boolean).join(" ");return`Lights ${i} in ${a}`}function ze(i,r){let e=r.length?r:["#7fe9ff"],n=(i?.until==="off"?i.left*100:0)/e.length;return c`<svg class="hud-ring" viewBox="0 0 200 200" aria-hidden="true">
     <circle class="ticks" cx="100" cy="100" r="95" pathLength="360"></circle>
     <circle class="arcs" cx="100" cy="100" r="88" pathLength="360"></circle>
     <circle class="track" cx="100" cy="100" r="79"></circle>
-    ${e.map((c,i)=>n>0?xe`<circle class="left" cx="100" cy="100" r="79" pathLength="100" stroke=${c}
-            stroke-dasharray="${Math.max(n-.8,.2)} 100" stroke-dashoffset=${-i*n}></circle>`:d)}
-  </svg>`}var Se=10;function Ie(o,r){if(o?.until!=="off")return d;let e=r.length?r:["#ffd75e"],t=Math.max(1,Math.ceil(o.left*Se));return a`<div class="hud-bar" aria-hidden="true">
-    ${Array.from({length:Se},(n,c)=>a`<span style=${c<t?`background: ${e[c%e.length]}`:""}></span>`)}
-  </div>`}var Te=6;function Ae(o,r,e){let t=c=>{if(c.overrideSource==="force_white")return"White";let i=r(c);return i==="on"?"On":i==="off"?"Off":"Not answering"},n=o.lights.length-Te;return a`<div class="hud-box hud-lights">
-    ${o.lights.slice(0,Te).map(c=>a`<div class="hud-light">${e(c)}<span class="name">${c.lightName}</span><b>${t(c)}</b></div>`)}
-    ${n>0?a`<div class="hud-light more">and ${n} more</div>`:d}
-  </div>`}var De=$`
+    ${e.map((a,o)=>n>0?_e`<circle class="left" cx="100" cy="100" r="79" pathLength="100" stroke=${a}
+            stroke-dasharray="${Math.max(n-.8,.2)} 100" stroke-dashoffset=${-o*n}></circle>`:d)}
+  </svg>`}var Oe=10;function De(i,r){if(i?.until!=="off")return d;let e=r.length?r:["#ffd75e"],t=Math.max(1,Math.ceil(i.left*Oe));return c`<div class="hud-bar" aria-hidden="true">
+    ${Array.from({length:Oe},(n,a)=>c`<span style=${a<t?`background: ${e[a%e.length]}`:""}></span>`)}
+  </div>`}var Ce=6;function Ne(i,r,e){let t=a=>{if(a.overrideSource==="force_white")return"White";let o=r(a);return o==="on"?"On":o==="off"?"Off":"Not answering"},n=i.lights.length-Ce;return c`<div class="hud-box hud-lights">
+    ${i.lights.slice(0,Ce).map(a=>c`<div class="hud-light">${e(a)}<span class="name">${a.lightName}</span><b>${t(a)}</b></div>`)}
+    ${n>0?c`<div class="hud-light more">and ${n} more</div>`:d}
+  </div>`}var Re=_`
   .tn.hud {
     --hud: #7fe9ff;
     --hud-soft: rgba(127, 233, 255, 0.28);
-    container-type: inline-size;
     display: block;
     padding: 0;
     font-family: Bahnschrift, "DIN Alternate", "Roboto Condensed", "Segoe UI", Roboto, sans-serif;
@@ -37,7 +36,7 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
     bottom: 0;
     height: 75%;
     overflow: hidden;
-    transform: perspective(500px) rotateX(66deg);
+    transform: perspective(calc(500 * var(--px))) rotateX(66deg);
     transform-origin: 50% 100%;
     -webkit-mask-image: linear-gradient(transparent 5%, #000 70%);
     mask-image: linear-gradient(transparent 5%, #000 70%);
@@ -47,43 +46,43 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
   .hud-floor::before {
     content: "";
     position: absolute;
-    inset: -64px 0 0;
+    inset: calc(-64 * var(--px)) 0 0;
     background:
-      linear-gradient(var(--hud-soft) 2px, transparent 2px) 0 0 / 64px 64px,
-      linear-gradient(90deg, var(--hud-soft) 2px, transparent 2px) 50% 0 / 64px 64px;
+      linear-gradient(var(--hud-soft) calc(2 * var(--px)), transparent calc(2 * var(--px))) 0 0 / calc(64 * var(--px)) calc(64 * var(--px)),
+      linear-gradient(90deg, var(--hud-soft) calc(2 * var(--px)), transparent calc(2 * var(--px))) 50% 0 / calc(64 * var(--px)) calc(64 * var(--px));
   }
 
   @keyframes hud-floor {
     to {
-      transform: translateY(64px);
+      transform: translateY(calc(64 * var(--px)));
     }
   }
 
   /* Visor: four corners and a soft dark edge. */
   .tn.hud > .hud-visor {
     position: absolute;
-    inset: 10px;
+    inset: calc(10 * var(--px));
     pointer-events: none;
     --c: var(--hud);
     background:
-      linear-gradient(var(--c), var(--c)) 0 0 / 46px 2px,
-      linear-gradient(var(--c), var(--c)) 0 0 / 2px 46px,
-      linear-gradient(var(--c), var(--c)) 100% 0 / 46px 2px,
-      linear-gradient(var(--c), var(--c)) 100% 0 / 2px 46px,
-      linear-gradient(var(--c), var(--c)) 0 100% / 46px 2px,
-      linear-gradient(var(--c), var(--c)) 0 100% / 2px 46px,
-      linear-gradient(var(--c), var(--c)) 100% 100% / 46px 2px,
-      linear-gradient(var(--c), var(--c)) 100% 100% / 2px 46px;
+      linear-gradient(var(--c), var(--c)) 0 0 / calc(46 * var(--px)) calc(2 * var(--px)),
+      linear-gradient(var(--c), var(--c)) 0 0 / calc(2 * var(--px)) calc(46 * var(--px)),
+      linear-gradient(var(--c), var(--c)) 100% 0 / calc(46 * var(--px)) calc(2 * var(--px)),
+      linear-gradient(var(--c), var(--c)) 100% 0 / calc(2 * var(--px)) calc(46 * var(--px)),
+      linear-gradient(var(--c), var(--c)) 0 100% / calc(46 * var(--px)) calc(2 * var(--px)),
+      linear-gradient(var(--c), var(--c)) 0 100% / calc(2 * var(--px)) calc(46 * var(--px)),
+      linear-gradient(var(--c), var(--c)) 100% 100% / calc(46 * var(--px)) calc(2 * var(--px)),
+      linear-gradient(var(--c), var(--c)) 100% 100% / calc(2 * var(--px)) calc(46 * var(--px));
     background-repeat: no-repeat;
     opacity: 0.75;
   }
 
   .hud-grid {
     display: grid;
-    gap: 16px;
+    gap: calc(16 * var(--px));
     box-sizing: border-box;
     min-height: inherit;
-    padding: 28px;
+    padding: calc(26 * var(--px));
   }
 
   /* Words and buttons stay in front of falling snow. */
@@ -94,7 +93,8 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
 
   .hud-time {
     position: relative;
-    width: min(100%, 270px);
+    container-type: inline-size;
+    width: min(100%, calc(240 * var(--px)));
     aspect-ratio: 1;
     margin: 0 auto;
   }
@@ -134,7 +134,7 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
   .hud-ring .left {
     stroke-width: 6;
     transform: rotate(-90deg);
-    filter: drop-shadow(0 0 3px rgba(255, 255, 255, 0.35));
+    filter: drop-shadow(0 0 calc(3 * var(--px)) rgba(255, 255, 255, 0.35));
   }
 
   @keyframes hud-spin {
@@ -151,11 +151,11 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
     align-items: center;
     justify-content: center;
     text-align: center;
-    text-shadow: 0 0 18px var(--hud-soft);
+    text-shadow: 0 0 calc(18 * var(--px)) var(--hud-soft);
   }
 
   .hud-clock .time {
-    font-size: 62px;
+    font-size: 23cqw;
     font-weight: 400;
     line-height: 1;
     font-variant-numeric: tabular-nums;
@@ -163,28 +163,28 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
 
   .hud-clock .ampm,
   .hud-clock .date {
-    font-size: 17px;
+    font-size: max(12px, 7cqw);
     color: var(--hud);
   }
 
   .hud-count {
     width: fit-content;
-    margin: 12px auto 0;
-    padding: 6px 14px;
-    font-size: 19px;
+    margin: calc(12 * var(--px)) auto 0;
+    padding: calc(6 * var(--px)) calc(14 * var(--px));
+    font-size: calc(19 * var(--px));
     text-align: center;
     background: rgba(3, 14, 24, 0.78);
   }
 
   .hud-box {
-    padding: 14px 16px;
+    padding: calc(14 * var(--px)) calc(16 * var(--px));
     background: rgba(3, 14, 24, 0.72);
-    border: 1px solid var(--hud-soft);
-    clip-path: polygon(0 0, calc(100% - 16px) 0, 100% 16px, 100% 100%, 16px 100%, 0 calc(100% - 16px));
+    border: calc(1 * var(--px)) solid var(--hud-soft);
+    clip-path: polygon(0 0, calc(100% - calc(16 * var(--px))) 0, 100% calc(16 * var(--px)), 100% 100%, calc(16 * var(--px)) 100%, 0 calc(100% - calc(16 * var(--px))));
   }
 
   .hud-event {
-    border-left: 3px solid var(--hud);
+    border-left: calc(3 * var(--px)) solid var(--hud);
   }
 
   .hud .tn-event {
@@ -193,12 +193,12 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
   }
 
   .hud .tn-label {
-    font-size: 17px;
+    font-size: calc(17 * var(--px));
     color: var(--hud);
   }
 
   .hud .tn-title {
-    font-size: clamp(28px, 3.4vw, 44px);
+    font-size: calc(34 * var(--px));
     overflow-wrap: anywhere;
   }
 
@@ -212,22 +212,22 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
   }
 
   .hud .tn-next {
-    font-size: 17px;
+    font-size: calc(17 * var(--px));
     line-height: 1.5;
   }
 
   .hud-light {
     display: flex;
     align-items: center;
-    gap: 10px;
-    padding: 5px 0;
-    font-size: 17px;
+    gap: calc(10 * var(--px));
+    padding: calc(5 * var(--px)) 0;
+    font-size: calc(17 * var(--px));
   }
 
   .hud-light .orb {
     flex: none;
-    width: 20px;
-    height: 20px;
+    width: calc(20 * var(--px));
+    height: calc(20 * var(--px));
     margin: 0;
   }
 
@@ -246,9 +246,16 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
 
   .hud .tn-house {
     position: relative;
+    z-index: 0;
     min-width: 0;
     overflow: hidden;
     --hv-display-radius: 0;
+  }
+
+  .hud .tn-house chromacal-house-view {
+    position: absolute;
+    inset: 0;
+    height: 100%;
   }
 
   .hud-scan {
@@ -264,9 +271,9 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
     left: 0;
     right: 0;
     top: 0;
-    height: 90px;
+    height: calc(90 * var(--px));
     background: linear-gradient(transparent, var(--hud-soft));
-    border-bottom: 1px solid var(--hud);
+    border-bottom: calc(1 * var(--px)) solid var(--hud);
     opacity: 0.35;
   }
 
@@ -285,90 +292,124 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
   }
 
   .hud .tn-white button {
+    min-height: calc(64 * var(--px));
+    font-size: calc(20 * var(--px));
     flex: 1;
     border-radius: 0;
-    clip-path: polygon(0 0, calc(100% - 16px) 0, 100% 16px, 100% 100%, 16px 100%, 0 calc(100% - 16px));
+    clip-path: polygon(0 0, calc(100% - calc(16 * var(--px))) 0, 100% calc(16 * var(--px)), 100% 100%, calc(16 * var(--px)) 100%, 0 calc(100% - calc(16 * var(--px))));
   }
 
-  /* Wide enough for a wall tablet: the house fills the middle, behind. */
-  @container (min-width: 900px) {
-    .hud-grid {
-      grid-template-columns: 290px minmax(0, 1fr) 290px;
-      grid-template-rows: auto 1fr auto;
-      padding: 34px;
-    }
-
-    .hud-left,
-    .hud-right,
-    .hud-mid {
-      position: relative;
-      z-index: 1;
-      display: flex;
-      flex-direction: column;
-      gap: 16px;
-      pointer-events: none;
-    }
-
-    .hud-left > *,
-    .hud-right > *,
-    .hud-mid > * {
-      pointer-events: auto;
-    }
-
-    .hud-left {
-      grid-area: 1 / 1 / 4 / 2;
-      justify-content: space-between;
-    }
-
-    .hud-mid {
-      grid-area: 1 / 2 / 2 / 3;
-    }
-
-    .hud-right {
-      grid-area: 1 / 3 / 4 / 4;
-    }
-
-    .hud-right .tn-white {
-      flex-direction: column;
-      margin-top: auto;
-    }
-
-    .hud-right .tn-white button {
-      flex: none;
-      min-height: 76px;
-    }
-
-    .hud .tn-house {
-      grid-area: 1 / 1 / 4 / 4;
-      margin: 0 190px;
-      --header-height: calc(var(--tn-header) + 68px);
-    }
+  /* A landscape screen: the house fills it, with everything else around it. */
+  .hud.wide .hud-grid {
+    grid-template-columns: calc(250 * var(--px)) minmax(0, 1fr) calc(250 * var(--px));
+    grid-template-rows: auto 1fr auto;
+    min-height: max(calc(560 * var(--px)), var(--full, calc(0 * var(--px))));
   }
 
-  /* On a phone the order is: clock, holiday, alerts, house, lights, white. */
-  @container (max-width: 899px) {
-    .hud-left,
-    .hud-right {
-      display: contents;
-    }
+  .hud.wide .hud-left,
+  .hud.wide .hud-right,
+  .hud.wide .hud-mid {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    gap: calc(14 * var(--px));
+    pointer-events: none;
+  }
 
-    .hud-dial { order: 1; }
-    .hud-event { order: 2; }
-    .hud-mid { order: 3; }
-    .hud-grid .tn-white { order: 4; }
-    .hud-grid .tn-house { order: 5; }
-    .hud-lights { order: 6; }
-    .hud-next { order: 7; }
+  .hud.wide .hud-left > *,
+  .hud.wide .hud-right > *,
+  .hud.wide .hud-mid > * {
+    pointer-events: auto;
+  }
 
-    .hud-grid {
-      grid-template-columns: minmax(0, 1fr);
-      padding: 22px;
-    }
+  .hud.wide .hud-left {
+    grid-area: 1 / 1 / 4 / 2;
+  }
 
-    .hud-mid:empty {
-      display: none;
-    }
+  .hud.wide .hud-lights {
+    margin-top: auto;
+  }
 
+  .hud.wide .hud-mid {
+    grid-area: 1 / 2 / 2 / 3;
+  }
+
+  .hud.wide .hud-right {
+    grid-area: 1 / 3 / 4 / 4;
+  }
+
+  .hud.wide .hud-right .tn-white {
+    flex-direction: column;
+    margin-top: auto;
+  }
+
+  .hud.wide .hud-right .tn-white button {
+    flex: none;
+    min-height: calc(76 * var(--px));
+  }
+
+  .hud.wide .tn-house {
+    grid-area: 1 / 1 / 4 / 4;
+    margin: 0 calc(150 * var(--px));
+  }
+
+  /* A phone, a narrow column or a tablet stood upright: clock and holiday
+   * side by side, then the house as big as it fits. */
+  .hud:not(.wide) .hud-left,
+  .hud:not(.wide) .hud-right {
+    display: contents;
+  }
+
+  .hud:not(.wide) .hud-grid {
+    grid-template-columns: minmax(0, 6fr) minmax(0, 7fr);
+    align-content: start;
+    gap: calc(12 * var(--px));
+    padding: calc(20 * var(--px));
+  }
+
+  .hud:not(.wide) .hud-grid > *,
+  .hud:not(.wide) .hud-grid > div > * {
+    grid-column: 1 / -1;
+  }
+
+  .hud:not(.wide) .hud-grid .hud-dial {
+    grid-area: 1 / 1 / 2 / 2;
+    align-self: center;
+  }
+
+  .hud:not(.wide) .hud-grid .hud-event {
+    grid-area: 1 / 2 / 2 / 3;
+    align-self: center;
+  }
+
+  .hud:not(.wide) .hud-mid { order: 1; }
+  .hud:not(.wide) .tn-house { order: 2; }
+  .hud:not(.wide) .tn-white { order: 3; }
+  .hud:not(.wide) .hud-lights { order: 4; }
+  .hud:not(.wide) .hud-next { order: 5; }
+  .hud:not(.wide) .tn-emergency { order: 6; }
+
+  .hud:not(.wide) .tn-house {
+    aspect-ratio: 3 / 2;
+    margin: 0 calc(-14 * var(--px));
+  }
+
+  .hud:not(.wide) .tn-house.flat {
+    aspect-ratio: 16 / 9;
+  }
+
+  .hud:not(.wide) .hud-count {
+    font-size: calc(14 * var(--px));
+    padding: calc(4 * var(--px)) calc(6 * var(--px));
+  }
+
+  .hud:not(.wide) .tn-title {
+    font-size: calc(26 * var(--px));
+  }
+
+  .hud:not(.wide) .hud-mid:empty {
+    display: none;
   }
 
   /* Only when movement is wanted, and not while dimmed for the night. */
@@ -388,9 +429,9 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
     display: block;
     animation: hud-scan 11s linear infinite;
   }
-`;var Ne={"Christmas Eve":"snow","Christmas Day":"snow","Advent / Christmas Season":"snow","New Year's Eve":"fireworks","New Year's Day":"fireworks","Independence Day":"fireworks","Canada Day":"fireworks","Valentine's Day":"hearts",Halloween:"bats",Thanksgiving:"leaves","Thanksgiving (Canada)":"leaves","St. Patrick's Day":"clovers","St. Patrick's Day (Ireland)":"clovers","Mardi Gras / Fat Tuesday":"confetti","Carnival / Mardi Gras":"confetti"};function ze(o,r){return o==="off"?null:o!=="auto"?o:r&&Object.keys(Ne).includes(r)?Ne[r]:null}var St={hearts:"\u2665",bats:"\u{1F987}",leaves:"\u{1F342}",clovers:"\u2618"},z=(o,r)=>{let e=Math.sin((o+1)*127.1+r*311.7)*43758.5453;return e-Math.floor(e)};function Re(o,r){if(!o)return d;let e=r.length?r:["#ffffff"];return a`<div class="tn-fx ${o}" aria-hidden="true">
-    ${Array.from({length:o==="fireworks"?6:o==="bats"?7:o==="snow"?40:18},(n,c)=>{let i=o==="fireworks"?4+z(c,3)*3:11+z(c,3)*13,s=[`left: ${Math.round(z(c,1)*100)}%`,`top: ${o==="fireworks"?12+Math.round(z(c,2)*40):o==="bats"?6+Math.round(z(c,2)*45):0}%`,`--size: ${(.6+z(c,4)*.8).toFixed(2)}`,`animation-duration: ${i.toFixed(1)}s`,`animation-delay: -${(z(c,5)*i).toFixed(1)}s`,...o==="fireworks"||o==="confetti"?[`color: ${e[c%e.length]}`]:[]].join("; ");return a`<i style=${s}>${St[o]??d}</i>`})}
-  </div>`}var He=$`
+`;var He={"Christmas Eve":"snow","Christmas Day":"snow","Advent / Christmas Season":"snow","New Year's Eve":"fireworks","New Year's Day":"fireworks","Independence Day":"fireworks","Canada Day":"fireworks","Valentine's Day":"hearts",Halloween:"bats",Thanksgiving:"leaves","Thanksgiving (Canada)":"leaves","St. Patrick's Day":"clovers","St. Patrick's Day (Ireland)":"clovers","Mardi Gras / Fat Tuesday":"confetti","Carnival / Mardi Gras":"confetti"};function ue(i,r){return i==="off"?null:i!=="auto"?i:r&&Object.keys(He).includes(r)?He[r]:null}var Tt={hearts:"\u2665",bats:"\u{1F987}",leaves:"\u{1F342}",clovers:"\u2618"},R=(i,r)=>{let e=Math.sin((i+1)*127.1+r*311.7)*43758.5453;return e-Math.floor(e)};function Fe(i,r){if(!i)return d;let e=r.length?r:["#ffffff"];return c`<div class="tn-fx ${i}" aria-hidden="true">
+    ${Array.from({length:i==="fireworks"?6:i==="bats"?7:i==="snow"?40:18},(n,a)=>{let o=i==="fireworks"?4+R(a,3)*3:11+R(a,3)*13,s=[`left: ${Math.round(R(a,1)*100)}%`,`top: ${i==="fireworks"?12+Math.round(R(a,2)*40):i==="bats"?6+Math.round(R(a,2)*45):0}%`,`--size: ${(.6+R(a,4)*.8).toFixed(2)}`,`animation-duration: ${o.toFixed(1)}s`,`animation-delay: -${(R(a,5)*o).toFixed(1)}s`,...i==="fireworks"||i==="confetti"?[`color: ${e[a%e.length]}`]:[]].join("; ");return c`<i style=${s}>${Tt[i]??d}</i>`})}
+  </div>`}var We=_`
   /* Between the house and the words, and never in the way of a tap. */
   .tn-fx {
     position: absolute;
@@ -513,7 +554,7 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
       opacity: 0;
     }
   }
-`;var Fe=$`
+`;var Pe=_`
   /* ── Retro 8-bit ── */
   .tn.hud.retro {
     --hud: #ffd75e;
@@ -530,7 +571,6 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
   .retro .hud-floor,
   .retro .hud-visor,
   .retro .hud-ring,
-  .retro .hud-scan,
   .tn.hud.retro .tn-glow {
     display: none;
   }
@@ -542,16 +582,16 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
   .retro:not(.day) > .hud-stars {
     display: block;
     position: absolute;
-    top: 24px;
-    left: 24px;
-    width: 4px;
-    height: 4px;
+    top: calc(24 * var(--px));
+    left: calc(24 * var(--px));
+    width: calc(4 * var(--px));
+    height: calc(4 * var(--px));
     color: #fff;
     background: currentColor;
     box-shadow:
-      90px 60px, 210px 24px, 340px 110px, 420px 40px, 520px 84px, 610px 20px, 700px 130px, 790px 52px, 880px 96px,
-      960px 30px, 1050px 120px, 1130px 64px, 1240px 18px, 1330px 100px, 1420px 44px, 1560px 90px, 1700px 30px,
-      60px 180px, 300px 200px, 560px 190px, 840px 210px, 1100px 200px, 1380px 190px, 1640px 210px;
+      calc(90 * var(--px)) calc(60 * var(--px)), calc(210 * var(--px)) calc(24 * var(--px)), calc(340 * var(--px)) calc(110 * var(--px)), calc(420 * var(--px)) calc(40 * var(--px)), calc(520 * var(--px)) calc(84 * var(--px)), calc(610 * var(--px)) calc(20 * var(--px)), calc(700 * var(--px)) calc(130 * var(--px)), calc(790 * var(--px)) calc(52 * var(--px)), calc(880 * var(--px)) calc(96 * var(--px)),
+      calc(960 * var(--px)) calc(30 * var(--px)), calc(1050 * var(--px)) calc(120 * var(--px)), calc(1130 * var(--px)) calc(64 * var(--px)), calc(1240 * var(--px)) calc(18 * var(--px)), calc(1330 * var(--px)) calc(100 * var(--px)), calc(1420 * var(--px)) calc(44 * var(--px)), calc(1560 * var(--px)) calc(90 * var(--px)), calc(1700 * var(--px)) calc(30 * var(--px)),
+      calc(60 * var(--px)) calc(180 * var(--px)), calc(300 * var(--px)) calc(200 * var(--px)), calc(560 * var(--px)) calc(190 * var(--px)), calc(840 * var(--px)) calc(210 * var(--px)), calc(1100 * var(--px)) calc(200 * var(--px)), calc(1380 * var(--px)) calc(190 * var(--px)), calc(1640 * var(--px)) calc(210 * var(--px));
   }
 
   .retro.moving > .hud-stars {
@@ -566,14 +606,15 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
 
   .retro .hud-box,
   .retro .hud-dial {
-    padding: 14px 16px;
+    padding: calc(14 * var(--px)) calc(16 * var(--px));
     background: #10163c;
-    border: 4px solid #fff;
-    box-shadow: 0 0 0 4px #10163c;
+    border: calc(4 * var(--px)) solid #fff;
+    box-shadow: 0 0 0 calc(4 * var(--px)) #10163c;
     clip-path: none;
   }
 
   .retro .hud-time {
+    container-type: normal;
     width: auto;
     aspect-ratio: auto;
   }
@@ -584,15 +625,20 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
   }
 
   .retro .hud-clock .time {
-    font-size: 54px;
+    font-size: calc(46 * var(--px));
     font-weight: 700;
-    letter-spacing: -2px;
+    letter-spacing: calc(-2 * var(--px));
   }
 
-  .retro .hud-count {
-    margin-top: 10px;
+  .retro .hud-clock .ampm,
+  .retro .hud-clock .date {
+    font-size: calc(16 * var(--px));
+  }
+
+  .retro .hud-dial .hud-count {
+    margin-top: calc(10 * var(--px));
     padding: 0;
-    font-size: 16px;
+    font-size: calc(15 * var(--px));
     background: none;
   }
 
@@ -602,15 +648,15 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
 
   .retro .hud-bar {
     display: flex;
-    gap: 4px;
-    margin-top: 12px;
-    padding: 4px;
-    border: 3px solid #fff;
+    gap: calc(4 * var(--px));
+    margin-top: calc(12 * var(--px));
+    padding: calc(4 * var(--px));
+    border: calc(3 * var(--px)) solid #fff;
   }
 
   .hud-bar span {
     flex: 1;
-    height: 14px;
+    height: calc(14 * var(--px));
   }
 
   .retro .hud-light .orb {
@@ -619,31 +665,31 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
   }
 
   .retro .tn-title {
-    font-size: clamp(24px, 2.6vw, 34px);
+    font-size: calc(28 * var(--px));
   }
 
   .retro .tn-colors span {
-    width: 24px;
-    height: 24px;
+    width: calc(24 * var(--px));
+    height: calc(24 * var(--px));
     transform: none;
   }
 
   .retro .tn-white button {
     font-weight: 700;
-    border: 4px solid #1a1206;
-    box-shadow: 0 0 0 4px #ffe2b8;
+    border: calc(4 * var(--px)) solid #1a1206;
+    box-shadow: 0 0 0 calc(4 * var(--px)) #ffe2b8;
     clip-path: none;
   }
 
   .retro .tn-white button.on {
     border-color: #ffe2b8;
-    box-shadow: 0 0 0 4px #10163c;
+    box-shadow: 0 0 0 calc(4 * var(--px)) #10163c;
     background: #10163c;
   }
 
   .retro .tn-white {
-    padding: 4px;
-    gap: 16px;
+    padding: calc(4 * var(--px));
+    gap: calc(16 * var(--px));
   }
 
   /* ── Big clock ── */
@@ -659,22 +705,29 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
     display: none;
   }
 
-  .clock .hud-grid {
+  .hud.clock .hud-grid {
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: clamp(8px, 2.6vh, 28px);
-    padding-block: 16px;
+    gap: calc(18 * var(--px));
+    padding-block: calc(16 * var(--px));
     text-align: center;
   }
 
-  .clock .hud-left,
-  .clock .hud-right {
+  .clock .hud-mid { order: 1; }
+  .clock .hud-event { order: 2; }
+  .clock .hud-next { order: 3; }
+  .clock .tn-white { order: 4; }
+  .clock .tn-emergency { order: 5; }
+
+  .hud.clock .hud-left,
+  .hud.clock .hud-right {
     display: contents;
   }
 
   .clock .hud-time {
+    container-type: normal;
     width: auto;
     aspect-ratio: auto;
   }
@@ -684,20 +737,29 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
   }
 
   .clock .hud-clock .time {
-    font-size: clamp(72px, min(25cqw, 30vh), 330px);
+    font-size: calc(120 * var(--px));
     font-weight: 300;
     line-height: 0.95;
   }
 
   .clock .hud-clock .ampm,
   .clock .hud-clock .date {
-    font-size: clamp(18px, min(3.2cqw, 4vh), 38px);
+    font-size: calc(26 * var(--px));
   }
 
   .clock .hud-count {
-    margin-top: 6px;
+    margin-top: calc(6 * var(--px));
     background: none;
-    font-size: clamp(17px, min(2.4cqw, 3.4vh), 28px);
+    font-size: calc(22 * var(--px));
+  }
+
+  .clock.wide .hud-clock .time {
+    font-size: calc(230 * var(--px));
+  }
+
+  .clock.wide .hud-clock .ampm,
+  .clock.wide .hud-clock .date {
+    font-size: calc(34 * var(--px));
   }
 
   .clock .hud-box {
@@ -716,35 +778,35 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
   }
 
   .clock .tn-colors span {
-    width: 60px;
-    border-radius: 5px;
+    width: calc(60 * var(--px));
+    border-radius: calc(5 * var(--px));
     transform: none;
   }
 
-  .clock .hud-grid .tn-white {
+  .hud.clock .hud-grid .tn-white {
     flex-direction: row;
-    width: min(100%, 560px);
+    width: min(100%, calc(560 * var(--px)));
     margin: 0;
   }
 
-  .clock .tn-white button {
+  .hud.clock .hud-grid .tn-white button {
     flex: 1;
-    min-height: 76px;
-    border-radius: 16px;
+    min-height: calc(76 * var(--px));
+    border-radius: calc(16 * var(--px));
     clip-path: none;
   }
 
   .clock .hud-mid {
-    width: min(100%, 720px);
+    width: min(100%, calc(720 * var(--px)));
     text-align: left;
   }
 
   /* ── Choices that work on every look ── */
-  .hud.flip .hud-left {
+  .hud.wide.flip .hud-left {
     grid-column: 3 / 4;
   }
 
-  .hud.flip .hud-right {
+  .hud.wide.flip .hud-right {
     grid-column: 1 / 2;
   }
 
@@ -765,21 +827,7 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
   .tn.flip:not(.hud) .tn-white {
     margin: 0 auto 0 0;
   }
-
-  .tn.big:not(.hud) .tn-top,
-  .tn.big:not(.hud) .tn-bottom,
-  .hud.big .hud-dial,
-  .hud.big .hud-box,
-  .hud.big .tn-white {
-    zoom: 1.2;
-  }
-
-  @container (min-width: 900px) {
-    .hud.big .hud-grid {
-      grid-template-columns: 340px minmax(0, 1fr) 340px;
-    }
-  }
-`;var We={classic:"Classic",hud:"Sci-Fi HUD",retro:"Retro 8-bit",clock:"Big clock"},Pe={auto:"Follow this device's setting",on:"Always move",off:"Hold still"},Ve={off:"None",auto:"Match the holiday",snow:"Snow",fireworks:"Fireworks",hearts:"Hearts",bats:"Bats",leaves:"Falling leaves",clovers:"Clovers",confetti:"Confetti in tonight's colors"},Be={normal:"Normal",large:"Large"},Ue={house:"The house",countdown:"Countdown to lights off",lights:"List of lights",next:"What's next",colors:"Tonight's color chips",glow:"Glowing background"},Tt={look:"The style's own",tonight:"Tonight's color","#7fe9ff":"Ice blue","#6ee7a0":"Green","#ffc861":"Amber","#ff9d6e":"Orange","#ff8d8d":"Red","#ff9ad5":"Pink","#c3a6ff":"Purple"},je=/^#[0-9a-f]{6}$/i;function J(o,r,e,t){if(r==null||r==="")return t;if(typeof r=="string"&&Object.keys(e).includes(r))return r;throw new Error(`"${o}" must be one of: ${Object.keys(e).join(", ")}.`)}function pe(o){let r=Array.isArray(o.hide)?o.hide:[];return{look:J("look",o.look,We,"classic"),motion:J("motion",o.motion,Pe,"auto"),effect:J("effect",o.effect,Ve,"off"),text:J("text",o.text,Be,"normal"),flip:o.flip===!0,dim:o.dim!==!1,accent:o.accent==="tonight"||typeof o.accent=="string"&&je.test(o.accent)?o.accent:"look",hide:new Set(r.filter(e=>typeof e=="string"&&Object.keys(Ue).includes(e)))}}function qe(o,r){let e=o==="tonight"?r[0]:o;if(!e||!je.test(e))return null;let t=[1,3,5].map(i=>parseInt(e.slice(i,i+2),16)),n=i=>i/255<=.03928?i/255/12.92:((i/255+.055)/1.055)**2.4,c=()=>.2126*n(t[0])+.7152*n(t[1])+.0722*n(t[2]);for(let i=0;i<12&&c()<.3;i++)t=t.map(s=>Math.round(s+(255-s)*.15));return`#${t.map(i=>i.toString(16).padStart(2,"0")).join("")}`}var Ke=o=>Object.entries(o).map(([r,e])=>({value:r,label:e})),j=(o,r,e={})=>({name:o,selector:{select:{mode:"dropdown",options:Ke(r),...e}}}),Ge={look:"Style",accent:"Accent color",effect:"Holiday effect",text:"Text size",hide:"Hide these (Force White always stays)",flip:"Swap the left and right sides",motion:"Movement",dim:"Dim the screen after the lights go off"},Ye=[j("look",We),j("accent",Tt,{custom_value:!0}),j("effect",Ve),j("text",Be),{name:"hide",selector:{select:{mode:"list",multiple:!0,options:Ke(Ue)}}},{name:"flip",selector:{boolean:{}}}],Qe=[j("motion",Pe),{name:"dim",selector:{boolean:{}}}];var Xe="chromacal-effect-favorites",Lt=1,Ot=new Set(["none","off","solid"]);function ue(o,r){let e=o?.states[r]?.attributes.effect_list;return Array.isArray(e)?e.filter(t=>typeof t=="string"&&!Ot.has(t.toLowerCase())):[]}var k=class extends G{constructor(){super(...arguments);this.eventName="";this.lights=[];this.saved={};this._entity="";this._filter="";this._error="";this._draft={};this._favorites=Ct()}get _light(){return this.lights.find(e=>e.entity===this._entity)??this.lights[0]}_choice(e){return e in this._draft?this._draft[e]:this.saved[e]??null}_close(){this.dispatchEvent(new CustomEvent("close"))}async _call(e,t){this._error="";try{return await this.hass.callService("chromacal",e,t),!0}catch(n){return this._error=n?.message??String(n),!1}}async _save(){for(let[e,t]of Object.entries(this._draft)){if(t===(this.saved[e]??null))continue;let n={event_name:this.eventName,light_entity:e};if(t!==null&&(n.effect=t),!await this._call("set_event_effect",n))return}this._close()}async _remove(e){let t={event_name:this.eventName,light_entity:e};await this._call("set_event_effect",t)&&this._close()}_toggleFavorite(e){this._favorites=this._favorites.includes(e)?this._favorites.filter(t=>t!==e):[...this._favorites,e];try{localStorage.setItem(Xe,JSON.stringify(this._favorites))}catch{}}render(){let e=this._light;if(!e)return d;let t=this._choice(e.entity),n=ue(this.hass,e.entity),c=this._filter.trim().toLowerCase(),i=n.filter(p=>p.toLowerCase().includes(c)),s=[...i.filter(p=>this._favorites.includes(p)),...i.filter(p=>!this._favorites.includes(p))],l=t!==null&&!n.includes(t),u=p=>this._draft={...this._draft,[e.entity]:p};return a`
+`;var Ve={classic:"Classic",hud:"Sci-Fi HUD",retro:"Retro 8-bit",clock:"Big clock"},Be={auto:"Follow this device's setting",on:"Always move",off:"Hold still"},Ue={off:"None",auto:"Match the holiday",snow:"Snow",fireworks:"Fireworks",hearts:"Hearts",bats:"Bats",leaves:"Falling leaves",clovers:"Clovers",confetti:"Confetti in tonight's colors"},je={house:"The house",countdown:"Countdown to lights off",lights:"List of lights",next:"What's next",colors:"Tonight's color chips",glow:"Glowing background",emergency:"Emergency Mode button"},Lt={look:"The style's own",tonight:"Tonight's color","#7fe9ff":"Ice blue","#6ee7a0":"Green","#ffc861":"Amber","#ff9d6e":"Orange","#ff8d8d":"Red","#ff9ad5":"Pink","#c3a6ff":"Purple"},qe=/^#[0-9a-f]{6}$/i;function he(i,r,e,t){if(r==null||r==="")return t;if(typeof r=="string"&&Object.keys(e).includes(r))return r;throw new Error(`"${i}" must be one of: ${Object.keys(e).join(", ")}.`)}function me(i){let r=Array.isArray(i.hide)?i.hide:[];return{look:he("look",i.look,Ve,"classic"),motion:he("motion",i.motion,Be,"auto"),effect:he("effect",i.effect,Ue,"off"),size:Math.min(200,Math.max(60,Number(i.size)||100)),flip:i.flip===!0,dim:i.dim!==!1,accent:i.accent==="tonight"||typeof i.accent=="string"&&qe.test(i.accent)?i.accent:"look",hide:new Set(r.filter(e=>typeof e=="string"&&Object.keys(je).includes(e)))}}function Ke(i,r){let e=i==="tonight"?r[0]:i;if(!e||!qe.test(e))return null;let t=[1,3,5].map(o=>parseInt(e.slice(o,o+2),16)),n=o=>o/255<=.03928?o/255/12.92:((o/255+.055)/1.055)**2.4,a=()=>.2126*n(t[0])+.7152*n(t[1])+.0722*n(t[2]);for(let o=0;o<12&&a()<.3;o++)t=t.map(s=>Math.round(s+(255-s)*.15));return`#${t.map(o=>o.toString(16).padStart(2,"0")).join("")}`}var Ge=i=>Object.entries(i).map(([r,e])=>({value:r,label:e})),Z=(i,r,e={})=>({name:i,selector:{select:{mode:"dropdown",options:Ge(r),...e}}}),Ye={look:"Style",accent:"Accent color",effect:"Holiday effect",size:"Size",still:"Lock the house in place (no turning or swaying)",hide:"Hide these (Force White always stays)",flip:"Swap the left and right sides",motion:"Movement",dim:"Dim the screen after the lights go off"},Qe={effect:"Shows behind the house, and only while Movement is on.",size:"Everything fits the screen by itself. This makes it bigger or smaller.",motion:"Sways the house and plays holiday effects. Hold still is easier on a slow tablet."},Xe=[Z("look",Ve),Z("accent",Lt,{custom_value:!0}),Z("effect",Ue),{name:"size",selector:{number:{min:60,max:200,step:5,mode:"slider",unit_of_measurement:"%"}}},{name:"hide",selector:{select:{mode:"list",multiple:!0,options:Ge(je)}}},{name:"flip",selector:{boolean:{}}}],Je=[Z("motion",Be),{name:"dim",selector:{boolean:{}}}];var Ze="chromacal-effect-favorites",Ot=1,Ct=new Set(["none","off","solid"]);function ge(i,r){let e=i?.states[r]?.attributes.effect_list;return Array.isArray(e)?e.filter(t=>typeof t=="string"&&!Ct.has(t.toLowerCase())):[]}var E=class extends Y{constructor(){super(...arguments);this.eventName="";this.lights=[];this.saved={};this._entity="";this._filter="";this._error="";this._draft={};this._favorites=It()}get _light(){return this.lights.find(e=>e.entity===this._entity)??this.lights[0]}_choice(e){return e in this._draft?this._draft[e]:this.saved[e]??null}_close(){this.dispatchEvent(new CustomEvent("close"))}async _call(e,t){this._error="";try{return await this.hass.callService("chromacal",e,t),!0}catch(n){return this._error=n?.message??String(n),!1}}async _save(){for(let[e,t]of Object.entries(this._draft)){if(t===(this.saved[e]??null))continue;let n={event_name:this.eventName,light_entity:e};if(t!==null&&(n.effect=t),!await this._call("set_event_effect",n))return}this._close()}async _remove(e){let t={event_name:this.eventName,light_entity:e};await this._call("set_event_effect",t)&&this._close()}_toggleFavorite(e){this._favorites=this._favorites.includes(e)?this._favorites.filter(t=>t!==e):[...this._favorites,e];try{localStorage.setItem(Ze,JSON.stringify(this._favorites))}catch{}}render(){let e=this._light;if(!e)return d;let t=this._choice(e.entity),n=ge(this.hass,e.entity),a=this._filter.trim().toLowerCase(),o=n.filter(p=>p.toLowerCase().includes(a)),s=[...o.filter(p=>this._favorites.includes(p)),...o.filter(p=>!this._favorites.includes(p))],l=t!==null&&!n.includes(t),u=p=>this._draft={...this._draft,[e.entity]:p};return c`
       <div class="overlay" @click=${this._close}>
         <div
           class="dialog"
@@ -791,19 +839,19 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
           <h3>Light effect</h3>
           <p class="muted">${this.eventName}: run one of the light's own effects instead of the colors.</p>
 
-          ${this.lights.length>1?a`<label>Light
+          ${this.lights.length>1?c`<label>Light
                 <select
                   @change=${p=>{this._entity=p.target.value,this._filter=""}}
                 >
-                  ${this.lights.map(p=>a`<option value=${p.entity} ?selected=${p===e}>${p.name}</option>`)}
+                  ${this.lights.map(p=>c`<option value=${p.entity} ?selected=${p===e}>${p.name}</option>`)}
                 </select>
-              </label>`:a`<p class="light">${e.name}</p>`}
+              </label>`:c`<p class="light">${e.name}</p>`}
 
-          ${this.saved[e.entity]?a`<div class="saved">
+          ${this.saved[e.entity]?c`<div class="saved">
                 <span>✨ Now set to <strong>${this.saved[e.entity]}</strong></span>
                 <button @click=${()=>this._remove(e.entity)}>Remove effect</button>
               </div>`:d}
-          ${l?a`<p class="note" role="status">
+          ${l?c`<p class="note" role="status">
                 “${t}” isn't on this light right now, so the event's colors will show instead.
               </p>`:d}
           <input
@@ -818,7 +866,7 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
             <button class="row colors" role="radio" aria-checked=${t===null} @click=${()=>u(null)}>
               🎨 Use the event's colors
             </button>
-            ${s.map(p=>{let g=this._favorites.includes(p);return a`<div class="item">
+            ${s.map(p=>{let g=this._favorites.includes(p);return c`<div class="item">
                 <button class="row" role="radio" aria-checked=${t===p} @click=${()=>u(p)}>
                   ${p}
                 </button>
@@ -832,18 +880,18 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
                   ${g?"\u2605":"\u2606"}
                 </button>
               </div>`})}
-            ${s.length===0?a`<p class="muted">No effects match.</p>`:d}
+            ${s.length===0?c`<p class="muted">No effects match.</p>`:d}
           </div>
 
-          ${this._error?a`<p class="error" role="alert">${this._error}</p>`:d}
+          ${this._error?c`<p class="error" role="alert">${this._error}</p>`:d}
 
           <div class="actions">
-            ${e.trying?a`<button @click=${()=>this._call("resume_light",{light_entity:e.entity})}>
+            ${e.trying?c`<button @click=${()=>this._call("resume_light",{light_entity:e.entity})}>
                   ⏹️ Stop
-                </button>`:a`<button
+                </button>`:c`<button
                   ?disabled=${t===null||l}
                   title="Plays it on the light for a minute, then goes back to the schedule"
-                  @click=${()=>this._call("play_effect",{light_entity:e.entity,effect:t,duration_minutes:Lt})}
+                  @click=${()=>this._call("play_effect",{light_entity:e.entity,effect:t,duration_minutes:Ot})}
                 >
                   ▶️ Try it (1 min)
                 </button>`}
@@ -854,7 +902,7 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
           </div>
         </div>
       </div>
-    `}};k.styles=$`
+    `}};E.styles=_`
     .overlay {
       position: fixed;
       inset: 0;
@@ -982,7 +1030,7 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
       color: var(--cc-on-accent, var(--cc-s1));
       border-color: var(--cc-accent);
     }
-  `,m([O({attribute:!1})],k.prototype,"hass",2),m([O()],k.prototype,"eventName",2),m([O({attribute:!1})],k.prototype,"lights",2),m([O({attribute:!1})],k.prototype,"saved",2),m([x()],k.prototype,"_entity",2),m([x()],k.prototype,"_filter",2),m([x()],k.prototype,"_error",2),m([x()],k.prototype,"_draft",2),m([x()],k.prototype,"_favorites",2),k=m([D("chromacal-effect-picker")],k);function Ct(){try{let o=JSON.parse(localStorage.getItem(Xe)??"[]");return Array.isArray(o)?o.filter(r=>typeof r=="string"):[]}catch{return[]}}var Je=2e4;function Z(o,r){if(o.sunsetHour===null||o.scheduleEndTime===null)return!1;let e=S(o,r),t=[o.sunsetHour*60,...o.segments.map(n=>f(n.startTime))];return e<Math.min(...t)||e>=f(o.scheduleEndTime)}function Ze(o,r,e){let t=[],n=i=>o.states[i]?.state,c=i=>{let s=o.states[i]?.attributes.friendly_name;return typeof s=="string"&&s?s:i};for(let i of r){let s=i.lightEntity,l=i.overrideSource==="force_white";if(l&&Z(i,e)&&t.push({id:`white:${s}`,text:`Force White is still on for ${i.lightName}.`,stopWhite:s}),n(s)==="unavailable"){t.push({id:`gone:${s}`,text:`${i.lightName} isn't answering. Check its power and signal.`});continue}let u=W(o,s);for(let p of u.filter(g=>n(g)==="unavailable"))t.push({id:`gone:${p}`,text:`${c(p)} (in ${i.lightName}) isn't answering. Check its power and signal.`});if(l)for(let p of u.filter(g=>n(g)==="off"))t.push({id:`missed:${p}`,text:`${c(p)} is off, but Force White is on. Press Force White again.`,settle:!0});i.verifyResult==="failed"&&t.push({id:`failed:${s}`,text:`${i.lightName} didn't do what ChromaCal told it to. Check its power and signal.`})}return t}var et=$`
+  `,m([T({attribute:!1})],E.prototype,"hass",2),m([T()],E.prototype,"eventName",2),m([T({attribute:!1})],E.prototype,"lights",2),m([T({attribute:!1})],E.prototype,"saved",2),m([b()],E.prototype,"_entity",2),m([b()],E.prototype,"_filter",2),m([b()],E.prototype,"_error",2),m([b()],E.prototype,"_draft",2),m([b()],E.prototype,"_favorites",2),E=m([D("chromacal-effect-picker")],E);function It(){try{let i=JSON.parse(localStorage.getItem(Ze)??"[]");return Array.isArray(i)?i.filter(r=>typeof r=="string"):[]}catch{return[]}}var et=2e4;function ee(i,r){if(i.sunsetHour===null||i.scheduleEndTime===null)return!1;let e=L(i,r),t=[i.sunsetHour*60,...i.segments.map(n=>f(n.startTime))];return e<Math.min(...t)||e>=f(i.scheduleEndTime)}function tt(i,r,e){let t=[],n=o=>i.states[o]?.state,a=o=>{let s=i.states[o]?.attributes.friendly_name;return typeof s=="string"&&s?s:o};for(let o of r){let s=o.lightEntity,l=o.overrideSource==="force_white";if(l&&ee(o,e)&&t.push({id:`white:${s}`,text:`Force White is still on for ${o.lightName}.`,stopWhite:s}),n(s)==="unavailable"){t.push({id:`gone:${s}`,text:`${o.lightName} isn't answering. Check its power and signal.`});continue}let u=V(i,s);for(let p of u.filter(g=>n(g)==="unavailable"))t.push({id:`gone:${p}`,text:`${a(p)} (in ${o.lightName}) isn't answering. Check its power and signal.`});if(l)for(let p of u.filter(g=>n(g)==="off"))t.push({id:`missed:${p}`,text:`${a(p)} is off, but Force White is on. Press Force White again.`,settle:!0});o.verifyResult==="failed"&&t.push({id:`failed:${s}`,text:`${o.lightName} didn't do what ChromaCal told it to. Check its power and signal.`})}return t}var nt=_`
   :host {
     --cc-bg: var(--primary-background-color, #fafafa);
     --cc-s1: var(--card-background-color, #fff);
@@ -997,7 +1045,7 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
     --cc-font: inherit;
     --cc-radius: var(--ha-card-border-radius, 12px);
   }
-`,F=["native","daylight","twilight","scifi","mono"],he={native:"Match dashboard theme",daylight:"Daylight",twilight:"Twilight",scifi:"Sci-Fi",mono:"Mono"},tt=$`
+`,W=["native","daylight","twilight","scifi","mono"],fe={native:"Match dashboard theme",daylight:"Daylight",twilight:"Twilight",scifi:"Sci-Fi",mono:"Mono"},it=_`
   :host([data-theme="daylight"]) {
     --cc-bg: #f0f2f8;
     --cc-s1: #ffffff;
@@ -1053,7 +1101,7 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
     --cc-muted: #aaaaaa;
     --cc-font: "Orbitron", monospace;
   }
-`;var ot="chromacal_layout",It=["upcoming","house"],q={main:["lights","upcoming","house"],side:["skips","controls","manage"]},it={lights:"Lights",upcoming:"Upcoming Events",house:"House View",skips:"Tonight's Skips",controls:"Controls",manage:"Manage Skips"},K={blue:"#2f7fe0",teal:"#12908c",green:"#2e9348",amber:"#b07400",orange:"#d3602a",red:"#d9484b",pink:"#cf489c",purple:"#8a62d9"};function ee(o){return o!=="lights"}function me(o=!1){return{theme:null,accent:null,open:{upcoming:!0,house:o},order:{main:[...q.main],side:[...q.side]},hidden:[]}}var rt=[{id:"everything",name:"Everything",about:"All sections, lights on top",layout:{open:{upcoming:!0,house:!1},order:{main:["lights","upcoming","house"],side:["skips","controls","manage"]},hidden:[]}},{id:"house",name:"House first",about:"Your glowing house on top",layout:{open:{upcoming:!0,house:!0},order:{main:["house","lights","upcoming"],side:["controls","skips","manage"]},hidden:[]}},{id:"planner",name:"Planner",about:"Upcoming holidays and skips first",layout:{open:{upcoming:!0,house:!1},order:{main:["upcoming","lights","house"],side:["skips","manage","controls"]},hidden:["house"]}},{id:"simple",name:"Simple",about:"Just the lights and controls",layout:{open:{upcoming:!0,house:!1},order:{main:["lights","upcoming","house"],side:["controls","skips","manage"]},hidden:["upcoming","house","skips","manage"]}}];function st(o,r){return{...o,open:{...r.open},order:{main:[...r.order.main],side:[...r.order.side]},hidden:[...r.hidden]}}function at(o,r){let e=(t,n)=>t.length===n.length&&t.every((c,i)=>c===n[i]);return e(o.order.main,r.order.main)&&e(o.order.side,r.order.side)&&e([...o.hidden].sort(),[...r.hidden].sort())}function nt(o,r){let e=q[r],t=Array.isArray(o)?e.filter(n=>o.includes(n)):[];return t.sort((n,c)=>o.indexOf(n)-o.indexOf(c)),[...t,...e.filter(n=>!t.includes(n))]}function ct(o,r){if(typeof o!="object"||o===null)return r;let{theme:e,accent:t,open:n,order:c,hidden:i}=o,s={...r,open:{...r.open}};if(s.theme=F.find(l=>l===e)??null,s.accent=Object.keys(K).find(l=>l===t)??null,typeof n=="object"&&n!==null)for(let l of It){let u=n[l];typeof u=="boolean"&&(s.open[l]=u)}if(typeof c=="object"&&c!==null){let{main:l,side:u}=c;s.order={main:nt(l,"main"),side:nt(u,"side")}}return Array.isArray(i)&&(s.hidden=[...q.main,...q.side].filter(l=>ee(l)&&i.includes(l))),s}function lt(o,r,e,t,n){let c=n[n.indexOf(e)+(t==="up"?-1:1)];if(!c)return o;let i=o.order[r].filter(s=>s!==e);return i.splice(i.indexOf(c)+(t==="up"?0:1),0,e),{...o,order:{...o.order,[r]:i}}}function dt(o,r){if(!ee(r))return o;let e=o.hidden.includes(r)?o.hidden.filter(t=>t!==r):[...o.hidden,r];return{...o,hidden:e}}async function pt(o){if(!o.callWS)return null;try{return(await o.callWS({type:"frontend/get_user_data",key:ot}))?.value??null}catch{return null}}async function ge(o,r){if(o.callWS)try{await o.callWS({type:"frontend/set_user_data",key:ot,value:r})}catch{}}var ut="chromacal-panel-theme-preset",bt="chromacal-hidden-alerts",fe="chromacal-house-view-open",At=5,Dt={force_white:"Force White",salute:"21 Gun Salute",emergency:"Emergency Mode",color_override:"Color Override",test_tonight:"Test Tonight's Color"},ve=[{value:1800,label:"\u{1F56F}\uFE0F Candle (1800K)"},{value:2700,label:"Warm (2700K)"},{value:3500,label:"Soft White (3500K)"},{value:4e3,label:"Neutral (4000K)"},{value:5e3,label:"Daylight (5000K)"},{value:6500,label:"\u2728 Jesus Lights (6500K)"}],ht=[{value:15,label:"15 minutes"},{value:30,label:"30 minutes"},{value:60,label:"1 hour"},{value:120,label:"2 hours"},{value:0,label:"Until I turn it off"}],mt=0,gt=["January","February","March","April","May","June","July","August","September","October","November","December"],Nt={personal:"\u{1F382}",celebration:"\u{1F389}",tribute:"\u{1F396}\uFE0F",memorial:"\u{1F56F}\uFE0F"},zt=[{value:"personal",label:"\u{1F382} Personal"},{value:"celebration",label:"\u{1F389} Celebration"},{value:"tribute",label:"\u{1F396}\uFE0F Tribute"},{value:"memorial",label:"\u{1F56F}\uFE0F Memorial"}],ft={override:"Overrides",with:"Shares night",fallback:"Quiet nights"};function vt(o,r){let e=o.replace("#",""),t=parseInt(e,16),n=t>>16&255,c=t>>8&255,i=t&255;return`rgba(${n}, ${c}, ${i}, ${r})`}function Rt(o){return`#${o.map(r=>Math.max(0,Math.min(255,Math.round(r))).toString(16).padStart(2,"0")).join("")}`}var v=class extends G{constructor(){super(...arguments);this.narrow=!1;this._themePreset="native";this._skipFilter="";this._manageSkipsOpen=!1;this._controlsOpen=!1;this._houseViewOpen=localStorage.getItem(fe)==="1";this._houseViewLoadFailed=!1;this._layout=me(this._houseViewOpen);this._layoutRequested=!1;this._colorModalEvent=null;this._colorModalColors=[];this._colorModalPickerValue="#ffffff";this._effectEvent=null;this._customDraft=null;this._customError=null;this._customSaving=!1;this._customListOpen=!1;this._forceWhiteKelvin={};this._forceWhiteHold={};this._quickColorOverride=null;this._clockText="";this._hiddenAlerts=Ht();this._alertSeen=new Map;this._customizing=!1;this._movingLight=null;this._expandedLights=[]}connectedCallback(){super.connectedCallback();let e=localStorage.getItem(ut);e&&F.includes(e)&&(this._themePreset=e),this._applyThemeAttribute(),this._isPanel&&(this._houseViewOpen&&this._loadHouseView(),this._clockText=new Date().toLocaleTimeString(void 0,{hour12:U()}),this._clockInterval=setInterval(()=>{this._clockText=new Date().toLocaleTimeString(void 0,{hour12:U()})},1e3))}get _isPanel(){return!0}disconnectedCallback(){super.disconnectedCallback(),clearInterval(this._clockInterval)}get _usesSavedLayout(){return!0}willUpdate(e){super.willUpdate(e),this.hass&&!this._layoutRequested&&this._usesSavedLayout&&(this._layoutRequested=!0,pt(this.hass).then(t=>{t!==null&&(this._layout=ct(t,this._layout),this._followLayout())}))}_followLayout(){let{open:e,theme:t,accent:n}=this._layout;e.house!==this._houseViewOpen&&(this._houseViewOpen=e.house,localStorage.setItem(fe,e.house?"1":"0"),e.house&&this._loadHouseView()),t&&t!==this._themePreset&&(this._themePreset=t,localStorage.setItem(ut,t),this._applyThemeAttribute()),n?(this.style.setProperty("--cc-accent",K[n]),this.style.setProperty("--cc-on-accent","#fff")):(this.style.removeProperty("--cc-accent"),this.style.removeProperty("--cc-on-accent"))}_setSectionOpen(e,t){this._layout.open[e]!==t&&(this._layout={...this._layout,open:{...this._layout.open,[e]:t}},ge(this.hass,this._layout))}_timelineGapPct(e){let n=this.renderRoot?.querySelector(`.light-card[data-light-entity="${CSS.escape(e)}"] .timeline`)?.clientWidth??0;return n>0?Math.min(30,Math.max(2,64/n*100)):9}_panelVersion(){let t=this.panel?.config?._panel_custom?.module_url;if(!t)return"";try{return new URL(t,window.location.origin).searchParams.get("v")??""}catch{return""}}_applyThemeAttribute(){this._themePreset==="native"?this.removeAttribute("data-theme"):this.setAttribute("data-theme",this._themePreset)}_onThemeChange(e){this._setLayout({...this._layout,theme:e.target.value})}_callService(e,t,n){n&&this.hass.callService(e,t,{entity_id:n})}_pressButton(e){this._callService("button","press",e)}_toggleSwitch(e,t){this._callService("switch",t?"turn_off":"turn_on",e)}_onHouseViewToggle(e){let t=e.target.open;t!==this._houseViewOpen&&(this._houseViewOpen=t,localStorage.setItem(fe,t?"1":"0"),this._setSectionOpen("house",t),t&&this._loadHouseView())}_loadHouseView(){import("./house-view-GSRW37H4.js").then(()=>this._houseViewLoadFailed=!1,()=>this._houseViewLoadFailed=!0)}_setTonightPick(e){this.hass.callService("chromacal","set_tonight_pick",{event_name:e})}_openColorModal(e){this._colorModalEvent=e.name,this._colorModalColors=[...e.overrideColors??e.colors]}_closeColorModal(){this._colorModalEvent=null,this._colorModalColors=[]}get _isAdmin(){return this.hass?.user?.is_admin??!0}_saveColorOverride(){!this._colorModalEvent||this._colorModalColors.length===0||(this.hass.callService("chromacal","set_color_override",{event_name:this._colorModalEvent,colors:this._colorModalColors}),this._closeColorModal())}_resetColorOverride(){this._colorModalEvent&&(this.hass.callService("chromacal","reset_color_override",{event_name:this._colorModalEvent}),this._closeColorModal())}_onForceWhiteKelvinChange(e,t){let n=Number(t.target.value);this._forceWhiteKelvin={...this._forceWhiteKelvin,[e]:n}}_onForceWhiteHoldChange(e,t){let n=Number(t.target.value);this._forceWhiteHold={...this._forceWhiteHold,[e]:n}}_fireForceWhiteCustom(e){let t=this._forceWhiteKelvin[e]??ve[1].value,n=this._forceWhiteHold[e]??mt;this.hass.callService("chromacal","force_white",{light_entity:e,kelvin:t,duration_minutes:n})}_resumeLight(e){this.hass.callService("chromacal","resume_light",{light_entity:e})}_openQuickColorOverride(e){this._quickColorOverride={lightEntity:e,color:"#ff5000",duration:30}}_closeQuickColorOverride(){this._quickColorOverride=null}_applyQuickColorOverride(){if(!this._quickColorOverride)return;let{lightEntity:e,color:t,duration:n}=this._quickColorOverride;this.hass.callService("chromacal","fire_color_override",{light_entity:e,color:t,duration_minutes:n}),this._closeQuickColorOverride()}render(){if(!this.hass)return d;B(V(this.hass.locale));let e=A(this.hass);return a`
+`;var rt="chromacal_layout",At=["upcoming","house"],K={main:["lights","upcoming","house"],side:["skips","controls","manage"]},at={lights:"Lights",upcoming:"Upcoming Events",house:"House View",skips:"Tonight's Skips",controls:"Controls",manage:"Manage Skips"},G={blue:"#2f7fe0",teal:"#12908c",green:"#2e9348",amber:"#b07400",orange:"#d3602a",red:"#d9484b",pink:"#cf489c",purple:"#8a62d9"};function te(i){return i!=="lights"}function ve(i=!1){return{theme:null,accent:null,open:{upcoming:!0,house:i},order:{main:[...K.main],side:[...K.side]},hidden:[]}}var st=[{id:"everything",name:"Everything",about:"All sections, lights on top",layout:{open:{upcoming:!0,house:!1},order:{main:["lights","upcoming","house"],side:["skips","controls","manage"]},hidden:[]}},{id:"house",name:"House first",about:"Your glowing house on top",layout:{open:{upcoming:!0,house:!0},order:{main:["house","lights","upcoming"],side:["controls","skips","manage"]},hidden:[]}},{id:"planner",name:"Planner",about:"Upcoming holidays and skips first",layout:{open:{upcoming:!0,house:!1},order:{main:["upcoming","lights","house"],side:["skips","manage","controls"]},hidden:["house"]}},{id:"simple",name:"Simple",about:"Just the lights and controls",layout:{open:{upcoming:!0,house:!1},order:{main:["lights","upcoming","house"],side:["controls","skips","manage"]},hidden:["upcoming","house","skips","manage"]}}];function ct(i,r){return{...i,open:{...r.open},order:{main:[...r.order.main],side:[...r.order.side]},hidden:[...r.hidden]}}function lt(i,r){let e=(t,n)=>t.length===n.length&&t.every((a,o)=>a===n[o]);return e(i.order.main,r.order.main)&&e(i.order.side,r.order.side)&&e([...i.hidden].sort(),[...r.hidden].sort())}function ot(i,r){let e=K[r],t=Array.isArray(i)?e.filter(n=>i.includes(n)):[];return t.sort((n,a)=>i.indexOf(n)-i.indexOf(a)),[...t,...e.filter(n=>!t.includes(n))]}function dt(i,r){if(typeof i!="object"||i===null)return r;let{theme:e,accent:t,open:n,order:a,hidden:o}=i,s={...r,open:{...r.open}};if(s.theme=W.find(l=>l===e)??null,s.accent=Object.keys(G).find(l=>l===t)??null,typeof n=="object"&&n!==null)for(let l of At){let u=n[l];typeof u=="boolean"&&(s.open[l]=u)}if(typeof a=="object"&&a!==null){let{main:l,side:u}=a;s.order={main:ot(l,"main"),side:ot(u,"side")}}return Array.isArray(o)&&(s.hidden=[...K.main,...K.side].filter(l=>te(l)&&o.includes(l))),s}function pt(i,r,e,t,n){let a=n[n.indexOf(e)+(t==="up"?-1:1)];if(!a)return i;let o=i.order[r].filter(s=>s!==e);return o.splice(o.indexOf(a)+(t==="up"?0:1),0,e),{...i,order:{...i.order,[r]:o}}}function ut(i,r){if(!te(r))return i;let e=i.hidden.includes(r)?i.hidden.filter(t=>t!==r):[...i.hidden,r];return{...i,hidden:e}}async function ht(i){if(!i.callWS)return null;try{return(await i.callWS({type:"frontend/get_user_data",key:rt}))?.value??null}catch{return null}}async function be(i,r){if(i.callWS)try{await i.callWS({type:"frontend/set_user_data",key:rt,value:r})}catch{}}var mt="chromacal-panel-theme-preset",wt="chromacal-hidden-alerts",xe="chromacal-house-view-open",zt=5,Dt={force_white:"Force White",salute:"21 Gun Salute",emergency:"Emergency Mode",color_override:"Color Override",test_tonight:"Test Tonight's Color"},we=[{value:1800,label:"\u{1F56F}\uFE0F Candle (1800K)"},{value:2700,label:"Warm (2700K)"},{value:3500,label:"Soft White (3500K)"},{value:4e3,label:"Neutral (4000K)"},{value:5e3,label:"Daylight (5000K)"},{value:6500,label:"\u2728 Jesus Lights (6500K)"}],gt=[{value:15,label:"15 minutes"},{value:30,label:"30 minutes"},{value:60,label:"1 hour"},{value:120,label:"2 hours"},{value:0,label:"Until I turn it off"}],ft=0,vt=["January","February","March","April","May","June","July","August","September","October","November","December"],Nt={personal:"\u{1F382}",celebration:"\u{1F389}",tribute:"\u{1F396}\uFE0F",memorial:"\u{1F56F}\uFE0F"},Rt=[{value:"personal",label:"\u{1F382} Personal"},{value:"celebration",label:"\u{1F389} Celebration"},{value:"tribute",label:"\u{1F396}\uFE0F Tribute"},{value:"memorial",label:"\u{1F56F}\uFE0F Memorial"}],bt={override:"Overrides",with:"Shares night",fallback:"Quiet nights"};function xt(i,r){let e=i.replace("#",""),t=parseInt(e,16),n=t>>16&255,a=t>>8&255,o=t&255;return`rgba(${n}, ${a}, ${o}, ${r})`}function Ht(i){return`#${i.map(r=>Math.max(0,Math.min(255,Math.round(r))).toString(16).padStart(2,"0")).join("")}`}var v=class extends Y{constructor(){super(...arguments);this.narrow=!1;this._themePreset="native";this._skipFilter="";this._manageSkipsOpen=!1;this._controlsOpen=!1;this._houseViewOpen=localStorage.getItem(xe)==="1";this._houseViewLoadFailed=!1;this._layout=ve(this._houseViewOpen);this._layoutRequested=!1;this._colorModalEvent=null;this._colorModalColors=[];this._colorModalPickerValue="#ffffff";this._effectEvent=null;this._customDraft=null;this._customError=null;this._customSaving=!1;this._customListOpen=!1;this._forceWhiteKelvin={};this._forceWhiteHold={};this._quickColorOverride=null;this._clockText="";this._hiddenAlerts=Ft();this._alertSeen=new Map;this._customizing=!1;this._movingLight=null;this._expandedLights=[]}connectedCallback(){super.connectedCallback();let e=localStorage.getItem(mt);e&&W.includes(e)&&(this._themePreset=e),this._applyThemeAttribute(),this._isPanel&&(this._houseViewOpen&&this._loadHouseView(),this._clockText=new Date().toLocaleTimeString(void 0,{hour12:q()}),this._clockInterval=setInterval(()=>{this._clockText=new Date().toLocaleTimeString(void 0,{hour12:q()})},1e3))}get _isPanel(){return!0}disconnectedCallback(){super.disconnectedCallback(),clearInterval(this._clockInterval)}get _usesSavedLayout(){return!0}willUpdate(e){super.willUpdate(e),this.hass&&!this._layoutRequested&&this._usesSavedLayout&&(this._layoutRequested=!0,ht(this.hass).then(t=>{t!==null&&(this._layout=dt(t,this._layout),this._followLayout())}))}_followLayout(){let{open:e,theme:t,accent:n}=this._layout;e.house!==this._houseViewOpen&&(this._houseViewOpen=e.house,localStorage.setItem(xe,e.house?"1":"0"),e.house&&this._loadHouseView()),t&&t!==this._themePreset&&(this._themePreset=t,localStorage.setItem(mt,t),this._applyThemeAttribute()),n?(this.style.setProperty("--cc-accent",G[n]),this.style.setProperty("--cc-on-accent","#fff")):(this.style.removeProperty("--cc-accent"),this.style.removeProperty("--cc-on-accent"))}_setSectionOpen(e,t){this._layout.open[e]!==t&&(this._layout={...this._layout,open:{...this._layout.open,[e]:t}},be(this.hass,this._layout))}_timelineGapPct(e){let n=this.renderRoot?.querySelector(`.light-card[data-light-entity="${CSS.escape(e)}"] .timeline`)?.clientWidth??0;return n>0?Math.min(30,Math.max(2,64/n*100)):9}_panelVersion(){let t=this.panel?.config?._panel_custom?.module_url;if(!t)return"";try{return new URL(t,window.location.origin).searchParams.get("v")??""}catch{return""}}_applyThemeAttribute(){this._themePreset==="native"?this.removeAttribute("data-theme"):this.setAttribute("data-theme",this._themePreset)}_onThemeChange(e){this._setLayout({...this._layout,theme:e.target.value})}_callService(e,t,n){n&&this.hass.callService(e,t,{entity_id:n})}_pressButton(e){this._callService("button","press",e)}_toggleSwitch(e,t){this._callService("switch",t?"turn_off":"turn_on",e)}_onHouseViewToggle(e){let t=e.target.open;t!==this._houseViewOpen&&(this._houseViewOpen=t,localStorage.setItem(xe,t?"1":"0"),this._setSectionOpen("house",t),t&&this._loadHouseView())}_loadHouseView(){import("./house-view-622T3OJS.js").then(()=>this._houseViewLoadFailed=!1,()=>this._houseViewLoadFailed=!0)}_setTonightPick(e){this.hass.callService("chromacal","set_tonight_pick",{event_name:e})}_openColorModal(e){this._colorModalEvent=e.name,this._colorModalColors=[...e.overrideColors??e.colors]}_closeColorModal(){this._colorModalEvent=null,this._colorModalColors=[]}get _isAdmin(){return this.hass?.user?.is_admin??!0}_saveColorOverride(){!this._colorModalEvent||this._colorModalColors.length===0||(this.hass.callService("chromacal","set_color_override",{event_name:this._colorModalEvent,colors:this._colorModalColors}),this._closeColorModal())}_resetColorOverride(){this._colorModalEvent&&(this.hass.callService("chromacal","reset_color_override",{event_name:this._colorModalEvent}),this._closeColorModal())}_onForceWhiteKelvinChange(e,t){let n=Number(t.target.value);this._forceWhiteKelvin={...this._forceWhiteKelvin,[e]:n}}_onForceWhiteHoldChange(e,t){let n=Number(t.target.value);this._forceWhiteHold={...this._forceWhiteHold,[e]:n}}_fireForceWhiteCustom(e){let t=this._forceWhiteKelvin[e]??we[1].value,n=this._forceWhiteHold[e]??ft;this.hass.callService("chromacal","force_white",{light_entity:e,kelvin:t,duration_minutes:n})}_resumeLight(e){this.hass.callService("chromacal","resume_light",{light_entity:e})}_openQuickColorOverride(e){this._quickColorOverride={lightEntity:e,color:"#ff5000",duration:30}}_closeQuickColorOverride(){this._quickColorOverride=null}_applyQuickColorOverride(){if(!this._quickColorOverride)return;let{lightEntity:e,color:t,duration:n}=this._quickColorOverride;this.hass.callService("chromacal","fire_color_override",{light_entity:e,color:t,duration_minutes:n}),this._closeQuickColorOverride()}render(){if(!this.hass)return d;j(U(this.hass.locale));let e=z(this.hass);return c`
       <div class="root ${this.narrow?"narrow":""}">
         <div class="hero">
           <h1 class="hero-brand">
@@ -1098,7 +1146,7 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
             </button>
           </div>
           <div class="header-group setup">
-            ${this._isAdmin?a`<a
+            ${this._isAdmin?c`<a
                   class="settings-link"
                   href="/config/integrations/integration/chromacal"
                   title="Manage lights, categories, and region in Settings"
@@ -1115,15 +1163,15 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
             <label class="theme-picker">
               <span class="visually-hidden">Panel theme</span>
               <select @change=${this._onThemeChange} .value=${this._themePreset}>
-                ${F.map(t=>a`<option value=${t} ?selected=${t===this._themePreset}>
-                    ${he[t]}
+                ${W.map(t=>c`<option value=${t} ?selected=${t===this._themePreset}>
+                    ${fe[t]}
                   </option>`)}
               </select>
             </label>
           </div>
         </header>
 
-        ${this._customizing?a`<div class="customize-note" role="status">
+        ${this._customizing?c`<div class="customize-note" role="status">
               <span>
                 Pick a layout and colors, then move or hide sections to suit you. This only changes your own view, and Force White
                 always stays on the page.
@@ -1155,10 +1203,10 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
           <span>${this._clockText}</span>
         </footer>
       </div>
-    `}_currentAlerts(e){let t=new Date,n=Ze(this.hass,e.lights,t.getHours()+t.getMinutes()/60),c=new Set(n.map(i=>i.id));for(let i of this._alertSeen.keys())c.has(i)||this._alertSeen.delete(i);return n.filter(i=>this._hiddenAlerts.includes(i.id)?!1:i.settle?(this._alertSeen.has(i.id)||this._alertSeen.set(i.id,t.getTime()),t.getTime()-this._alertSeen.get(i.id)>=Je):!0)}_hideAlert(e){this._hiddenAlerts=[...this._hiddenAlerts,e];try{localStorage.setItem(bt,JSON.stringify({day:new Date().toDateString(),ids:this._hiddenAlerts}))}catch{}}_renderAlerts(e){let t=this._currentAlerts(e);return t.length===0?d:a`<section class="alerts" role="status" aria-label="Needs attention">
-      ${t.map(n=>a`<div class="alert-row">
+    `}_currentAlerts(e){let t=new Date,n=tt(this.hass,e.lights,t.getHours()+t.getMinutes()/60),a=new Set(n.map(o=>o.id));for(let o of this._alertSeen.keys())a.has(o)||this._alertSeen.delete(o);return n.filter(o=>this._hiddenAlerts.includes(o.id)?!1:o.settle?(this._alertSeen.has(o.id)||this._alertSeen.set(o.id,t.getTime()),t.getTime()-this._alertSeen.get(o.id)>=et):!0)}_hideAlert(e){this._hiddenAlerts=[...this._hiddenAlerts,e];try{localStorage.setItem(wt,JSON.stringify({day:new Date().toDateString(),ids:this._hiddenAlerts}))}catch{}}_renderAlerts(e){let t=this._currentAlerts(e);return t.length===0?d:c`<section class="alerts" role="status" aria-label="Needs attention">
+      ${t.map(n=>c`<div class="alert-row">
           <span class="alert-text">⚠️ ${n.text}</span>
-          ${n.stopWhite?a`<button class="move-btn" @click=${()=>this._resumeLight(n.stopWhite)}>Stop White</button>`:d}
+          ${n.stopWhite?c`<button class="move-btn" @click=${()=>this._resumeLight(n.stopWhite)}>Stop White</button>`:d}
           <button
             class="move-btn"
             title="Hide this on this screen until tomorrow"
@@ -1168,41 +1216,41 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
             ✕
           </button>
         </div>`)}
-    </section>`}_renderBlock(e,t){switch(e){case"lights":return a`${this._renderLightSections(t)} ${this._renderNotes(t)}`;case"upcoming":return a`<details
+    </section>`}_renderBlock(e,t){switch(e){case"lights":return c`${this._renderLightSections(t)} ${this._renderNotes(t)}`;case"upcoming":return c`<details
           class="collapsible-section upcoming-section"
           ?open=${this._layout.open.upcoming}
           @toggle=${n=>this._setSectionOpen("upcoming",n.target.open)}
         >
           <summary>Upcoming Events</summary>
-          ${this._isAdmin?a`<div class="upcoming-header">
+          ${this._isAdmin?c`<div class="upcoming-header">
                 <button class="control-btn" @click=${()=>this._openCustomModal(null)}>＋ Custom Event</button>
               </div>`:d}
           ${this._renderCustomEventList(t)}
-          ${t.upcomingEvents.length===0?a`<p class="muted">No events in the next 45 days for your selected categories.</p>`:a`<div class="upcoming-list">
+          ${t.upcomingEvents.length===0?c`<p class="muted">No events in the next 45 days for your selected categories.</p>`:c`<div class="upcoming-list">
                 ${t.upcomingEvents.map(n=>this._renderUpcomingRow(n,t))}
               </div>`}
           ${this._renderNotesOffer(t)}
-        </details>`;case"house":return a`<details
+        </details>`;case"house":return c`<details
           class="collapsible-section house-view-section"
           ?open=${this._houseViewOpen}
           @toggle=${this._onHouseViewToggle}
         >
           <summary>House View</summary>
-          ${this._houseViewOpen&&this._houseViewLoadFailed?a`<p class="house-view-reload">
+          ${this._houseViewOpen&&this._houseViewLoadFailed?c`<p class="house-view-reload">
                 ChromaCal was updated since this page loaded. Reload the page (Ctrl+Shift+R) to
                 open House View.
               </p>`:d}
-          ${this._houseViewOpen&&!this._houseViewLoadFailed?a`<chromacal-house-view
+          ${this._houseViewOpen&&!this._houseViewLoadFailed?c`<chromacal-house-view
                 .hass=${this.hass}
                 .model=${t.houseView}
                 .lights=${t.lights}
               ></chromacal-house-view>`:d}
-        </details>`;case"skips":return a`<section class="skip-section">
+        </details>`;case"skips":return c`<section class="skip-section">
           <h2>Tonight's Skips</h2>
-          ${t.tonightSkips.length===0?a`<p class="muted">Nothing skipped tonight.</p>`:a`<div class="chip-row">
+          ${t.tonightSkips.length===0?c`<p class="muted">Nothing skipped tonight.</p>`:c`<div class="chip-row">
                 ${t.tonightSkips.map(n=>this._renderSkipChip(n))}
               </div>`}
-        </section>`;case"controls":return a`<details
+        </section>`;case"controls":return c`<details
           class="collapsible-section"
           ?open=${this._controlsOpen}
           @toggle=${n=>this._controlsOpen=n.target.open}
@@ -1217,7 +1265,7 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
               ${t.globals.saluteRunning?"Cancel Salute":"21 Gun Salute"}
             </button>
           </div>
-        </details>`;case"manage":return a`<details
+        </details>`;case"manage":return c`<details
         class="collapsible-section"
         ?open=${this._manageSkipsOpen}
         @toggle=${n=>this._manageSkipsOpen=n.target.open}
@@ -1232,16 +1280,16 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
         <div class="chip-row">
           ${t.permanentSkips.filter(n=>n.eventName.toLowerCase().includes(this._skipFilter.toLowerCase())).map(n=>this._renderSkipChip(n))}
         </div>
-      </details>`}}_renderColumn(e,t){let n=this._layout.order[e].filter(i=>i!=="manage"||this._isAdmin),c=this._customizing?n:n.filter(i=>!this._layout.hidden.includes(i));return we(c,i=>i,i=>a`<div class="block">
-        ${this._customizing?this._renderBlockBar(e,i,n):d}
-        ${this._customizing&&i!=="lights"?d:this._renderBlock(i,t)}
-      </div>`)}_renderBlockBar(e,t,n){let c=it[t],i=this._layout.hidden.includes(t),s=n.indexOf(t);return a`<div class="block-bar ${i?"off":""}" data-block=${t}>
-      <span class="block-title">${c}${i?" (hidden)":""}</span>
+      </details>`}}_renderColumn(e,t){let n=this._layout.order[e].filter(o=>o!=="manage"||this._isAdmin),a=this._customizing?n:n.filter(o=>!this._layout.hidden.includes(o));return ke(a,o=>o,o=>c`<div class="block">
+        ${this._customizing?this._renderBlockBar(e,o,n):d}
+        ${this._customizing&&o!=="lights"?d:this._renderBlock(o,t)}
+      </div>`)}_renderBlockBar(e,t,n){let a=at[t],o=this._layout.hidden.includes(t),s=n.indexOf(t);return c`<div class="block-bar ${o?"off":""}" data-block=${t}>
+      <span class="block-title">${a}${o?" (hidden)":""}</span>
       <button
         class="move-btn"
         data-dir="up"
         ?disabled=${s===0}
-        aria-label="Move ${c} up"
+        aria-label="Move ${a} up"
         @click=${()=>this._moveBlock(e,t,"up",n)}
       >
         ▲
@@ -1250,37 +1298,37 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
         class="move-btn"
         data-dir="down"
         ?disabled=${s===n.length-1}
-        aria-label="Move ${c} down"
+        aria-label="Move ${a} down"
         @click=${()=>this._moveBlock(e,t,"down",n)}
       >
         ▼
       </button>
-      ${ee(t)?a`<button
+      ${te(t)?c`<button
             class="move-btn block-hide"
-            aria-label="${i?"Show":"Hide"} ${c}"
-            @click=${()=>this._setLayout(dt(this._layout,t))}
+            aria-label="${o?"Show":"Hide"} ${a}"
+            @click=${()=>this._setLayout(ut(this._layout,t))}
           >
-            ${i?"Show":"Hide"}
-          </button>`:a`<span class="muted block-hide">Always shown</span>`}
-    </div>`}_setLayout(e){this._layout=e,this._followLayout(),ge(this.hass,e)}async _moveBlock(e,t,n,c){this._setLayout(lt(this._layout,e,t,n,c)),await this.updateComplete;let i=[...this.renderRoot.querySelectorAll(`.block-bar[data-block="${t}"] [data-dir]`)].filter(s=>!s.disabled);(i.find(s=>s.dataset.dir===n)??i[0])?.focus()}_resetLayout(){let{order:e,hidden:t}=me();this._setLayout({...this._layout,order:e,hidden:t,theme:"native",accent:null})}_renderLooks(){let e=this._layout;return a`<div class="looks">
+            ${o?"Show":"Hide"}
+          </button>`:c`<span class="muted block-hide">Always shown</span>`}
+    </div>`}_setLayout(e){this._layout=e,this._followLayout(),be(this.hass,e)}async _moveBlock(e,t,n,a){this._setLayout(pt(this._layout,e,t,n,a)),await this.updateComplete;let o=[...this.renderRoot.querySelectorAll(`.block-bar[data-block="${t}"] [data-dir]`)].filter(s=>!s.disabled);(o.find(s=>s.dataset.dir===n)??o[0])?.focus()}_resetLayout(){let{order:e,hidden:t}=ve();this._setLayout({...this._layout,order:e,hidden:t,theme:"native",accent:null})}_renderLooks(){let e=this._layout;return c`<div class="looks">
       <h3>Start from a layout</h3>
       <div class="look-row">
-        ${rt.map(t=>a`<button
+        ${st.map(t=>c`<button
             class="look-btn"
-            aria-pressed=${at(e,t.layout)?"true":"false"}
-            @click=${()=>this._setLayout(st(this._layout,t.layout))}
+            aria-pressed=${lt(e,t.layout)?"true":"false"}
+            @click=${()=>this._setLayout(ct(this._layout,t.layout))}
           >
             <b>${t.name}</b><span>${t.about}</span>
           </button>`)}
       </div>
       <h3>Colors</h3>
       <div class="look-row">
-        ${F.map(t=>a`<button
+        ${W.map(t=>c`<button
             class="look-btn"
             aria-pressed=${this._themePreset===t?"true":"false"}
             @click=${()=>this._setLayout({...this._layout,theme:t})}
           >
-            <b>${he[t]}</b>
+            <b>${fe[t]}</b>
           </button>`)}
       </div>
       <h3>Accent color</h3>
@@ -1292,9 +1340,9 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
         >
           <b>From the theme</b>
         </button>
-        ${Object.keys(K).map(t=>a`<button
+        ${Object.keys(G).map(t=>c`<button
             class="look-dot"
-            style="background: ${K[t]}"
+            style="background: ${G[t]}"
             title=${t}
             aria-label="${t} accent"
             aria-pressed=${e.accent===t?"true":"false"}
@@ -1303,7 +1351,7 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
             ${e.accent===t?"\u2713":""}
           </button>`)}
       </div>
-    </div>`}_reportProblemUrl(){let e=new URLSearchParams({template:"bug_report.yml"}),t=this._panelVersion();t&&e.set("chromacal_version",t);let n=this.hass?.config?.version;return n&&e.set("ha_version",n),`https://github.com/TheRealApollyon/ChromaCal/issues/new?${e.toString()}`}_renderColorModal(){let e=this._colorModalEvent,t=this._colorModalColors;return a`
+    </div>`}_reportProblemUrl(){let e=new URLSearchParams({template:"bug_report.yml"}),t=this._panelVersion();t&&e.set("chromacal_version",t);let n=this.hass?.config?.version;return n&&e.set("ha_version",n),`https://github.com/TheRealApollyon/ChromaCal/issues/new?${e.toString()}`}_renderColorModal(){let e=this._colorModalEvent,t=this._colorModalColors;return c`
       <div class="modal-overlay" @click=${this._closeColorModal}>
         <div class="modal-dialog" @click=${n=>n.stopPropagation()}>
           <h3>Customize colors</h3>
@@ -1326,22 +1374,22 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
           </div>
         </div>
       </div>
-    `}_effectLights(e,t){return t.lights.filter(n=>e.allLights||e.lights.includes(n.lightEntity)).filter(n=>e.effects[n.lightEntity]||ue(this.hass,n.lightEntity).length>0).map(n=>({entity:n.lightEntity,name:n.lightName,trying:n.overrideSource==="color_override"}))}_renderEffectPicker(e){let t=e.upcomingEvents.find(n=>n.name===this._effectEvent);return t?a`<chromacal-effect-picker
+    `}_effectLights(e,t){return t.lights.filter(n=>e.allLights||e.lights.includes(n.lightEntity)).filter(n=>e.effects[n.lightEntity]||ge(this.hass,n.lightEntity).length>0).map(n=>({entity:n.lightEntity,name:n.lightName,trying:n.overrideSource==="color_override"}))}_renderEffectPicker(e){let t=e.upcomingEvents.find(n=>n.name===this._effectEvent);return t?c`<chromacal-effect-picker
       .hass=${this.hass}
       .eventName=${t.name}
       .lights=${this._effectLights(t,e)}
       .saved=${t.effects}
       @close=${()=>this._effectEvent=null}
-    ></chromacal-effect-picker>`:d}_renderColorEditor(e,t,n,c){let i=(s,l)=>{let u=s+l;if(u<0||u>=e.length)return;let p=[...e];[p[s],p[u]]=[p[u],p[s]],n(p)};return a`
+    ></chromacal-effect-picker>`:d}_renderColorEditor(e,t,n,a){let o=(s,l)=>{let u=s+l;if(u<0||u>=e.length)return;let p=[...e];[p[s],p[u]]=[p[u],p[s]],n(p)};return c`
       <div class="modal-chip-row">
-        ${e.length===0?a`<p class="muted">No colors yet. Add at least one below.</p>`:e.map((s,l)=>a`
+        ${e.length===0?c`<p class="muted">No colors yet. Add at least one below.</p>`:e.map((s,l)=>c`
                 <div class="modal-chip-item">
                   <span class="modal-chip" style="background:${s}" title=${s}></span>
                   <div class="modal-chip-btns">
                     <button
                       class="chip-move-btn"
                       ?disabled=${l===0}
-                      @click=${()=>i(l,-1)}
+                      @click=${()=>o(l,-1)}
                       title="Move left"
                     >
                       ‹
@@ -1356,7 +1404,7 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
                     <button
                       class="chip-move-btn"
                       ?disabled=${l===e.length-1}
-                      @click=${()=>i(l,1)}
+                      @click=${()=>o(l,1)}
                       title="Move right"
                     >
                       ›
@@ -1370,7 +1418,7 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
         <input
           type="color"
           .value=${t}
-          @input=${s=>c(s.target.value)}
+          @input=${s=>a(s.target.value)}
         />
         <button
           class="control-btn"
@@ -1380,25 +1428,25 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
           Add color
         </button>
       </div>
-    `}_newCustomDraft(){let e=new Date,t=e.getMonth()+1,n=e.getDate();return{id:null,name:"",eventType:"personal",colors:[],pickerValue:"#ff69b4",startMonth:t,startDay:n,endMonth:t,endDay:n,endTouched:!1,repeat:"yearly",year:e.getFullYear(),startTime:null,endTime:null,allLights:!0,lights:[],mode:"fallback",overrideFill:"warm",priority:5}}_openCustomModal(e,t=!1){this._customError=null,this._customSaving=!1,this._customDraft=e?{id:e.id,name:e.name,eventType:e.eventType,colors:[...e.colors],pickerValue:e.colors[0]??"#ff69b4",startMonth:e.startMonth,startDay:e.startDay,endMonth:e.endMonth,endDay:e.endDay,endTouched:!0,repeat:e.repeat,year:e.year??new Date().getFullYear(),startTime:e.startTime,endTime:e.endTime,allLights:e.allLights,lights:[...e.lights],mode:e.mode,overrideFill:e.overrideFill,priority:e.priority}:this._newCustomDraft(),t&&this.updateComplete.then(()=>this.renderRoot.querySelector("#ce-colors")?.scrollIntoView({block:"center"}))}_closeCustomModal(){this._customDraft=null,this._customError=null}_updateDraft(e){if(!this._customDraft)return;let t={...this._customDraft,...e};!t.endTouched&&("startMonth"in e||"startDay"in e)&&(t.endMonth=t.startMonth,t.endDay=t.startDay),this._customDraft=t}async _saveCustomEvent(){let e=this._customDraft;if(!e)return;let t={name:e.name,event_type:e.eventType,colors:e.colors,mode:e.mode,override_fill:e.overrideFill,priority:e.priority,repeat:e.repeat,start_month:e.startMonth,start_day:e.startDay,end_month:e.endMonth,end_day:e.endDay,year:e.repeat==="once"?e.year:null,start_time:e.startTime,end_time:e.endTime,all_lights:e.allLights,lights:e.allLights?[]:e.lights};this._customSaving=!0,this._customError=null;try{e.id?await this.hass.callService("chromacal","update_custom_event",{event_id:e.id,...t}):await this.hass.callService("chromacal","create_custom_event",t),this._closeCustomModal()}catch(n){this._customError=n?.message??String(n)}finally{this._customSaving=!1}}async _deleteCustomEvent(e){if(!confirm(`Delete "${e.name}"? This can't be undone.`))return!1;try{return await this.hass.callService("chromacal","delete_custom_event",{event_id:e.id}),!0}catch(t){return alert(t?.message??String(t)),!1}}_customDateSummary(e){let t=(s,l)=>`${gt[s-1].slice(0,3)} ${l}`,n=t(e.startMonth,e.startDay),c=t(e.endMonth,e.endDay),i=n===c?n:`${n} \u2013 ${c}`;return e.repeat==="once"?`${i}, ${e.year}`:`${i} \xB7 yearly`}_renderLightsBadge(e,t,n){if(e)return d;let c=t.map(s=>n.lights.find(l=>l.lightEntity===s)?.lightName??s),i=c.length===0?"No lights":c.length===1?c[0]:`${c.length} lights`;return a`<span class="up-badge custom-badge" title=${c.join(", ")}>${i}</span>`}_renderCustomEventList(e){let t=e.customEvents;return a`
+    `}_newCustomDraft(){let e=new Date,t=e.getMonth()+1,n=e.getDate();return{id:null,name:"",eventType:"personal",colors:[],pickerValue:"#ff69b4",startMonth:t,startDay:n,endMonth:t,endDay:n,endTouched:!1,repeat:"yearly",year:e.getFullYear(),startTime:null,endTime:null,allLights:!0,lights:[],mode:"fallback",overrideFill:"warm",priority:5}}_openCustomModal(e,t=!1){this._customError=null,this._customSaving=!1,this._customDraft=e?{id:e.id,name:e.name,eventType:e.eventType,colors:[...e.colors],pickerValue:e.colors[0]??"#ff69b4",startMonth:e.startMonth,startDay:e.startDay,endMonth:e.endMonth,endDay:e.endDay,endTouched:!0,repeat:e.repeat,year:e.year??new Date().getFullYear(),startTime:e.startTime,endTime:e.endTime,allLights:e.allLights,lights:[...e.lights],mode:e.mode,overrideFill:e.overrideFill,priority:e.priority}:this._newCustomDraft(),t&&this.updateComplete.then(()=>this.renderRoot.querySelector("#ce-colors")?.scrollIntoView({block:"center"}))}_closeCustomModal(){this._customDraft=null,this._customError=null}_updateDraft(e){if(!this._customDraft)return;let t={...this._customDraft,...e};!t.endTouched&&("startMonth"in e||"startDay"in e)&&(t.endMonth=t.startMonth,t.endDay=t.startDay),this._customDraft=t}async _saveCustomEvent(){let e=this._customDraft;if(!e)return;let t={name:e.name,event_type:e.eventType,colors:e.colors,mode:e.mode,override_fill:e.overrideFill,priority:e.priority,repeat:e.repeat,start_month:e.startMonth,start_day:e.startDay,end_month:e.endMonth,end_day:e.endDay,year:e.repeat==="once"?e.year:null,start_time:e.startTime,end_time:e.endTime,all_lights:e.allLights,lights:e.allLights?[]:e.lights};this._customSaving=!0,this._customError=null;try{e.id?await this.hass.callService("chromacal","update_custom_event",{event_id:e.id,...t}):await this.hass.callService("chromacal","create_custom_event",t),this._closeCustomModal()}catch(n){this._customError=n?.message??String(n)}finally{this._customSaving=!1}}async _deleteCustomEvent(e){if(!confirm(`Delete "${e.name}"? This can't be undone.`))return!1;try{return await this.hass.callService("chromacal","delete_custom_event",{event_id:e.id}),!0}catch(t){return alert(t?.message??String(t)),!1}}_customDateSummary(e){let t=(s,l)=>`${vt[s-1].slice(0,3)} ${l}`,n=t(e.startMonth,e.startDay),a=t(e.endMonth,e.endDay),o=n===a?n:`${n} \u2013 ${a}`;return e.repeat==="once"?`${o}, ${e.year}`:`${o} \xB7 yearly`}_renderLightsBadge(e,t,n){if(e)return d;let a=t.map(s=>n.lights.find(l=>l.lightEntity===s)?.lightName??s),o=a.length===0?"No lights":a.length===1?a[0]:`${a.length} lights`;return c`<span class="up-badge custom-badge" title=${a.join(", ")}>${o}</span>`}_renderCustomEventList(e){let t=e.customEvents;return c`
       <details
         class="collapsible-section custom-events-section"
         ?open=${this._customListOpen}
         @toggle=${n=>this._customListOpen=n.target.open}
       >
         <summary>Custom Events (${t.length})</summary>
-        ${t.length===0?a`<p class="muted">No custom events yet.</p>`:a`<div class="custom-list">
-              ${t.map(n=>a`
+        ${t.length===0?c`<p class="muted">No custom events yet.</p>`:c`<div class="custom-list">
+              ${t.map(n=>c`
                   <div class="custom-row ${n.expired?"expired":""}">
                     <span class="up-icon">${Nt[n.eventType]??"\u{1F382}"}</span>
                     <span class="up-name">${n.name}</span>
                     <span class="custom-dates">${this._customDateSummary(n)}</span>
-                    <span class="up-badge custom-badge">${ft[n.mode]}</span>
+                    <span class="up-badge custom-badge">${bt[n.mode]}</span>
                     ${this._renderLightsBadge(n.allLights,n.lights,e)}
                     <span class="up-chips">
-                      ${n.colors.map(c=>a`<span class="up-chip" style="background:${c}"></span>`)}
+                      ${n.colors.map(a=>c`<span class="up-chip" style="background:${a}"></span>`)}
                     </span>
-                    ${this._isAdmin?a`<button class="up-action-btn" title="Edit" @click=${()=>this._openCustomModal(n)}>
+                    ${this._isAdmin?c`<button class="up-action-btn" title="Edit" @click=${()=>this._openCustomModal(n)}>
                             ✏️
                           </button>
                           <button class="up-action-btn" title="Delete" @click=${()=>this._deleteCustomEvent(n)}>
@@ -1408,11 +1456,11 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
                 `)}
             </div>`}
       </details>
-    `}_renderCustomModal(e){let t=this._customDraft,n=(s,l)=>a`
+    `}_renderCustomModal(e){let t=this._customDraft,n=(s,l)=>c`
       <select .value=${String(s)} @change=${u=>l(Number(u.target.value))}>
-        ${gt.map((u,p)=>a`<option value=${p+1} ?selected=${p+1===s}>${u}</option>`)}
+        ${vt.map((u,p)=>c`<option value=${p+1} ?selected=${p+1===s}>${u}</option>`)}
       </select>
-    `,c=(s,l)=>a`
+    `,a=(s,l)=>c`
       <input
         type="number"
         min="1"
@@ -1421,7 +1469,7 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
         .value=${String(s)}
         @input=${u=>l(Number(u.target.value))}
       />
-    `,i=(s,l,u)=>a`
+    `,o=(s,l,u)=>c`
       <label class="ce-radio">
         <input
           type="radio"
@@ -1431,7 +1479,7 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
         />
         <span><strong>${l}</strong><br /><span class="muted">${u}</span></span>
       </label>
-    `;return a`
+    `;return c`
       <div class="modal-overlay" @click=${this._closeCustomModal}>
         <div class="modal-dialog custom-modal" @click=${s=>s.stopPropagation()}>
           <h3>${t.id?"Edit custom event":"New custom event"}</h3>
@@ -1456,7 +1504,7 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
               .value=${t.eventType}
               @change=${s=>this._updateDraft({eventType:s.target.value})}
             >
-              ${zt.map(s=>a`<option value=${s.value} ?selected=${s.value===t.eventType}>${s.label}</option>`)}
+              ${Rt.map(s=>c`<option value=${s.value} ?selected=${s.value===t.eventType}>${s.label}</option>`)}
             </select>
           </div>
 
@@ -1469,10 +1517,10 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
             <label>Dates</label>
             <div class="ce-inline">
               ${n(t.startMonth,s=>this._updateDraft({startMonth:s}))}
-              ${c(t.startDay,s=>this._updateDraft({startDay:s}))}
+              ${a(t.startDay,s=>this._updateDraft({startDay:s}))}
               <span class="muted">to</span>
               ${n(t.endMonth,s=>this._updateDraft({endMonth:s,endTouched:!0}))}
-              ${c(t.endDay,s=>this._updateDraft({endDay:s,endTouched:!0}))}
+              ${a(t.endDay,s=>this._updateDraft({endDay:s,endTouched:!0}))}
             </div>
             <div class="ce-inline">
               <label class="ce-radio-inline">
@@ -1493,7 +1541,7 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
                 />
                 One time
               </label>
-              ${t.repeat==="once"?a`<input
+              ${t.repeat==="once"?c`<input
                     type="number"
                     class="ce-year"
                     min="2000"
@@ -1515,7 +1563,7 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
                 <option value="sunset" ?selected=${t.startTime===null}>At color start (sunset)</option>
                 <option value="time" ?selected=${t.startTime!==null}>At a time</option>
               </select>
-              ${t.startTime!==null?a`<input
+              ${t.startTime!==null?c`<input
                     type="time"
                     .value=${t.startTime}
                     @change=${s=>this._updateDraft({startTime:s.target.value||null})}
@@ -1530,7 +1578,7 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
                 <option value="warm" ?selected=${t.endTime===null}>At Warm White</option>
                 <option value="time" ?selected=${t.endTime!==null}>At a time</option>
               </select>
-              ${t.endTime!==null?a`<input
+              ${t.endTime!==null?c`<input
                     type="time"
                     .value=${t.endTime}
                     @change=${s=>this._updateDraft({endTime:s.target.value||null})}
@@ -1549,8 +1597,8 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
               />
               All lights
             </label>
-            ${t.allLights?d:a`<div class="ce-light-list">
-                  ${e.lights.map(s=>a`<label class="ce-radio-inline">
+            ${t.allLights?d:c`<div class="ce-light-list">
+                  ${e.lights.map(s=>c`<label class="ce-radio-inline">
                       <input
                         type="checkbox"
                         .checked=${t.lights.includes(s.lightEntity)}
@@ -1563,8 +1611,8 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
 
           <div class="ce-field">
             <label>How it plays with other events</label>
-            ${i("override","Override everything","Beats every built-in event, including sacred and vigil nights.")}
-            ${t.mode==="override"?a`<div class="ce-sub">
+            ${o("override","Override everything","Beats every built-in event, including sacred and vigil nights.")}
+            ${t.mode==="override"?c`<div class="ce-sub">
                   <span class="ce-time-lbl">Outside this event's time</span>
                   <select
                     .value=${t.overrideFill}
@@ -1576,8 +1624,8 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
                     </option>
                   </select>
                 </div>`:d}
-            ${i("with","Share the night","Your event runs in its time window; tonight's other events share the rest.")}
-            ${i("fallback","Only on quiet nights","Runs only when nothing else is scheduled that night.")}
+            ${o("with","Share the night","Your event runs in its time window; tonight's other events share the rest.")}
+            ${o("fallback","Only on quiet nights","Runs only when nothing else is scheduled that night.")}
           </div>
 
           <div class="ce-field">
@@ -1594,15 +1642,15 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
             <p class="ce-help">Only matters when two of your custom events overlap. 1 wins.</p>
           </div>
 
-          ${this._customError?a`<div class="ce-error" role="alert">${this._customError}</div>`:d}
+          ${this._customError?c`<div class="ce-error" role="alert">${this._customError}</div>`:d}
 
           <div class="modal-actions">
-            ${t.id?a`<button
+            ${t.id?c`<button
                   class="control-btn"
                   @click=${async()=>{await this._deleteCustomEvent({id:t.id,name:t.name})&&this._closeCustomModal()}}
                 >
                   Delete
-                </button>`:a`<span></span>`}
+                </button>`:c`<span></span>`}
             <div class="modal-actions-right">
               <button class="control-btn" @click=${this._closeCustomModal}>Cancel</button>
               <button
@@ -1616,11 +1664,11 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
           </div>
         </div>
       </div>
-    `}_formatEventDate(e){return new Date(`${e}T00:00:00`).toLocaleDateString("en-US",{weekday:"short",month:"short",day:"numeric"})}_renderNotes(e){let{notes:t}=e;return!t.enabled||t.notes.length===0?d:a`
+    `}_formatEventDate(e){return new Date(`${e}T00:00:00`).toLocaleDateString("en-US",{weekday:"short",month:"short",day:"numeric"})}_renderNotes(e){let{notes:t}=e;return!t.enabled||t.notes.length===0?d:c`
       <section class="notes-card" aria-label="On this day">
         <div class="notes-header">
           <h2>On This Day</h2>
-          ${this._isAdmin?a`<button
+          ${this._isAdmin?c`<button
                 class="link-btn"
                 @click=${()=>this._toggleSwitch(t.switchEntityId,!0)}
                 title="Stop showing daily notes"
@@ -1628,49 +1676,49 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
                 Hide notes
               </button>`:d}
         </div>
-        ${t.notes.map(n=>a`<div class="note">
+        ${t.notes.map(n=>c`<div class="note">
             <div class="note-event"><span aria-hidden="true">${n.icon}</span> ${n.event}</div>
             <p class="note-text">${n.text}</p>
           </div>`)}
       </section>
-    `}_renderNotesOffer(e){let{notes:t}=e;return t.enabled||!t.switchEntityId||!this._isAdmin?d:a`<button
+    `}_renderNotesOffer(e){let{notes:t}=e;return t.enabled||!t.switchEntityId||!this._isAdmin?d:c`<button
       class="link-btn notes-offer"
       @click=${()=>this._toggleSwitch(t.switchEntityId,!1)}
     >
       📖 Show a short note about each holiday
-    </button>`}_showingInstead(e,t){if(!e.isToday||e.permanentSkip?.isOn||e.tonightSkip?.isOn)return"";let n=t.lights.flatMap(c=>c.segments);return n.some(c=>c.name===e.name)?"":[...new Set(n.map(c=>c.name))].join(", ")}_renderUpcomingRow(e,t){let n=this._showingInstead(e,t),c=n!==""&&t.lights.some(u=>u.segments.some(p=>["sacred","vigil"].includes(p.eventType))),i=e.permanentSkip,s=e.tonightSkip,l=e.customId?t.customEvents.find(u=>u.id===e.customId)??null:null;return a`
-      <div class="upcoming-row ${e.isToday?"today":""} ${i?.isOn?"skipped":""}">
+    </button>`}_showingInstead(e,t){if(!e.isToday||e.permanentSkip?.isOn||e.tonightSkip?.isOn)return"";let n=t.lights.flatMap(a=>a.segments);return n.some(a=>a.name===e.name)?"":[...new Set(n.map(a=>a.name))].join(", ")}_renderUpcomingRow(e,t){let n=this._showingInstead(e,t),a=n!==""&&t.lights.some(u=>u.segments.some(p=>["sacred","vigil"].includes(p.eventType))),o=e.permanentSkip,s=e.tonightSkip,l=e.customId?t.customEvents.find(u=>u.id===e.customId)??null:null;return c`
+      <div class="upcoming-row ${e.isToday?"today":""} ${o?.isOn?"skipped":""}">
         <span class="up-date">${e.isToday?"TODAY":this._formatEventDate(e.date)}</span>
         <span class="up-icon">${e.icon}</span>
         <span class="up-name"
-          >${e.name}${n?a`<span class="up-instead">Not showing tonight: ${n} is on instead</span>`:d}</span
+          >${e.name}${n?c`<span class="up-instead">Not showing tonight: ${n} is on instead</span>`:d}</span
         >
-        ${l?a`<span class="up-badge custom-badge">${ft[l.mode]}</span>
-              ${this._renderLightsBadge(l.allLights,l.lights,t)}`:a`<span class="up-badge">${e.category}</span>`}
+        ${l?c`<span class="up-badge custom-badge">${bt[l.mode]}</span>
+              ${this._renderLightsBadge(l.allLights,l.lights,t)}`:c`<span class="up-badge">${e.category}</span>`}
         <span class="up-chips">
-          ${e.colors.map(u=>a`<span class="up-chip" style="background:${u}"></span>`)}
+          ${e.colors.map(u=>c`<span class="up-chip" style="background:${u}"></span>`)}
         </span>
-        ${e.isToday&&!l&&!c&&!i?.isOn&&!s?.isOn?a`<button
+        ${e.isToday&&!l&&!a&&!o?.isOn&&!s?.isOn?c`<button
               class="up-action-btn ${e.isPicked?"active":""}"
               @click=${()=>this._setTonightPick(e.name)}
               title=${e.isPicked?"Clear this and go back to the normal night":"Show this event tonight"}
             >
               ${e.isPicked?"\u2605":"\u2606"}
             </button>`:d}
-        ${this._isAdmin?l?a`<button
+        ${this._isAdmin?l?c`<button
               class="up-action-btn"
               @click=${()=>this._openCustomModal(l,!0)}
               title="Edit this event's colors"
             >
               🎨
-            </button>`:a`<button
+            </button>`:c`<button
               class="up-action-btn ${e.overrideColors?"active":""}"
               @click=${()=>this._openColorModal(e)}
               title=${e.overrideColors?"Customized. Click to edit":"Customize colors for this event"}
             >
               🎨
             </button>`:d}
-        ${this._isAdmin&&this._effectLights(e,t).length>0?a`<button
+        ${this._isAdmin&&this._effectLights(e,t).length>0?c`<button
               class="up-action-btn ${Object.keys(e.effects).length>0?"active":""}"
               @click=${()=>this._effectEvent=e.name}
               title=${Object.values(e.effects).join(", ")||"Run a light effect for this event"}
@@ -1678,29 +1726,29 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
             >
               ✨
             </button>`:d}
-        ${s?a`<button
+        ${s?c`<button
               class="up-action-btn ${s.isOn?"active":""}"
               @click=${()=>this._toggleSwitch(s.entityId,s.isOn)}
               title=${s.isOn?"Skipped tonight. Click to restore":"Skip for tonight only (resets at midnight)"}
             >
               🌙
             </button>`:d}
-        ${i&&(this._isAdmin||i.isOn)?a`<button
-              class="up-action-btn ${i.isOn?"active":""}"
+        ${o&&(this._isAdmin||o.isOn)?c`<button
+              class="up-action-btn ${o.isOn?"active":""}"
               ?disabled=${!this._isAdmin}
-              @click=${()=>this._toggleSwitch(i.entityId,i.isOn)}
-              title=${this._isAdmin?i.isOn?"Turn back on, so this event runs again":"Permanently skip this event":"Skipped permanently. An admin can turn it back on"}
+              @click=${()=>this._toggleSwitch(o.entityId,o.isOn)}
+              title=${this._isAdmin?o.isOn?"Turn back on, so this event runs again":"Permanently skip this event":"Skipped permanently. An admin can turn it back on"}
             >
-              ${i.isOn?"\u2298":"\u25CB"}
+              ${o.isOn?"\u2298":"\u25CB"}
             </button>`:d}
-        ${l&&this._isAdmin?a`<button class="up-action-btn" title="Edit" @click=${()=>this._openCustomModal(l)}>
+        ${l&&this._isAdmin?c`<button class="up-action-btn" title="Edit" @click=${()=>this._openCustomModal(l)}>
                 ✏️
               </button>
               <button class="up-action-btn" title="Delete" @click=${()=>this._deleteCustomEvent(l)}>
                 🗑
               </button>`:d}
       </div>
-    `}_renderSkipChip(e){return a`
+    `}_renderSkipChip(e){return c`
       <button
         class="chip ${e.isOn?"skipped":""}"
         @click=${()=>this._toggleSwitch(e.entityId,e.isOn)}
@@ -1708,33 +1756,33 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
       >
         ${e.eventName}
       </button>
-    `}_orbColor(e){let t=this.hass?.states[e.lightEntity],n=t?.state==="on";if(n){let s=W(this.hass,e.lightEntity).map(p=>this.hass?.states[p]).find(p=>p?.state==="on")??t,l=s.attributes.rgb_color;if(Array.isArray(l)&&l.length===3)return{color:Rt(l),isOn:n};let u=s.attributes.color_temp_kelvin;if(u!=null)return{color:ce(u),isOn:n}}let c=e.activeColorEvent===e.currentEventName?e.activeColorIndex:null;return{color:e.currentColors[c??0],isOn:n}}_splitColors(e){if(e.currentEffect||e.overrideSource||e.activeColorEvent!==e.currentEventName)return[];let t=e.activeColorIndexes.map(n=>e.currentColors[n]).filter(Boolean);return t.length>1?t:[]}_renderOrb(e,t){let{color:n,isOn:c}=this._orbColor(e),i=c?this._splitColors(e):[],s=i.map((g,y)=>`${g} ${y*360/i.length}deg ${(y+1)*360/i.length}deg`).join(", "),l=i.length?`radial-gradient(circle at 38% 30%, rgba(255,255,255,.45) 0%, transparent 45%, rgba(0,0,0,.4) 100%), conic-gradient(${s})`:`radial-gradient(circle at 38% 30%, rgba(255,255,255,.45) 0%, ${n} 45%, rgba(0,0,0,.5) 100%)`,u=c&&!e.overrideSource&&e.currentColors.length>=At,p=n?`background: ${l}; box-shadow: 0 0 ${t==="full"?"24px":"12px"} ${vt(n,.627)}, 0 0 ${t==="full"?"46px":"23px"} ${vt(n,.208)};`:"";return a`<div
-      class="orb ${t} ${u?"spinning":""} ${c?"":"idle"}"
+    `}_orbColor(e){let t=this.hass?.states[e.lightEntity],n=t?.state==="on";if(n){let s=V(this.hass,e.lightEntity).map(p=>this.hass?.states[p]).find(p=>p?.state==="on")??t,l=s.attributes.rgb_color;if(Array.isArray(l)&&l.length===3)return{color:Ht(l),isOn:n};let u=s.attributes.color_temp_kelvin;if(u!=null)return{color:le(u),isOn:n}}let a=e.activeColorEvent===e.currentEventName?e.activeColorIndex:null;return{color:e.currentColors[a??0],isOn:n}}_splitColors(e){if(e.currentEffect||e.overrideSource||e.activeColorEvent!==e.currentEventName)return[];let t=e.activeColorIndexes.map(n=>e.currentColors[n]).filter(Boolean);return t.length>1?t:[]}_renderOrb(e,t){let{color:n,isOn:a}=this._orbColor(e),o=a?this._splitColors(e):[],s=o.map((g,y)=>`${g} ${y*360/o.length}deg ${(y+1)*360/o.length}deg`).join(", "),l=o.length?`radial-gradient(circle at 38% 30%, rgba(255,255,255,.45) 0%, transparent 45%, rgba(0,0,0,.4) 100%), conic-gradient(${s})`:`radial-gradient(circle at 38% 30%, rgba(255,255,255,.45) 0%, ${n} 45%, rgba(0,0,0,.5) 100%)`,u=a&&!e.overrideSource&&e.currentColors.length>=zt,p=n?`background: ${l}; box-shadow: 0 0 ${t==="full"?"24px":"12px"} ${xt(n,.627)}, 0 0 ${t==="full"?"46px":"23px"} ${xt(n,.208)};`:"";return c`<div
+      class="orb ${t} ${u?"spinning":""} ${a?"":"idle"}"
       style=${p}
-      title=${c?"What this light is showing now":"Light is off. This is tonight's color"}
-    ></div>`}_renderLightGrid(e){return e.lights.length===0?a`<div class="empty-state">
+      title=${a?"What this light is showing now":"Light is off. This is tonight's color"}
+    ></div>`}_renderLightGrid(e){return e.lights.length===0?c`<div class="empty-state">
         <p>No lights configured yet.</p>
         <p class="muted">Add a light from ChromaCal's settings to see it here.</p>
-      </div>`:a`<section class="light-grid ${this.narrow?"narrow":""}">
+      </div>`:c`<section class="light-grid ${this.narrow?"narrow":""}">
       ${e.lights.map(t=>this._renderLightCard(t))}
-    </section>`}_renderCompactContent(e){let t=this._canExpandLights&&e.currentStart&&e.currentEnd;return a`
+    </section>`}_renderCompactContent(e){let t=this._canExpandLights&&e.currentStart&&e.currentEnd;return c`
       ${this._renderOrb(e,"compact")}
       <div class="compact-info">
         <span class="light-name-eyebrow">${e.lightName}</span>
         <span class="event-name-headline compact">${e.currentEventName??"\u2014"}</span>
-        ${t?a`<span class="compact-time">${N(e.currentStart,e.currentEnd)}</span>`:d}
+        ${t?c`<span class="compact-time">${N(e.currentStart,e.currentEnd)}</span>`:d}
       </div>
-    `}_renderLightSections(e){if(e.lights.length===0)return this._renderLightGrid(e);let t=e.lights.filter(s=>s.isGroup),n=e.lights.filter(s=>!s.isGroup);return(t.length>0&&n.length>0?[{title:"Groups",lights:t},{title:"Single lights",lights:n}]:[{title:"Lights",lights:e.lights}]).map(({title:s,lights:l})=>a`<section class="light-section">
+    `}_renderLightSections(e){if(e.lights.length===0)return this._renderLightGrid(e);let t=e.lights.filter(s=>s.isGroup),n=e.lights.filter(s=>!s.isGroup);return(t.length>0&&n.length>0?[{title:"Groups",lights:t},{title:"Single lights",lights:n}]:[{title:"Lights",lights:e.lights}]).map(({title:s,lights:l})=>c`<section class="light-section">
         <h2>${s} <span class="section-count">${l.length}</span></h2>
         <div class="light-grid sectioned ${this.narrow?"narrow":""}">
           ${l.map((u,p)=>this._renderLightCard(u,l,p))}
         </div>
-      </section>`)}async _moveLightInSection(e,t,n){if(this._movingLight)return;let c=t.indexOf(e),i=t[n==="up"?c-1:c+1];if(!i)return;let s=A(this.hass).lights.map(u=>u.lightEntity),l=Math.abs(s.indexOf(i.lightEntity)-s.indexOf(e.lightEntity));this._movingLight=e.lightEntity;try{for(let u=0;u<l;u++)await this.hass.callService("chromacal","move_light",{light_entity:e.lightEntity,direction:n})}finally{this._movingLight=null}}get _canExpandLights(){return!0}_toggleExpanded(e){this._expandedLights=this._expandedLights.includes(e)?this._expandedLights.filter(t=>t!==e):[...this._expandedLights,e]}_renderForceWhite(e){return e.forceWhiteEntityId?e.overrideSource==="force_white"?a`<button class="force-white-btn active" @click=${()=>this._resumeLight(e.lightEntity)}>
+      </section>`)}async _moveLightInSection(e,t,n){if(this._movingLight)return;let a=t.indexOf(e),o=t[n==="up"?a-1:a+1];if(!o)return;let s=z(this.hass).lights.map(u=>u.lightEntity),l=Math.abs(s.indexOf(o.lightEntity)-s.indexOf(e.lightEntity));this._movingLight=e.lightEntity;try{for(let u=0;u<l;u++)await this.hass.callService("chromacal","move_light",{light_entity:e.lightEntity,direction:n})}finally{this._movingLight=null}}get _canExpandLights(){return!0}_toggleExpanded(e){this._expandedLights=this._expandedLights.includes(e)?this._expandedLights.filter(t=>t!==e):[...this._expandedLights,e]}_renderForceWhite(e){return e.forceWhiteEntityId?e.overrideSource==="force_white"?c`<button class="force-white-btn active" @click=${()=>this._resumeLight(e.lightEntity)}>
           Stop White
-        </button>`:a`<button class="force-white-btn" @click=${()=>this._fireForceWhiteCustom(e.lightEntity)}>
+        </button>`:c`<button class="force-white-btn" @click=${()=>this._fireForceWhiteCustom(e.lightEntity)}>
           Force White
-        </button>`:d}_renderLightCard(e,t=[],n=0){let c=this._canExpandLights;if(!(c&&this._expandedLights.includes(e.lightEntity)))return a`<div class="light-card compact" data-light-entity=${e.lightEntity}>
-        ${c?a`<button
+        </button>`:d}_renderLightCard(e,t=[],n=0){let a=this._canExpandLights;if(!(a&&this._expandedLights.includes(e.lightEntity)))return c`<div class="light-card compact" data-light-entity=${e.lightEntity}>
+        ${a?c`<button
               class="compact-open"
               title="Show schedule and controls"
               aria-expanded="false"
@@ -1743,10 +1791,10 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
               ${this._renderCompactContent(e)}<span class="compact-chevron">▾</span>
             </button>`:this._renderCompactContent(e)}
         ${this._renderForceWhite(e)}
-      </div>`;let s=new Date().getHours()+new Date().getMinutes()/60,l=Ee(e,s),u=Me(e,s,l,this._timelineGapPct(e.lightEntity)),p=u.some(b=>b.row===1&&!b.bare),g=X(e),y=le(e),E=S(e,s);return a`
+      </div>`;let s=new Date().getHours()+new Date().getMinutes()/60,l=Te(e,s),u=Le(e,s,l,this._timelineGapPct(e.lightEntity)),p=u.some(x=>x.row===1&&!x.bare),g=J(e),y=de(e),k=L(e,s);return c`
       <div class="light-card expanded" data-light-entity=${e.lightEntity}>
         <div class="expanded-bar">
-          ${this._isAdmin&&t.length>1?a`<div class="move-buttons">
+          ${this._isAdmin&&t.length>1?c`<div class="move-buttons">
                 <button
                   class="move-btn"
                   ?disabled=${n===0||this._movingLight!==null}
@@ -1777,69 +1825,69 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
           <div class="card-info">
             <span class="light-name-eyebrow">${e.lightName}</span>
             <span class="event-name-headline">${e.currentEventName??"No active event"}</span>
-            ${e.currentStart&&e.currentEnd?a`<span class="event-time-range"
+            ${e.currentStart&&e.currentEnd?c`<span class="event-time-range"
                   >${N(e.currentStart,e.currentEnd)}</span
                 >`:d}
           </div>
           ${this._renderForceWhite(e)}
         </div>
         ${this._renderColorBreakdown(e)}
-        ${e.segments.length>0?a`<div class="timeline-wrapper ${p?"two-rows":""}">
+        ${e.segments.length>0?c`<div class="timeline-wrapper ${p?"two-rows":""}">
               <div class="timeline">
-                ${g?(()=>{let{leftPct:b,widthPct:_}=Y(g.startTime,g.endTime,l);return _>0?a`<div
+                ${g?(()=>{let{leftPct:x,widthPct:$}=Q(g.startTime,g.endTime,l);return $>0?c`<div
                             class="timeline-seg fade-in"
-                            style="left:${b}%; width:${_}%; background:linear-gradient(to right, transparent, ${g.color})"
+                            style="left:${x}%; width:${$}%; background:linear-gradient(to right, transparent, ${g.color})"
                             title="Fading in (${N(g.startTime,g.endTime)})"
                           ></div>`:d})():d}
-                ${y?(()=>{let{leftPct:b,widthPct:_}=Y(y.startTime,y.endTime,l),h=E>=f(y.startTime)&&E<f(y.endTime);return a`<div
+                ${y?(()=>{let{leftPct:x,widthPct:$}=Q(y.startTime,y.endTime,l),h=k>=f(y.startTime)&&k<f(y.endTime);return c`<div
                         class="timeline-seg warm ${h?"current":""}"
-                        style="left:${b}%; width:${_}%; background:${H(e).color}"
-                        title="${H(e).label} (${N(y.startTime,y.endTime)})"
+                        style="left:${x}%; width:${$}%; background:${F(e).color}"
+                        title="${F(e).label} (${N(y.startTime,y.endTime)})"
                       ></div>`})():d}
-                ${e.segments.map(b=>{let{leftPct:_,widthPct:h}=Y(b.startTime,b.endTime,l),w=b.name===e.currentEventName;return a`<div
+                ${e.segments.map(x=>{let{leftPct:$,widthPct:h}=Q(x.startTime,x.endTime,l),w=x.name===e.currentEventName;return c`<div
                     class="timeline-seg ${w?"current":""}"
-                    style="left:${_}%; width:${h}%; background:${b.colors[0]??"var(--cc-s2)"}"
-                    title="${b.name} (${N(b.startTime,b.endTime)})"
+                    style="left:${$}%; width:${h}%; background:${x.colors[0]??"var(--cc-s2)"}"
+                    title="${x.name} (${N(x.startTime,x.endTime)})"
                   ></div>`})}
               </div>
               <div class="timeline-marks">
-                ${u.map(b=>a`
+                ${u.map(x=>c`
                     <div
-                      class="tl-mark ${b.align} ${b.label==="NOW"?"now":""} ${b.row===1?"row1":""}"
-                      style="left:${b.leftPct}%"
+                      class="tl-mark ${x.align} ${x.label==="NOW"?"now":""} ${x.row===1?"row1":""}"
+                      style="left:${x.leftPct}%"
                     >
                       <div class="tl-mark-line"></div>
-                      ${b.bare?d:a`<span class="tl-mark-lbl ${b.emphasize?"hl":""}"
-                              >${b.label}</span
-                            ><span class="tl-mark-lbl ${b.emphasize?"hl":""}">${L(b.time)}</span>`}
+                      ${x.bare?d:c`<span class="tl-mark-lbl ${x.emphasize?"hl":""}"
+                              >${x.label}</span
+                            ><span class="tl-mark-lbl ${x.emphasize?"hl":""}">${O(x.time)}</span>`}
                     </div>
                   `)}
               </div>
             </div>
-            ${e.fadeOut!==null&&e.fadeOut>0?a`<div class="tl-fade-row">
+            ${e.fadeOut!==null&&e.fadeOut>0?c`<div class="tl-fade-row">
                   <span class="tl-fi-in"></span>
                   <span class="tl-fi-out" title="Lights dim to off over this duration"
-                    >Fades off over ${Q(e.fadeOut)}</span
+                    >Fades off over ${X(e.fadeOut)}</span
                   >
                 </div>`:d}`:d}
         ${this._renderScheduleList(e,s)}
         ${this._renderQuickControls(e)}
       </div>
-    `}_renderColorBreakdown(e){if(e.currentEffect&&!e.overrideSource)return a`<div class="color-breakdown">
+    `}_renderColorBreakdown(e){if(e.currentEffect&&!e.overrideSource)return c`<div class="color-breakdown">
         <div class="cb-row on">
           <span class="cb-hex">✨ ${e.currentEffect}</span>
           <span class="cb-state">ON</span>
         </div>
-      </div>`;if(e.currentColors.length===0)return d;let t=e.activeColorEvent===e.currentEventName?e.activeColorIndexes:[];return a`
+      </div>`;if(e.currentColors.length===0)return d;let t=e.activeColorEvent===e.currentEventName?e.activeColorIndexes:[];return c`
       <div class="color-breakdown">
-        ${e.currentColors.map((n,c)=>{let i=t.includes(c),s=parseInt(n.replace("#",""),16),l=`${s>>16&255}, ${s>>8&255}, ${s&255}`;return a`<div class="cb-row ${i?"on":""}">
+        ${e.currentColors.map((n,a)=>{let o=t.includes(a),s=parseInt(n.replace("#",""),16),l=`${s>>16&255}, ${s>>8&255}, ${s&255}`;return c`<div class="cb-row ${o?"on":""}">
             <span class="cb-swatch" style="background:${n}"></span>
             <span class="cb-hex">${n.toUpperCase()}</span>
             <span class="cb-rgb">rgb(${l})</span>
-            <span class="cb-state">${i?"ON":"OFF"}</span>
+            <span class="cb-state">${o?"ON":"OFF"}</span>
           </div>`})}
       </div>
-    `}_renderQuickControls(e){let t=e.overrideSource==="test_tonight",n=e.overrideSource==="color_override",c=e.overrideSource==="force_white",i=this._forceWhiteKelvin[e.lightEntity]??ve[1].value,s=this._forceWhiteHold[e.lightEntity]??mt;return a`
+    `}_renderQuickControls(e){let t=e.overrideSource==="test_tonight",n=e.overrideSource==="color_override",a=e.overrideSource==="force_white",o=this._forceWhiteKelvin[e.lightEntity]??we[1].value,s=this._forceWhiteHold[e.lightEntity]??ft;return c`
       <div class="quick-controls">
         <div class="quick-controls-label">▸ Quick Controls</div>
         <div class="qc-grid">
@@ -1857,18 +1905,18 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
             <span class="qc-icon">${n?"\u23F9\uFE0F":"\u{1F3A8}"}</span>${n?"Stop Override":"Color Override"}
           </button>
           <button
-            class="qc-btn qc-btn-force-white ${c?"active":""}"
-            @click=${()=>c?this._resumeLight(e.lightEntity):this._fireForceWhiteCustom(e.lightEntity)}
+            class="qc-btn qc-btn-force-white ${a?"active":""}"
+            @click=${()=>a?this._resumeLight(e.lightEntity):this._fireForceWhiteCustom(e.lightEntity)}
           >
-            <span class="qc-icon">${c?"\u23F9\uFE0F":"\u{1F4A1}"}</span>
-            <span>${c?"Stop White":"Force White"}</span>
+            <span class="qc-icon">${a?"\u23F9\uFE0F":"\u{1F4A1}"}</span>
+            <span>${a?"Stop White":"Force White"}</span>
             <select
               class="qc-kelvin-sel"
               @click=${l=>l.stopPropagation()}
               @change=${l=>this._onForceWhiteKelvinChange(e.lightEntity,l)}
-              .value=${String(i)}
+              .value=${String(o)}
             >
-              ${ve.map(l=>a`<option value=${l.value} ?selected=${l.value===i}>${l.label}</option>`)}
+              ${we.map(l=>c`<option value=${l.value} ?selected=${l.value===o}>${l.label}</option>`)}
             </select>
             <select
               class="qc-kelvin-sel"
@@ -1877,7 +1925,7 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
               @change=${l=>this._onForceWhiteHoldChange(e.lightEntity,l)}
               .value=${String(s)}
             >
-              ${ht.map(l=>a`<option value=${l.value} ?selected=${l.value===s}>Hold: ${l.label}</option>`)}
+              ${gt.map(l=>c`<option value=${l.value} ?selected=${l.value===s}>Hold: ${l.label}</option>`)}
             </select>
           </button>
           <button
@@ -1889,7 +1937,7 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
           </button>
         </div>
       </div>
-    `}_renderQuickColorOverrideModal(){let e=this._quickColorOverride;return a`
+    `}_renderQuickColorOverrideModal(){let e=this._quickColorOverride;return c`
       <div class="modal-overlay" @click=${this._closeQuickColorOverride}>
         <div class="modal-dialog" @click=${t=>t.stopPropagation()}>
           <h3>Color Override</h3>
@@ -1905,7 +1953,7 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
               .value=${String(e.duration)}
               @change=${t=>this._quickColorOverride={...e,duration:Number(t.target.value)}}
             >
-              ${ht.map(t=>a`<option value=${t.value} ?selected=${t.value===e.duration}>
+              ${gt.map(t=>c`<option value=${t.value} ?selected=${t.value===e.duration}>
                     ${t.label}
                   </option>`)}
             </select>
@@ -1921,30 +1969,30 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
           </div>
         </div>
       </div>
-    `}_renderScheduleList(e,t){let n=S(e,t),c=(g,y)=>({kind:"point",label:g,time:L(y),done:n>=f(y)}),i=[];e.sunsetHour!==null&&i.push(c("Lights On",P(e.sunsetHour))),e.sunsetFadeEnabled&&e.sunsetHour!==null&&e.sunsetFadeOffsetMin!==null&&i.push(c("HA Fade-In Starts",P(e.sunsetHour-e.sunsetFadeOffsetMin/60)));let s=e.segments[0];s&&i.push(c("ChromaCal Colors Fire",s.startTime)),e.fadeIn!==null&&i.push({kind:"feature",label:"Color Fade-In",value:Q(e.fadeIn),isOn:e.fadeIn>0});for(let g of e.segments){let y=f(g.startTime),E=f(g.endTime);i.push({kind:"segment",label:g.name,time:N(g.startTime,g.endTime),done:n>=E,active:n>=y&&n<E,color:g.colors[0]??null})}let l=ae(e);e.warmwhiteEnabled&&l!==null&&i.push(c("Warm White",l)),i.push({kind:"feature",label:H(e).label,value:e.warmwhiteTime!==null?L(e.warmwhiteTime):"\u2014",isOn:e.warmwhiteEnabled}),e.fadeOut!==null&&i.push({kind:"feature",label:"Dim Out",value:Q(e.fadeOut),isOn:e.fadeOut>0}),e.scheduleEndTime!==null&&i.push(c("Lights Off",e.scheduleEndTime)),i.push({kind:"feature",label:"Verify Off",value:e.scheduleEndTime!==null?L(se(e.scheduleEndTime,30)):"\u2014",isOn:e.verifyOffEnabled});let u=e.warmwhiteEnabled?re(n,l):null,p=re(n,e.scheduleEndTime);return a`
+    `}_renderScheduleList(e,t){let n=L(e,t),a=(g,y)=>({kind:"point",label:g,time:O(y),done:n>=f(y)}),o=[];e.sunsetHour!==null&&o.push(a("Lights On",B(e.sunsetHour))),e.sunsetFadeEnabled&&e.sunsetHour!==null&&e.sunsetFadeOffsetMin!==null&&o.push(a("HA Fade-In Starts",B(e.sunsetHour-e.sunsetFadeOffsetMin/60)));let s=e.segments[0];s&&o.push(a("ChromaCal Colors Fire",s.startTime)),e.fadeIn!==null&&o.push({kind:"feature",label:"Color Fade-In",value:X(e.fadeIn),isOn:e.fadeIn>0});for(let g of e.segments){let y=f(g.startTime),k=f(g.endTime);o.push({kind:"segment",label:g.name,time:N(g.startTime,g.endTime),done:n>=k,active:n>=y&&n<k,color:g.colors[0]??null})}let l=ce(e);e.warmwhiteEnabled&&l!==null&&o.push(a("Warm White",l)),o.push({kind:"feature",label:F(e).label,value:e.warmwhiteTime!==null?O(e.warmwhiteTime):"\u2014",isOn:e.warmwhiteEnabled}),e.fadeOut!==null&&o.push({kind:"feature",label:"Dim Out",value:X(e.fadeOut),isOn:e.fadeOut>0}),e.scheduleEndTime!==null&&o.push(a("Lights Off",e.scheduleEndTime)),o.push({kind:"feature",label:"Verify Off",value:e.scheduleEndTime!==null?O(se(e.scheduleEndTime,30)):"\u2014",isOn:e.verifyOffEnabled});let u=e.warmwhiteEnabled?ae(n,l):null,p=ae(n,e.scheduleEndTime);return c`
       <div class="schedule-list">
-        ${e.overrideSource?a`<div class="schedule-override-banner">
+        ${e.overrideSource?c`<div class="schedule-override-banner">
               ${Dt[e.overrideSource]??e.overrideSource} active — overriding
               the schedule below
             </div>`:d}
-        ${u||p?a`<div class="schedule-countdowns">
-              ${u?a`<span>${u} until ${L(l)}</span>`:d}
-              ${p?a`<span>${p} until ${L(e.scheduleEndTime)}</span>`:d}
+        ${u||p?c`<div class="schedule-countdowns">
+              ${u?c`<span>${u} until ${O(l)}</span>`:d}
+              ${p?c`<span>${p} until ${O(e.scheduleEndTime)}</span>`:d}
             </div>`:d}
-        ${i.map(g=>this._renderScheduleRow(g))}
+        ${o.map(g=>this._renderScheduleRow(g))}
       </div>
-    `}_renderScheduleRow(e){if(e.kind==="feature")return a`<div class="sched-row sched-feat">
+    `}_renderScheduleRow(e){if(e.kind==="feature")return c`<div class="sched-row sched-feat">
         <span class="sched-sep">──</span>
         <span class="sched-feat-lbl">${e.label}</span>
         <span class="sched-feat-val">${e.value}</span>
         <span class="feat-tog ${e.isOn?"on":""}">${e.isOn?"ON":"OFF"}</span>
-      </div>`;let t=e.kind==="segment"&&e.active,n=e.done?"\u2705":t?"\u25B6":"\u25CB";return a`<div class="sched-row ${t?"active":""}">
+      </div>`;let t=e.kind==="segment"&&e.active,n=e.done?"\u2705":t?"\u25B6":"\u25CB";return c`<div class="sched-row ${t?"active":""}">
       <span class="sched-row-icon">${n}</span>
-      ${e.kind==="segment"&&e.color?a`<span class="sched-row-swatch" style="background:${e.color}"></span>`:d}
+      ${e.kind==="segment"&&e.color?c`<span class="sched-row-swatch" style="background:${e.color}"></span>`:d}
       <span class="sched-row-label">${e.label}</span>
       <span class="sched-row-time">${e.time}</span>
-      ${t?a`<span class="sched-now">◀ NOW</span>`:d}
-    </div>`}};v.MAX_COLORS=6,v.styles=[et,tt,$`
+      ${t?c`<span class="sched-now">◀ NOW</span>`:d}
+    </div>`}};v.MAX_COLORS=6,v.styles=[nt,it,_`
       :host {
         display: block;
         font-family: var(--cc-font);
@@ -3563,11 +3611,11 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
       .card-content {
         padding: 0 16px 16px;
       }
-    `],m([O({attribute:!1})],v.prototype,"hass",2),m([O({type:Boolean})],v.prototype,"narrow",2),m([O({attribute:!1})],v.prototype,"panel",2),m([x()],v.prototype,"_themePreset",2),m([x()],v.prototype,"_skipFilter",2),m([x()],v.prototype,"_manageSkipsOpen",2),m([x()],v.prototype,"_controlsOpen",2),m([x()],v.prototype,"_houseViewOpen",2),m([x()],v.prototype,"_houseViewLoadFailed",2),m([x()],v.prototype,"_layout",2),m([x()],v.prototype,"_colorModalEvent",2),m([x()],v.prototype,"_colorModalColors",2),m([x()],v.prototype,"_colorModalPickerValue",2),m([x()],v.prototype,"_effectEvent",2),m([x()],v.prototype,"_customDraft",2),m([x()],v.prototype,"_customError",2),m([x()],v.prototype,"_customSaving",2),m([x()],v.prototype,"_customListOpen",2),m([x()],v.prototype,"_forceWhiteKelvin",2),m([x()],v.prototype,"_forceWhiteHold",2),m([x()],v.prototype,"_quickColorOverride",2),m([x()],v.prototype,"_clockText",2),m([x()],v.prototype,"_hiddenAlerts",2),m([x()],v.prototype,"_customizing",2),m([x()],v.prototype,"_movingLight",2),m([x()],v.prototype,"_expandedLights",2),v=m([D("chromacal-panel")],v);var R=class extends v{constructor(){super(),this.narrow=!0}setConfig(r){}get _isPanel(){return!1}get _canExpandLights(){return!1}get _usesSavedLayout(){return!1}static getStubConfig(){return{}}getCardSize(){return this.hass?Math.max(1,A(this.hass).lights.length):1}getGridOptions(){return{rows:"auto",columns:12,min_columns:6}}render(){if(!this.hass)return d;B(V(this.hass.locale));let r=A(this.hass);return a`
+    `],m([T({attribute:!1})],v.prototype,"hass",2),m([T({type:Boolean})],v.prototype,"narrow",2),m([T({attribute:!1})],v.prototype,"panel",2),m([b()],v.prototype,"_themePreset",2),m([b()],v.prototype,"_skipFilter",2),m([b()],v.prototype,"_manageSkipsOpen",2),m([b()],v.prototype,"_controlsOpen",2),m([b()],v.prototype,"_houseViewOpen",2),m([b()],v.prototype,"_houseViewLoadFailed",2),m([b()],v.prototype,"_layout",2),m([b()],v.prototype,"_colorModalEvent",2),m([b()],v.prototype,"_colorModalColors",2),m([b()],v.prototype,"_colorModalPickerValue",2),m([b()],v.prototype,"_effectEvent",2),m([b()],v.prototype,"_customDraft",2),m([b()],v.prototype,"_customError",2),m([b()],v.prototype,"_customSaving",2),m([b()],v.prototype,"_customListOpen",2),m([b()],v.prototype,"_forceWhiteKelvin",2),m([b()],v.prototype,"_forceWhiteHold",2),m([b()],v.prototype,"_quickColorOverride",2),m([b()],v.prototype,"_clockText",2),m([b()],v.prototype,"_hiddenAlerts",2),m([b()],v.prototype,"_customizing",2),m([b()],v.prototype,"_movingLight",2),m([b()],v.prototype,"_expandedLights",2),v=m([D("chromacal-panel")],v);var H=class extends v{constructor(){super(),this.narrow=!0}setConfig(r){}get _isPanel(){return!1}get _canExpandLights(){return!1}get _usesSavedLayout(){return!1}static getStubConfig(){return{}}getCardSize(){return this.hass?Math.max(1,z(this.hass).lights.length):1}getGridOptions(){return{rows:"auto",columns:12,min_columns:6}}render(){if(!this.hass)return d;j(U(this.hass.locale));let r=z(this.hass);return c`
       <ha-card header="ChromaCal">
         <div class="card-content">${this._renderLightGrid(r)}</div>
       </ha-card>
-    `}};R.styles=[...v.styles,$`
+    `}};H.styles=[...v.styles,_`
       /* The dashboard already spaces its cards: no panel margin around ours. */
       :host {
         padding: 0;
@@ -3609,24 +3657,25 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
           font-size: 13px;
         }
       }
-    `],R=m([D("chromacal-card")],R);var I=class extends R{constructor(){super(...arguments);this._config={type:"custom:chromacal-house-card"}}connectedCallback(){super.connectedCallback(),this._loadHouseView()}setConfig(e){if(e.view&&!["auto","2d","3d"].includes(e.view))throw new Error('"view" must be auto, 2d or 3d.');this._config=e}static getConfigForm(){let e={view:"What to show",still:"Keep the house still (can't be turned by touch)",show_lights:"Show each light and Force White under the house"};return{schema:[{name:"view",selector:{select:{mode:"dropdown",options:[{value:"auto",label:"Whichever I picked last"},{value:"3d",label:"3D model"},{value:"2d",label:"2D picture"}]}}},{name:"still",selector:{boolean:{}}},{name:"show_lights",selector:{boolean:{}}}],computeLabel:t=>e[t.name]??t.name}}static getStubConfig(){return{view:"auto",show_lights:!0}}getCardSize(){return 6+(this._config.show_lights?super.getCardSize():0)}_renderHouse(e,t={}){let n=this._config.view;return this._houseViewLoadFailed?a`<p class="house-view-reload">
+    `],H=m([D("chromacal-card")],H);var I=class extends H{constructor(){super(...arguments);this._config={type:"custom:chromacal-house-card"}}connectedCallback(){super.connectedCallback(),this._loadHouseView()}setConfig(e){if(e.view&&!["auto","2d","3d"].includes(e.view))throw new Error('"view" must be auto, 2d or 3d.');this._config=e}static getConfigForm(){let e={view:"What to show",still:"Keep the house still (can't be turned by touch)",show_lights:"Show each light and Force White under the house"};return{schema:[{name:"view",selector:{select:{mode:"dropdown",options:[{value:"auto",label:"Whichever I picked last"},{value:"3d",label:"3D model"},{value:"2d",label:"2D picture"}]}}},{name:"still",selector:{boolean:{}}},{name:"show_lights",selector:{boolean:{}}}],computeLabel:t=>e[t.name]??t.name}}static getStubConfig(){return{view:"auto",show_lights:!0}}getCardSize(){return 6+(this._config.show_lights?super.getCardSize():0)}_renderHouse(e,t={}){let n=this._config.view;return this._houseViewLoadFailed?c`<p class="house-view-reload">
           ChromaCal was updated since this page loaded. Reload the page to see your house.
-        </p>`:a`<chromacal-house-view
+        </p>`:c`<chromacal-house-view
           display
           .look=${t.look??""}
           .tint=${t.tint??""}
           ?calm=${t.calm??!1}
+          ?fill=${t.fill??!1}
           ?still=${this._config.still??!1}
           .view=${n==="2d"||n==="3d"?n:""}
           .hass=${this.hass}
           .model=${e.houseView}
           .lights=${e.lights}
-        ></chromacal-house-view>`}render(){if(!this.hass)return d;B(V(this.hass.locale));let e=A(this.hass);return a`
+        ></chromacal-house-view>`}render(){if(!this.hass)return d;j(U(this.hass.locale));let e=z(this.hass);return c`
       <ha-card>
         ${this._renderHouse(e)}
-        ${this._config.show_lights?a`<div class="house-lights">${this._renderLightGrid(e)}</div>`:d}
+        ${this._config.show_lights?c`<div class="house-lights">${this._renderLightGrid(e)}</div>`:d}
       </ha-card>
-    `}};I.styles=[...R.styles,$`
+    `}};I.styles=[...H.styles,_`
       ha-card {
         overflow: hidden;
       }
@@ -3635,79 +3684,88 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
         container-type: inline-size;
         padding: 12px;
       }
-    `],m([x()],I.prototype,"_config",2),I=m([D("chromacal-house-card")],I);var C=class extends I{constructor(){super(...arguments);this._now=new Date;this._awakeUntil=0;this._options=pe({type:"custom:chromacal-tonight-card"})}connectedCallback(){super.connectedCallback(),this._now=new Date,this._tick=setInterval(()=>this._now=new Date,5e3)}disconnectedCallback(){super.disconnectedCallback(),clearInterval(this._tick)}setConfig(e){let t=pe(e);super.setConfig(e),this._options=t}static getConfigForm(){let e=I.getConfigForm();return{schema:[...Ye,...e.schema.filter(t=>t.name!=="show_lights"),...Qe],computeLabel:t=>Ge[t.name]??e.computeLabel(t)}}static getStubConfig(){return{look:"classic",view:"auto",dim:!0}}getCardSize(){return 10}_isMoving(e){return e||this._options.motion==="off"?!1:this._options.motion==="on"||!window.matchMedia("(prefers-reduced-motion: reduce)").matches}_isDim(e,t){if(!this._options.dim||this._now.getTime()<this._awakeUntil||e.lights.length===0)return!1;let n=this.hass.states["sun.sun"]?.state;return(n?n==="below_horizon":t<6||t>=21)&&e.lights.every(i=>Z(i,t)&&this.hass.states[i.lightEntity]?.state!=="on")}_headline(e,t){let n=e.lights.find(l=>l.currentEventName)??e.lights[0];if(!n)return{label:"ChromaCal",title:"No lights yet",colors:[]};if(e.globals.emergencyOn)return{label:"Right now",title:"Emergency Mode",colors:["#ff0000","#0000ff"]};if(e.lights.every(l=>l.overrideSource==="force_white"))return{label:"Right now",title:"Force White",colors:["#ffd9a8"]};let c=n.currentEventName??"Nothing planned",i=n.currentColors;if(Z(n,t))return n.scheduleEndTime!==null&&S(n,t)>=f(n.scheduleEndTime)?{label:"Lights are off for the night",title:c,colors:i}:{label:"Tonight",title:c,colors:i};let s=le(n);return s&&S(n,t)>=f(s.startTime)?{label:`Until ${L(s.endTime)}`,title:"Warm white",colors:[H(n).color]}:{label:"Right now",title:c,colors:i}}_renderNext(e,t){let n=e.upcomingEvents.find(l=>!l.isToday&&!l.permanentSkip?.isOn),c=de(e.lights),i=c?.scheduleEndTime,s=c&&i&&S(c,t)<f(i);return a`<div class="tn-next">
-      ${s?a`<div>Lights off at ${L(i)}</div>`:d}
-      ${n?a`<div>
+    `],m([b()],I.prototype,"_config",2),I=m([D("chromacal-house-card")],I);var M=class extends I{constructor(){super(...arguments);this._now=new Date;this._awakeUntil=0;this._options=me({type:"custom:chromacal-tonight-card"});this.preview=!1;this.editMode=!1;this._width=0;this._emergencyArmed=!1;this._watched=null;this._sizeWatch=new ResizeObserver(()=>this._measure());this._measure=()=>{this._width=this._watched?.clientWidth??0,this.requestUpdate()}}connectedCallback(){super.connectedCallback(),this._now=new Date,this._tick=setInterval(()=>this._now=new Date,5e3),window.addEventListener("resize",this._measure)}disconnectedCallback(){super.disconnectedCallback(),clearInterval(this._tick),clearTimeout(this._armTimer),this._emergencyArmed=!1,window.removeEventListener("resize",this._measure),this._sizeWatch.disconnect(),this._watched=null}updated(e){super.updated(e);let t=this.renderRoot.querySelector(".tn");t!==this._watched&&(this._sizeWatch.disconnect(),this._watched=t,t&&this._sizeWatch.observe(t))}_fit(){let e=this._width||390,t=this.layout==="panel"?window.innerHeight-56:1/0,n=e>=760&&e>t*(t===1/0?0:1.05),a=(s,l,u)=>Math.min(u,Math.max(s,l)),o=n?a(.8,Math.min(e/1280,t/744),5):a(.82,Math.min(e/390,t/780),3);return{wide:n,px:o*this._options.size/100}}getGridOptions(){return{rows:"auto",columns:"full",min_columns:6}}setConfig(e){let t=me(e);super.setConfig(e),this._options=t}static getConfigForm(){let e=I.getConfigForm();return{schema:[...Xe,...e.schema.filter(t=>t.name!=="show_lights"),...Je],computeLabel:t=>Ye[t.name]??e.computeLabel(t),computeHelper:t=>Qe[t.name]}}static getStubConfig(){return{look:"classic",view:"auto",size:100,dim:!0}}getCardSize(){return 10}_isMoving(e){return e||this._options.motion==="off"?!1:this._options.motion==="on"||!window.matchMedia("(prefers-reduced-motion: reduce)").matches}_isDim(e,t){if(!this._options.dim||this._now.getTime()<this._awakeUntil||e.lights.length===0)return!1;let n=this.hass.states["sun.sun"]?.state;return(n?n==="below_horizon":t<6||t>=21)&&e.lights.every(o=>ee(o,t)&&this.hass.states[o.lightEntity]?.state!=="on")}_headline(e,t){let n=e.lights.find(l=>l.currentEventName)??e.lights[0];if(!n)return{label:"ChromaCal",title:"No lights yet",colors:[]};if(e.globals.emergencyOn)return{label:"Right now",title:"Emergency Mode",colors:["#ff0000","#0000ff"]};if(e.lights.every(l=>l.overrideSource==="force_white"))return{label:"Right now",title:"Force White",colors:["#ffd9a8"]};let a=n.currentEventType==="default"?"Everyday lights":n.currentEventName??"Nothing planned",o=n.currentColors;if(ee(n,t))return n.scheduleEndTime!==null&&L(n,t)>=f(n.scheduleEndTime)?{label:"Lights are off for the night",title:a,colors:o}:{label:"Tonight",title:a,colors:o};let s=de(n);return s&&L(n,t)>=f(s.startTime)?{label:`Until ${O(s.endTime)}`,title:"Warm white",colors:[F(n).color]}:{label:"Right now",title:a,colors:o}}_renderNext(e,t){let n=e.upcomingEvents.find(l=>!l.isToday&&!l.permanentSkip?.isOn),a=pe(e.lights),o=a?.scheduleEndTime,s=a&&o&&L(a,t)<f(o);return c`<div class="tn-next">
+      ${s?c`<div>Lights off at ${O(o)}</div>`:d}
+      ${n?c`<div>
             Next: ${n.icon} ${n.name},
             ${new Date(`${n.date}T00:00`).toLocaleDateString(this.hass.locale?.language,{weekday:"short",month:"short",day:"numeric"})}
           </div>`:d}
-    </div>`}_renderBigWhite(e){let t=e.lights.filter(c=>c.forceWhiteEntityId);if(t.length===0)return d;let n=t.filter(c=>c.overrideSource==="force_white");return a`<div class="tn-white">
-      ${n.length<t.length?a`<button @click=${()=>t.forEach(c=>this._fireForceWhiteCustom(c.lightEntity))}>
+    </div>`}_renderBigWhite(e){let t=e.lights.filter(a=>a.forceWhiteEntityId);if(t.length===0)return d;let n=t.filter(a=>a.overrideSource==="force_white");return c`<div class="tn-white">
+      ${n.length<t.length?c`<button @click=${()=>t.forEach(a=>this._fireForceWhiteCustom(a.lightEntity))}>
             Force White
           </button>`:d}
-      ${n.length>0?a`<button class="on" @click=${()=>n.forEach(c=>this._resumeLight(c.lightEntity))}>
+      ${n.length>0?c`<button class="on" @click=${()=>n.forEach(a=>this._resumeLight(a.lightEntity))}>
             Stop White
           </button>`:d}
-    </div>`}_renderStage(e,t,n,c,i,{label:s,title:l},u,p){let{look:g,hide:y}=this._options,E=this.hass.locale?.language,b=new Intl.DateTimeFormat(E,{hour:"numeric",minute:"2-digit",hour12:U()}).formatToParts(this._now),_=b.find(M=>M.type==="dayPeriod")?.value,h=b.filter(M=>M.type!=="dayPeriod").map(M=>M.value).join("").trim(),w=y.has("countdown")?null:Le(e.lights,t),T=this.hass.states["sun.sun"]?.state,te=T?T==="above_horizon":t>=7&&t<18,xt=g!=="clock"&&!y.has("house");return a`<ha-card>
+    </div>`}_renderStage(e,t,n,a,o,{label:s,title:l},u,p,g){let{look:y,hide:k}=this._options,x=this.hass.locale?.language,$=new Intl.DateTimeFormat(x,{hour:"numeric",minute:"2-digit",hour12:q()}).formatToParts(this._now),h=$.find(S=>S.type==="dayPeriod")?.value,w=$.filter(S=>S.type!=="dayPeriod").map(S=>S.value).join("").trim(),C=k.has("countdown")?null:Ie(e.lights,t),P=this.hass.states["sun.sun"]?.state,A=P?P==="above_horizon":t>=7&&t<18,ne=y!=="clock"&&!k.has("house");return c`<ha-card>
       <div
-        class="tn hud ${g} ${te?"day":""} ${p} ${e.globals.emergencyOn?"alarm":""}"
-        style=${u?`--hud: ${u}; --hud-soft: ${u}47`:""}
+        class="tn hud ${y} ${A?"day":""} ${p} ${e.globals.emergencyOn?"alarm":""}"
+        style="--px: ${g.toFixed(3)}px; ${u?`--hud: ${u}; --hud-soft: ${u}47`:""}"
         @pointerdown=${()=>this._awakeUntil=Date.now()+6e4}
       >
-        ${c?a`<div class="tn-glow" style="background: ${c}"></div>`:d}
+        ${a?c`<div class="tn-glow" style="background: ${a}"></div>`:d}
         <div class="hud-floor"></div>
         <div class="hud-stars"></div>
         <div class="hud-visor"></div>
+        ${this._renderFx(e,n,o)}
         <div class="hud-grid">
-          ${xt?a`<div class="tn-house">
-                ${e.houseView.path2d||e.houseView.path3d?a`${this._renderHouse(e,{look:g==="retro"?"pixel":"hologram",tint:u??"",calm:!this._isMoving(n)})}
-                      <div class="hud-scan"></div>`:a`<div class="tn-orbs">
-                      ${e.lights.map(M=>a`<div>${this._renderOrb(M,"full")}<span>${M.lightName}</span></div>`)}
+          ${ne?c`<div class="tn-house ${this._shows2d(e)?"flat":""}">
+                ${e.houseView.path2d||e.houseView.path3d?c`${this._renderHouse(e,{look:y==="retro"?"pixel":"hologram",tint:u??"",calm:!this._isMoving(n),fill:!0})}
+                      ${y==="hud"?c`<div class="hud-scan"></div>`:d}`:c`<div class="tn-orbs">
+                      ${e.lights.map(S=>c`<div>${this._renderOrb(S,"full")}<span>${S.lightName}</span></div>`)}
                     </div>`}
               </div>`:d}
           <div class="hud-left">
             <div class="hud-dial">
               <div class="hud-time">
-                ${Ce(w,i)}
+                ${ze(C,o)}
                 <div class="hud-clock">
-                  <div class="time">${h}</div>
-                  ${_?a`<div class="ampm">${_}</div>`:d}
+                  <div class="time">${w}</div>
+                  ${h?c`<div class="ampm">${h}</div>`:d}
                   <div class="date">
-                    ${this._now.toLocaleDateString(E,{weekday:"short",month:"short",day:"numeric"})}
+                    ${this._now.toLocaleDateString(x,{weekday:"short",month:"short",day:"numeric"})}
                   </div>
                 </div>
               </div>
-              ${Ie(w,i)}
-              ${w?a`<div class="hud-count">${Oe(w)}</div>`:d}
+              ${De(C,o)}
+              ${C?c`<div class="hud-count">${Ae(C)}</div>`:d}
             </div>
-            ${y.has("lights")||g==="clock"?d:Ae(e,M=>this.hass.states[M.lightEntity]?.state,M=>this._renderOrb(M,"full"))}
+            ${k.has("lights")||y==="clock"?d:Ne(e,S=>this.hass.states[S.lightEntity]?.state,S=>this._renderOrb(S,"full"))}
+            ${this._renderEmergency(e)}
           </div>
-          <div class="hud-mid">${this._renderAlerts(e)}</div>
+          <div class="hud-mid">${this._renderAlerts(e)}${this._renderEffectNote(e)}</div>
           <div class="hud-right">
             <div class="hud-box hud-event tn-event">
               <div class="tn-label">${s}</div>
               <div class="tn-title">${l}</div>
-              ${this._renderChips(i)}
+              ${this._renderChips(o)}
             </div>
-            ${y.has("next")?d:a`<div class="hud-box hud-next">${this._renderNext(e,t)}</div>`}
+            ${k.has("next")?d:c`<div class="hud-box hud-next">${this._renderNext(e,t)}</div>`}
             ${this._renderBigWhite(e)}
           </div>
         </div>
-        ${this._renderFx(e,n,i)}
         <div class="tn-dim"></div>
       </div>
-    </ha-card>`}_renderChips(e){return this._options.hide.has("colors")?d:a`<div class="tn-colors">${e.map(t=>a`<span style="background: ${t}"></span>`)}</div>`}_renderFx(e,t,n){if(!this._isMoving(t)||e.globals.emergencyOn)return d;let c=e.lights.find(i=>i.currentEventName)?.currentEventName??null;return Re(ze(this._options.effect,c),n)}render(){if(!this.hass)return d;B(V(this.hass.locale));let e=A(this.hass),t=this._now.getHours()+this._now.getMinutes()/60,{label:n,title:c,colors:i}=this._headline(e,t),s=this.hass.locale?.language,l=i.filter(T=>/^#[0-9a-f]{6}$/i.test(T)),u=["25% 30%","75% 35%","50% 80%","15% 75%"].map((T,te)=>l.length?`radial-gradient(circle at ${T}, ${l[te%l.length]}, transparent 38%)`:""),{look:p,hide:g,text:y,flip:E}=this._options,b=g.has("glow")?"":u.filter(Boolean).join(", "),_=this._isDim(e,t),h=e.globals.emergencyOn?null:qe(this._options.accent,l),w=[_&&"dim",this._isMoving(_)&&"moving",y==="large"&&"big",E&&"flip"].filter(Boolean).join(" ");return p!=="classic"?this._renderStage(e,t,_,b,l,{label:n,title:c},h,w):a`
+    </ha-card>`}_shows2d(e){let t=this._config.view;return t==="2d"||t==="3d"?t==="2d":(this.renderRoot.querySelector("chromacal-house-view")?.shownView??e.houseView.mode)==="2d"}_renderEmergency(e){let{emergencyEntityId:t,emergencyOn:n}=e.globals;if(!t||this._options.hide.has("emergency")&&!n)return d;let a=this._emergencyArmed&&!n;return c`<button
+      class="tn-emergency ${n?"on":""} ${a?"armed":""}"
+      title="Flashes an alert pattern on every light until you stop it"
+      aria-live="polite"
+      @click=${()=>{if(clearTimeout(this._armTimer),n||a){this._emergencyArmed=!1,this._toggleSwitch(t,n);return}this._emergencyArmed=!0,this._armTimer=setTimeout(()=>this._emergencyArmed=!1,5e3)}}
+    >
+      ${n?"Stop Emergency Mode":a?"Tap again to start":"Emergency Mode"}
+    </button>`}_renderEffectNote(e){let{effect:t,motion:n}=this._options;if(!(this.preview||this.editMode)||t==="off")return d;let a=e.lights.find(s=>s.currentEventName)?.currentEventName??null,o=this._isMoving(!1)?ue(t,a)?null:"No effect matches tonight. It will show on holidays like Christmas and Halloween.":n==="off"?"Holiday effects need Movement. Change Movement from Hold still to see them.":"This device asks for less motion, so holiday effects are off here. Set Movement to Always move to see them.";return o?c`<div class="tn-note" role="status">${o}</div>`:d}_renderChips(e){return this._options.hide.has("colors")?d:c`<div class="tn-colors">${e.map(t=>c`<span style="background: ${t}"></span>`)}</div>`}_renderFx(e,t,n){if(!this._isMoving(t)||e.globals.emergencyOn)return d;let a=e.lights.find(o=>o.currentEventName)?.currentEventName??null;return Fe(ue(this._options.effect,a),n)}render(){if(!this.hass)return d;j(U(this.hass.locale));let e=z(this.hass),t=this._now.getHours()+this._now.getMinutes()/60,{label:n,title:a,colors:o}=this._headline(e,t),s=this.hass.locale?.language,l=o.filter(A=>/^#[0-9a-f]{6}$/i.test(A)),u=["25% 30%","75% 35%","50% 80%","15% 75%"].map((A,ne)=>l.length?`radial-gradient(circle at ${A}, ${l[ne%l.length]}, transparent 38%)`:""),{look:p,hide:g,flip:y,effect:k}=this._options,{wide:x,px:$}=this._fit(),h=g.has("glow")?"":u.filter(Boolean).join(", "),w=this._isDim(e,t),C=e.globals.emergencyOn?null:Ke(this._options.accent,l),P=[w&&"dim",this._isMoving(w)&&"moving",x&&"wide",y&&"flip"].filter(Boolean).join(" ");return p!=="classic"?this._renderStage(e,t,w,h,l,{label:n,title:a},C,P,$):c`
       <ha-card>
         <div
-          class="tn ${w}"
-          style=${h?`--tn-accent: ${h}`:""}
+          class="tn ${P}"
+          style="--px: ${$.toFixed(3)}px; ${C?`--tn-accent: ${C}`:""}"
           @pointerdown=${()=>this._awakeUntil=Date.now()+6e4}
         >
-          ${b?a`<div class="tn-glow" style="background: ${b}"></div>`:d}
+          ${h?c`<div class="tn-glow" style="background: ${h}"></div>`:d}
+          ${this._renderFx(e,w,l)}
           <div class="tn-top">
             <div>
               <div class="tn-clock">
-                ${this._now.toLocaleTimeString(s,{hour:"numeric",minute:"2-digit",hour12:U()})}
+                ${this._now.toLocaleTimeString(s,{hour:"numeric",minute:"2-digit",hour12:q()})}
               </div>
               <div class="tn-date">
                 ${this._now.toLocaleDateString(s,{weekday:"long",month:"long",day:"numeric"})}
@@ -3715,24 +3773,24 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
             </div>
             <div class="tn-event">
               <div class="tn-label">${n}</div>
-              <div class="tn-title">${c}</div>
+              <div class="tn-title">${a}</div>
               ${this._renderChips(l)}
             </div>
           </div>
-          ${this._renderAlerts(e)}
+          ${this._renderAlerts(e)} ${this._renderEffectNote(e)}
           <div class="tn-house">
-            ${g.has("house")?d:e.houseView.path2d||e.houseView.path3d?this._renderHouse(e):a`<div class="tn-orbs">
-                  ${e.lights.map(T=>a`<div>${this._renderOrb(T,"full")}<span>${T.lightName}</span></div>`)}
+            ${g.has("house")?d:e.houseView.path2d||e.houseView.path3d?this._renderHouse(e,{look:k==="off"?void 0:"clear"}):c`<div class="tn-orbs">
+                  ${e.lights.map(A=>c`<div>${this._renderOrb(A,"full")}<span>${A.lightName}</span></div>`)}
                 </div>`}
           </div>
           <div class="tn-bottom">
-            ${g.has("next")?d:this._renderNext(e,t)} ${this._renderBigWhite(e)}
+            <div>${g.has("next")?d:this._renderNext(e,t)} ${this._renderEmergency(e)}</div>
+            ${this._renderBigWhite(e)}
           </div>
-          ${this._renderFx(e,_,l)}
           <div class="tn-dim"></div>
         </div>
       </ha-card>
-    `}};C.styles=[...I.styles,$`
+    `}};M.styles=[...I.styles,_`
       .tn {
         position: relative;
         display: flex;
@@ -3749,7 +3807,8 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
       }
 
       :host([layout="panel"]) .tn {
-        min-height: calc(100vh - var(--tn-header));
+        --full: calc(100vh - var(--tn-header));
+        min-height: var(--full);
       }
 
       ha-card {
@@ -3807,7 +3866,7 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
       }
 
       .tn-clock {
-        font-size: clamp(40px, 8vw, 92px);
+        font-size: calc(46 * var(--px));
         font-weight: 300;
         line-height: 1;
         font-variant-numeric: tabular-nums;
@@ -3816,7 +3875,7 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
       .tn-date,
       .tn-label,
       .tn-next {
-        font-size: clamp(14px, 1.8vw, 20px);
+        font-size: max(14px, calc(16 * var(--px)));
       }
 
       .tn-date,
@@ -3830,7 +3889,7 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
       }
 
       .tn-title {
-        font-size: clamp(24px, 4.2vw, 50px);
+        font-size: calc(28 * var(--px));
         font-weight: 700;
         line-height: 1.15;
       }
@@ -3853,7 +3912,7 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
         display: flex;
         align-items: center;
         /* Leaves room above and below, so the button is always on screen. */
-        --header-height: calc(var(--tn-header) + 290px);
+        --header-height: calc(var(--tn-header) + 300 * var(--px));
       }
 
       .tn-house chromacal-house-view {
@@ -3875,9 +3934,55 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
         text-align: center;
       }
 
+      .tn.wide:not(.hud) .tn-clock {
+        font-size: calc(88 * var(--px));
+      }
+
+      .tn.wide:not(.hud) .tn-title {
+        font-size: calc(48 * var(--px));
+      }
+
+      .tn.wide .tn-date,
+      .tn.wide .tn-label,
+      .tn.wide .tn-next {
+        font-size: max(14px, calc(19 * var(--px)));
+      }
+
+      .tn-emergency {
+        min-height: calc(44 * var(--px));
+        margin-top: calc(8 * var(--px));
+        padding: 0 calc(16 * var(--px));
+        font: inherit;
+        font-size: max(14px, calc(15 * var(--px)));
+        color: #ffb3b3;
+        background: rgba(40, 6, 10, 0.75);
+        border: 1px solid #ff6b6b;
+        border-radius: calc(10 * var(--px));
+        cursor: pointer;
+      }
+
+      .tn-emergency.armed,
+      .tn-emergency.on {
+        font-weight: 700;
+        color: #fff;
+        background: #b3261e;
+      }
+
+      .tn-note {
+        padding: 10px 14px;
+        font-size: 15px;
+        color: #1a1206;
+        background: #ffd98a;
+        border-radius: 8px;
+      }
+
+      .tn .alerts {
+        font-size: max(14px, calc(15 * var(--px)));
+      }
+
       .tn-orbs .orb {
-        width: 110px;
-        height: 110px;
+        width: calc(110 * var(--px));
+        height: calc(110 * var(--px));
         margin: 0 auto 14px;
       }
 
@@ -3896,11 +4001,22 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
         z-index: 2;
       }
 
+      .tn.wide:not(.hud) .tn-bottom {
+        position: sticky;
+        bottom: 12px;
+        z-index: 2;
+      }
+
+      /* Out of its row, so it can stick to the whole card's height. */
+      .tn:not(.hud):not(.wide) .tn-bottom {
+        display: contents;
+      }
+
       .tn-white button {
-        min-height: 64px;
-        padding: 0 32px;
+        min-height: calc(64 * var(--px));
+        padding: 0 calc(32 * var(--px));
         font: inherit;
-        font-size: 20px;
+        font-size: calc(20 * var(--px));
         font-weight: 700;
         color: #1a1206;
         background: #ffe2b8;
@@ -3935,7 +4051,7 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
       }
 
       @media (max-width: 600px) {
-        .tn-event,
+        .tn:not(.hud) .tn-event,
         .tn-white {
           margin-left: 0;
           text-align: left;
@@ -3950,4 +4066,4 @@ import{a as $,b as a,c as xe,d,e as G,f as D,g as O,h as x,j as we,k as A,l as W
           flex: 1 1 100%;
         }
       }
-    `,De,Fe,He],m([O({reflect:!0})],C.prototype,"layout",2),m([x()],C.prototype,"_now",2),m([x()],C.prototype,"_awakeUntil",2),m([x()],C.prototype,"_options",2),C=m([D("chromacal-tonight-card")],C);function Ht(){try{let o=JSON.parse(localStorage.getItem(bt)??"null");return o?.day!==new Date().toDateString()||!Array.isArray(o.ids)?[]:o.ids.filter(r=>typeof r=="string")}catch{return[]}}function be(o,r){return(e,t)=>{try{let n=A(e);return r&&!n.houseView.path2d&&!n.houseView.path3d?null:n.lights.some(i=>i.lightEntity===t||i.scheduleEntityId===t||W(e,i.lightEntity).includes(t))?{config:{type:`custom:${o}`}}:null}catch{return null}}}window.customCards=window.customCards||[];window.customCards.push({type:"chromacal-card",name:"ChromaCal",description:"Compact status for your ChromaCal lights.",getEntitySuggestion:be("chromacal-card",!1)});window.customCards.push({type:"chromacal-house-card",name:"ChromaCal House",description:"Your house in 2D or 3D, glowing in your lights' live colors.",getEntitySuggestion:be("chromacal-house-card",!0)});window.customCards.push({type:"chromacal-tonight-card",name:"ChromaCal Tonight",description:"Full screen for a wall tablet: the time, tonight's holiday, your house and a big Force White.",getEntitySuggestion:be("chromacal-tonight-card",!1)});export{R as ChromaCalCard,I as ChromaCalHouseCard,v as ChromaCalPanel,C as ChromaCalTonightCard};
+    `,Re,Pe,We],m([T({reflect:!0})],M.prototype,"layout",2),m([b()],M.prototype,"_now",2),m([b()],M.prototype,"_awakeUntil",2),m([b()],M.prototype,"_options",2),m([T({type:Boolean})],M.prototype,"preview",2),m([T({type:Boolean})],M.prototype,"editMode",2),m([b()],M.prototype,"_width",2),m([b()],M.prototype,"_emergencyArmed",2),M=m([D("chromacal-tonight-card")],M);function Ft(){try{let i=JSON.parse(localStorage.getItem(wt)??"null");return i?.day!==new Date().toDateString()||!Array.isArray(i.ids)?[]:i.ids.filter(r=>typeof r=="string")}catch{return[]}}function ye(i,r){return(e,t)=>{try{let n=z(e);return r&&!n.houseView.path2d&&!n.houseView.path3d?null:n.lights.some(o=>o.lightEntity===t||o.scheduleEntityId===t||V(e,o.lightEntity).includes(t))?{config:{type:`custom:${i}`}}:null}catch{return null}}}window.customCards=window.customCards||[];window.customCards.push({type:"chromacal-card",name:"ChromaCal",description:"Compact status for your ChromaCal lights.",getEntitySuggestion:ye("chromacal-card",!1)});window.customCards.push({type:"chromacal-house-card",name:"ChromaCal House",description:"Your house in 2D or 3D, glowing in your lights' live colors.",getEntitySuggestion:ye("chromacal-house-card",!0)});window.customCards.push({type:"chromacal-tonight-card",name:"ChromaCal Tonight",description:"Full screen for a wall tablet: the time, tonight's holiday, your house and a big Force White.",getEntitySuggestion:ye("chromacal-tonight-card",!1)});export{H as ChromaCalCard,I as ChromaCalHouseCard,v as ChromaCalPanel,M as ChromaCalTonightCard};

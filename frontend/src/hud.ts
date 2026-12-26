@@ -109,7 +109,6 @@ export const hudStyles = css`
   .tn.hud {
     --hud: #7fe9ff;
     --hud-soft: rgba(127, 233, 255, 0.28);
-    container-type: inline-size;
     display: block;
     padding: 0;
     font-family: Bahnschrift, "DIN Alternate", "Roboto Condensed", "Segoe UI", Roboto, sans-serif;
@@ -133,7 +132,7 @@ export const hudStyles = css`
     bottom: 0;
     height: 75%;
     overflow: hidden;
-    transform: perspective(500px) rotateX(66deg);
+    transform: perspective(calc(500 * var(--px))) rotateX(66deg);
     transform-origin: 50% 100%;
     -webkit-mask-image: linear-gradient(transparent 5%, #000 70%);
     mask-image: linear-gradient(transparent 5%, #000 70%);
@@ -143,43 +142,43 @@ export const hudStyles = css`
   .hud-floor::before {
     content: "";
     position: absolute;
-    inset: -64px 0 0;
+    inset: calc(-64 * var(--px)) 0 0;
     background:
-      linear-gradient(var(--hud-soft) 2px, transparent 2px) 0 0 / 64px 64px,
-      linear-gradient(90deg, var(--hud-soft) 2px, transparent 2px) 50% 0 / 64px 64px;
+      linear-gradient(var(--hud-soft) calc(2 * var(--px)), transparent calc(2 * var(--px))) 0 0 / calc(64 * var(--px)) calc(64 * var(--px)),
+      linear-gradient(90deg, var(--hud-soft) calc(2 * var(--px)), transparent calc(2 * var(--px))) 50% 0 / calc(64 * var(--px)) calc(64 * var(--px));
   }
 
   @keyframes hud-floor {
     to {
-      transform: translateY(64px);
+      transform: translateY(calc(64 * var(--px)));
     }
   }
 
   /* Visor: four corners and a soft dark edge. */
   .tn.hud > .hud-visor {
     position: absolute;
-    inset: 10px;
+    inset: calc(10 * var(--px));
     pointer-events: none;
     --c: var(--hud);
     background:
-      linear-gradient(var(--c), var(--c)) 0 0 / 46px 2px,
-      linear-gradient(var(--c), var(--c)) 0 0 / 2px 46px,
-      linear-gradient(var(--c), var(--c)) 100% 0 / 46px 2px,
-      linear-gradient(var(--c), var(--c)) 100% 0 / 2px 46px,
-      linear-gradient(var(--c), var(--c)) 0 100% / 46px 2px,
-      linear-gradient(var(--c), var(--c)) 0 100% / 2px 46px,
-      linear-gradient(var(--c), var(--c)) 100% 100% / 46px 2px,
-      linear-gradient(var(--c), var(--c)) 100% 100% / 2px 46px;
+      linear-gradient(var(--c), var(--c)) 0 0 / calc(46 * var(--px)) calc(2 * var(--px)),
+      linear-gradient(var(--c), var(--c)) 0 0 / calc(2 * var(--px)) calc(46 * var(--px)),
+      linear-gradient(var(--c), var(--c)) 100% 0 / calc(46 * var(--px)) calc(2 * var(--px)),
+      linear-gradient(var(--c), var(--c)) 100% 0 / calc(2 * var(--px)) calc(46 * var(--px)),
+      linear-gradient(var(--c), var(--c)) 0 100% / calc(46 * var(--px)) calc(2 * var(--px)),
+      linear-gradient(var(--c), var(--c)) 0 100% / calc(2 * var(--px)) calc(46 * var(--px)),
+      linear-gradient(var(--c), var(--c)) 100% 100% / calc(46 * var(--px)) calc(2 * var(--px)),
+      linear-gradient(var(--c), var(--c)) 100% 100% / calc(2 * var(--px)) calc(46 * var(--px));
     background-repeat: no-repeat;
     opacity: 0.75;
   }
 
   .hud-grid {
     display: grid;
-    gap: 16px;
+    gap: calc(16 * var(--px));
     box-sizing: border-box;
     min-height: inherit;
-    padding: 28px;
+    padding: calc(26 * var(--px));
   }
 
   /* Words and buttons stay in front of falling snow. */
@@ -190,7 +189,8 @@ export const hudStyles = css`
 
   .hud-time {
     position: relative;
-    width: min(100%, 270px);
+    container-type: inline-size;
+    width: min(100%, calc(240 * var(--px)));
     aspect-ratio: 1;
     margin: 0 auto;
   }
@@ -230,7 +230,7 @@ export const hudStyles = css`
   .hud-ring .left {
     stroke-width: 6;
     transform: rotate(-90deg);
-    filter: drop-shadow(0 0 3px rgba(255, 255, 255, 0.35));
+    filter: drop-shadow(0 0 calc(3 * var(--px)) rgba(255, 255, 255, 0.35));
   }
 
   @keyframes hud-spin {
@@ -247,11 +247,11 @@ export const hudStyles = css`
     align-items: center;
     justify-content: center;
     text-align: center;
-    text-shadow: 0 0 18px var(--hud-soft);
+    text-shadow: 0 0 calc(18 * var(--px)) var(--hud-soft);
   }
 
   .hud-clock .time {
-    font-size: 62px;
+    font-size: 23cqw;
     font-weight: 400;
     line-height: 1;
     font-variant-numeric: tabular-nums;
@@ -259,28 +259,28 @@ export const hudStyles = css`
 
   .hud-clock .ampm,
   .hud-clock .date {
-    font-size: 17px;
+    font-size: max(12px, 7cqw);
     color: var(--hud);
   }
 
   .hud-count {
     width: fit-content;
-    margin: 12px auto 0;
-    padding: 6px 14px;
-    font-size: 19px;
+    margin: calc(12 * var(--px)) auto 0;
+    padding: calc(6 * var(--px)) calc(14 * var(--px));
+    font-size: calc(19 * var(--px));
     text-align: center;
     background: rgba(3, 14, 24, 0.78);
   }
 
   .hud-box {
-    padding: 14px 16px;
+    padding: calc(14 * var(--px)) calc(16 * var(--px));
     background: rgba(3, 14, 24, 0.72);
-    border: 1px solid var(--hud-soft);
-    clip-path: polygon(0 0, calc(100% - 16px) 0, 100% 16px, 100% 100%, 16px 100%, 0 calc(100% - 16px));
+    border: calc(1 * var(--px)) solid var(--hud-soft);
+    clip-path: polygon(0 0, calc(100% - calc(16 * var(--px))) 0, 100% calc(16 * var(--px)), 100% 100%, calc(16 * var(--px)) 100%, 0 calc(100% - calc(16 * var(--px))));
   }
 
   .hud-event {
-    border-left: 3px solid var(--hud);
+    border-left: calc(3 * var(--px)) solid var(--hud);
   }
 
   .hud .tn-event {
@@ -289,12 +289,12 @@ export const hudStyles = css`
   }
 
   .hud .tn-label {
-    font-size: 17px;
+    font-size: calc(17 * var(--px));
     color: var(--hud);
   }
 
   .hud .tn-title {
-    font-size: clamp(28px, 3.4vw, 44px);
+    font-size: calc(34 * var(--px));
     overflow-wrap: anywhere;
   }
 
@@ -308,22 +308,22 @@ export const hudStyles = css`
   }
 
   .hud .tn-next {
-    font-size: 17px;
+    font-size: calc(17 * var(--px));
     line-height: 1.5;
   }
 
   .hud-light {
     display: flex;
     align-items: center;
-    gap: 10px;
-    padding: 5px 0;
-    font-size: 17px;
+    gap: calc(10 * var(--px));
+    padding: calc(5 * var(--px)) 0;
+    font-size: calc(17 * var(--px));
   }
 
   .hud-light .orb {
     flex: none;
-    width: 20px;
-    height: 20px;
+    width: calc(20 * var(--px));
+    height: calc(20 * var(--px));
     margin: 0;
   }
 
@@ -342,9 +342,16 @@ export const hudStyles = css`
 
   .hud .tn-house {
     position: relative;
+    z-index: 0;
     min-width: 0;
     overflow: hidden;
     --hv-display-radius: 0;
+  }
+
+  .hud .tn-house chromacal-house-view {
+    position: absolute;
+    inset: 0;
+    height: 100%;
   }
 
   .hud-scan {
@@ -360,9 +367,9 @@ export const hudStyles = css`
     left: 0;
     right: 0;
     top: 0;
-    height: 90px;
+    height: calc(90 * var(--px));
     background: linear-gradient(transparent, var(--hud-soft));
-    border-bottom: 1px solid var(--hud);
+    border-bottom: calc(1 * var(--px)) solid var(--hud);
     opacity: 0.35;
   }
 
@@ -381,90 +388,124 @@ export const hudStyles = css`
   }
 
   .hud .tn-white button {
+    min-height: calc(64 * var(--px));
+    font-size: calc(20 * var(--px));
     flex: 1;
     border-radius: 0;
-    clip-path: polygon(0 0, calc(100% - 16px) 0, 100% 16px, 100% 100%, 16px 100%, 0 calc(100% - 16px));
+    clip-path: polygon(0 0, calc(100% - calc(16 * var(--px))) 0, 100% calc(16 * var(--px)), 100% 100%, calc(16 * var(--px)) 100%, 0 calc(100% - calc(16 * var(--px))));
   }
 
-  /* Wide enough for a wall tablet: the house fills the middle, behind. */
-  @container (min-width: 900px) {
-    .hud-grid {
-      grid-template-columns: 290px minmax(0, 1fr) 290px;
-      grid-template-rows: auto 1fr auto;
-      padding: 34px;
-    }
-
-    .hud-left,
-    .hud-right,
-    .hud-mid {
-      position: relative;
-      z-index: 1;
-      display: flex;
-      flex-direction: column;
-      gap: 16px;
-      pointer-events: none;
-    }
-
-    .hud-left > *,
-    .hud-right > *,
-    .hud-mid > * {
-      pointer-events: auto;
-    }
-
-    .hud-left {
-      grid-area: 1 / 1 / 4 / 2;
-      justify-content: space-between;
-    }
-
-    .hud-mid {
-      grid-area: 1 / 2 / 2 / 3;
-    }
-
-    .hud-right {
-      grid-area: 1 / 3 / 4 / 4;
-    }
-
-    .hud-right .tn-white {
-      flex-direction: column;
-      margin-top: auto;
-    }
-
-    .hud-right .tn-white button {
-      flex: none;
-      min-height: 76px;
-    }
-
-    .hud .tn-house {
-      grid-area: 1 / 1 / 4 / 4;
-      margin: 0 190px;
-      --header-height: calc(var(--tn-header) + 68px);
-    }
+  /* A landscape screen: the house fills it, with everything else around it. */
+  .hud.wide .hud-grid {
+    grid-template-columns: calc(250 * var(--px)) minmax(0, 1fr) calc(250 * var(--px));
+    grid-template-rows: auto 1fr auto;
+    min-height: max(calc(560 * var(--px)), var(--full, calc(0 * var(--px))));
   }
 
-  /* On a phone the order is: clock, holiday, alerts, house, lights, white. */
-  @container (max-width: 899px) {
-    .hud-left,
-    .hud-right {
-      display: contents;
-    }
+  .hud.wide .hud-left,
+  .hud.wide .hud-right,
+  .hud.wide .hud-mid {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    gap: calc(14 * var(--px));
+    pointer-events: none;
+  }
 
-    .hud-dial { order: 1; }
-    .hud-event { order: 2; }
-    .hud-mid { order: 3; }
-    .hud-grid .tn-white { order: 4; }
-    .hud-grid .tn-house { order: 5; }
-    .hud-lights { order: 6; }
-    .hud-next { order: 7; }
+  .hud.wide .hud-left > *,
+  .hud.wide .hud-right > *,
+  .hud.wide .hud-mid > * {
+    pointer-events: auto;
+  }
 
-    .hud-grid {
-      grid-template-columns: minmax(0, 1fr);
-      padding: 22px;
-    }
+  .hud.wide .hud-left {
+    grid-area: 1 / 1 / 4 / 2;
+  }
 
-    .hud-mid:empty {
-      display: none;
-    }
+  .hud.wide .hud-lights {
+    margin-top: auto;
+  }
 
+  .hud.wide .hud-mid {
+    grid-area: 1 / 2 / 2 / 3;
+  }
+
+  .hud.wide .hud-right {
+    grid-area: 1 / 3 / 4 / 4;
+  }
+
+  .hud.wide .hud-right .tn-white {
+    flex-direction: column;
+    margin-top: auto;
+  }
+
+  .hud.wide .hud-right .tn-white button {
+    flex: none;
+    min-height: calc(76 * var(--px));
+  }
+
+  .hud.wide .tn-house {
+    grid-area: 1 / 1 / 4 / 4;
+    margin: 0 calc(150 * var(--px));
+  }
+
+  /* A phone, a narrow column or a tablet stood upright: clock and holiday
+   * side by side, then the house as big as it fits. */
+  .hud:not(.wide) .hud-left,
+  .hud:not(.wide) .hud-right {
+    display: contents;
+  }
+
+  .hud:not(.wide) .hud-grid {
+    grid-template-columns: minmax(0, 6fr) minmax(0, 7fr);
+    align-content: start;
+    gap: calc(12 * var(--px));
+    padding: calc(20 * var(--px));
+  }
+
+  .hud:not(.wide) .hud-grid > *,
+  .hud:not(.wide) .hud-grid > div > * {
+    grid-column: 1 / -1;
+  }
+
+  .hud:not(.wide) .hud-grid .hud-dial {
+    grid-area: 1 / 1 / 2 / 2;
+    align-self: center;
+  }
+
+  .hud:not(.wide) .hud-grid .hud-event {
+    grid-area: 1 / 2 / 2 / 3;
+    align-self: center;
+  }
+
+  .hud:not(.wide) .hud-mid { order: 1; }
+  .hud:not(.wide) .tn-house { order: 2; }
+  .hud:not(.wide) .tn-white { order: 3; }
+  .hud:not(.wide) .hud-lights { order: 4; }
+  .hud:not(.wide) .hud-next { order: 5; }
+  .hud:not(.wide) .tn-emergency { order: 6; }
+
+  .hud:not(.wide) .tn-house {
+    aspect-ratio: 3 / 2;
+    margin: 0 calc(-14 * var(--px));
+  }
+
+  .hud:not(.wide) .tn-house.flat {
+    aspect-ratio: 16 / 9;
+  }
+
+  .hud:not(.wide) .hud-count {
+    font-size: calc(14 * var(--px));
+    padding: calc(4 * var(--px)) calc(6 * var(--px));
+  }
+
+  .hud:not(.wide) .tn-title {
+    font-size: calc(26 * var(--px));
+  }
+
+  .hud:not(.wide) .hud-mid:empty {
+    display: none;
   }
 
   /* Only when movement is wanted, and not while dimmed for the night. */

@@ -87,7 +87,8 @@ export interface ChromaCalTonightCardConfig extends ChromaCalHouseCardConfig {
   look?: string;
   motion?: string;
   effect?: string;
-  text?: string;
+  /** Percent. */
+  size?: number;
   accent?: string;
   flip?: boolean;
   hide?: string[];
