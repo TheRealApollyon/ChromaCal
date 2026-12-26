@@ -1084,6 +1084,10 @@ export class ChromaCalHouseView extends LitElement {
       }
     });
 
+    renderer.domElement.addEventListener("dblclick", () => {
+      if (this.display && !this.still) this._fitHouse();
+    });
+
     this._scene = scene;
     this._camera = camera;
     this._renderer = renderer;
@@ -1197,6 +1201,55 @@ export class ChromaCalHouseView extends LitElement {
       total += a.distanceTo(b);
     }
     return seen ? total / seen : 0;
+  }
+
+  /** Double-click or double-tap on a dashboard: the whole model back in view,
+   * from the same direction, however far it was turned or zoomed. */
+  private _fitHouse(): void {
+    const THREE = this._threeMod;
+    const camera = this._camera;
+    const controls = this._controls;
+    if (!THREE || !camera || !controls || !this._model3d) return;
+    const all = new THREE.Box3().setFromObject(this._model3d);
+    if (all.isEmpty()) return;
+    // Whatever stands clear of the ground: the house, not its lawn.
+    const ground = all.min.y + (all.max.y - all.min.y) * 0.12;
+    const spot = new THREE.Vector3();
+    const eachPoint = (use: (point: THREE.Vector3) => void) =>
+      this._model3d?.traverse((part) => {
+        const points = (part as THREE.Mesh).isMesh && (part as THREE.Mesh).geometry.getAttribute("position");
+        if (!points) return;
+        for (let k = 0; k < points.count; k++) {
+          part.localToWorld(spot.fromBufferAttribute(points, k));
+          if (spot.y > ground) use(spot);
+        }
+      });
+    const box = new THREE.Box3();
+    eachPoint((point) => box.expandByPoint(point));
+    if (box.isEmpty()) box.copy(all);
+    const center = box.getCenter(new THREE.Vector3());
+    const away = camera.position.clone().sub(controls.target).normalize();
+    away.y = Math.min(0.5, Math.max(0.12, away.y)); // not from below or straight above
+    if (Math.hypot(away.x, away.z) < 0.1) away.z = 1;
+    away.normalize();
+    const right = new THREE.Vector3(0, 1, 0).cross(away).normalize();
+    const up = away.clone().cross(right);
+    const tanV = Math.tan((camera.fov * Math.PI) / 360);
+    const tanH = tanV * camera.aspect;
+    let distance = 0;
+    eachPoint((point) => {
+      point.sub(center);
+      const reach = Math.max(Math.abs(point.dot(right)) / tanH, Math.abs(point.dot(up)) / tanV);
+      distance = Math.max(distance, point.dot(away) + reach);
+    });
+    if (!distance) distance = all.getSize(spot).length();
+    controls.target.copy(center);
+    camera.position.copy(center).addScaledVector(away, distance * 1.04);
+    this._sway = 0;
+    this._swayClock = 0;
+    controls.update();
+    this._needsDraw = true;
+    this._saveCamera();
   }
 
   /** Camera angles are picked in a 16:9 view. In a taller one, look wider so

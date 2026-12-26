@@ -73,20 +73,20 @@ export const lookStyles = css`
   }
 
   .retro .hud-clock .time {
-    font-size: calc(46 * var(--px));
+    font-size: max(12px, calc(46 * var(--px)));
     font-weight: 700;
     letter-spacing: calc(-2 * var(--px));
   }
 
   .retro .hud-clock .ampm,
   .retro .hud-clock .date {
-    font-size: calc(16 * var(--px));
+    font-size: max(12px, calc(16 * var(--px)));
   }
 
   .retro .hud-dial .hud-count {
     margin-top: calc(10 * var(--px));
     padding: 0;
-    font-size: calc(15 * var(--px));
+    font-size: max(12px, calc(15 * var(--px)));
     background: none;
   }
 
@@ -113,7 +113,7 @@ export const lookStyles = css`
   }
 
   .retro .tn-title {
-    font-size: calc(28 * var(--px));
+    font-size: max(12px, calc(28 * var(--px)));
   }
 
   .retro .tn-colors span {
@@ -185,29 +185,29 @@ export const lookStyles = css`
   }
 
   .clock .hud-clock .time {
-    font-size: calc(120 * var(--px));
+    font-size: max(12px, calc(120 * var(--px)));
     font-weight: 300;
     line-height: 0.95;
   }
 
   .clock .hud-clock .ampm,
   .clock .hud-clock .date {
-    font-size: calc(26 * var(--px));
+    font-size: max(12px, calc(26 * var(--px)));
   }
 
   .clock .hud-count {
     margin-top: calc(6 * var(--px));
     background: none;
-    font-size: calc(22 * var(--px));
+    font-size: max(12px, calc(22 * var(--px)));
   }
 
   .clock.wide .hud-clock .time {
-    font-size: calc(230 * var(--px));
+    font-size: max(12px, calc(230 * var(--px)));
   }
 
   .clock.wide .hud-clock .ampm,
   .clock.wide .hud-clock .date {
-    font-size: calc(34 * var(--px));
+    font-size: max(12px, calc(34 * var(--px)));
   }
 
   .clock .hud-box {

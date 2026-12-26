@@ -128,7 +128,8 @@ export const OPTION_LABELS: Record<string, string> = {
 /** Small print under a setting. */
 export const OPTION_HELP: Record<string, string> = {
   effect: "Shows behind the house, and only while Movement is on.",
-  size: "Everything fits the screen by itself. This makes it bigger or smaller.",
+  size: "Everything fits the screen by itself. Above 100% it may need scrolling.",
+  still: "Unlocked, drag the house to turn it, and double-tap it to fit it back in view.",
   motion: "Sways the house and plays holiday effects. Hold still is easier on a slow tablet.",
 };
 

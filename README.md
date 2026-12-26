@@ -114,11 +114,11 @@ Everything else is in the card's settings, so you can make it your own:
 | **Style** (`look`) | **Classic**; **Sci-Fi HUD**, your 3D house as a slowly swaying hologram with a countdown ring; **Retro 8-bit**, your house in chunky pixels; **Big clock**, the time large enough to read across the room |
 | **Accent color** (`accent`) | The style's own, `tonight` for tonight's color, a color from the list, or any `"#rrggbb"` |
 | **Holiday effect** (`effect`) | `off`, `auto` (snow at Christmas, fireworks on New Year's and Independence Day, bats on Halloween and so on; serious days get nothing), or always `snow`, `fireworks`, `hearts`, `bats`, `leaves`, `clovers` or `confetti` |
-| **Size** (`size`) | Everything fits itself to the screen, from a phone to a TV. This makes it bigger or smaller, `60` to `200` percent |
+| **Size** (`size`) | Everything fits itself to the space it has, from a phone to a TV and in any kind of dashboard view. This makes it bigger or smaller, `60` to `200` percent. Above `100` it may need scrolling |
 | **Hide these** (`hide`) | Any of `house`, `countdown`, `lights`, `next`, `colors`, `glow`, `emergency` |
 | **Swap sides** (`flip`) | `true` puts the left side on the right |
 | **Movement** (`motion`) | Sways the house and plays the holiday effect. `auto` follows the device's reduced-motion setting, `on` always moves, `off` holds still (good for a slow tablet) |
-| **Lock the house in place** (`still`) | `true` stops it from swaying or being turned. Otherwise drag it with a finger or the mouse |
+| **Lock the house in place** (`still`) | `true` stops it from swaying or being turned. Otherwise drag it with a finger or the mouse, and double-tap it to fit it back in view |
 | **What to show**, **Dim** (`view`, `dim`) | Which house view, and whether the screen dims after the lights go off |
 
 **Force White** can't be hidden, and it stays on the screen while you scroll. The small **Emergency Mode** button takes two taps to start, so a stray touch can't set the house flashing, and one tap to stop.

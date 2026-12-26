@@ -267,7 +267,7 @@ export const hudStyles = css`
     width: fit-content;
     margin: calc(12 * var(--px)) auto 0;
     padding: calc(6 * var(--px)) calc(14 * var(--px));
-    font-size: calc(19 * var(--px));
+    font-size: max(12px, calc(19 * var(--px)));
     text-align: center;
     background: rgba(3, 14, 24, 0.78);
   }
@@ -289,12 +289,12 @@ export const hudStyles = css`
   }
 
   .hud .tn-label {
-    font-size: calc(17 * var(--px));
+    font-size: max(12px, calc(17 * var(--px)));
     color: var(--hud);
   }
 
   .hud .tn-title {
-    font-size: calc(34 * var(--px));
+    font-size: max(12px, calc(34 * var(--px)));
     overflow-wrap: anywhere;
   }
 
@@ -308,7 +308,7 @@ export const hudStyles = css`
   }
 
   .hud .tn-next {
-    font-size: calc(17 * var(--px));
+    font-size: max(12px, calc(17 * var(--px)));
     line-height: 1.5;
   }
 
@@ -317,7 +317,7 @@ export const hudStyles = css`
     align-items: center;
     gap: calc(10 * var(--px));
     padding: calc(5 * var(--px)) 0;
-    font-size: calc(17 * var(--px));
+    font-size: max(12px, calc(17 * var(--px)));
   }
 
   .hud-light .orb {
@@ -348,6 +348,13 @@ export const hudStyles = css`
     --hv-display-radius: 0;
   }
 
+  /* No house yet: the lights themselves take the space they need. */
+  .hud.hud .tn-house:has(.tn-orbs) {
+    display: grid;
+    align-items: center;
+    height: auto;
+  }
+
   .hud .tn-house chromacal-house-view {
     position: absolute;
     inset: 0;
@@ -370,7 +377,8 @@ export const hudStyles = css`
     height: calc(90 * var(--px));
     background: linear-gradient(transparent, var(--hud-soft));
     border-bottom: calc(1 * var(--px)) solid var(--hud);
-    opacity: 0.35;
+    opacity: 0.2;
+    mask-image: linear-gradient(90deg, transparent, #000 25%, #000 75%, transparent);
   }
 
   @keyframes hud-scan {
@@ -389,7 +397,7 @@ export const hudStyles = css`
 
   .hud .tn-white button {
     min-height: calc(64 * var(--px));
-    font-size: calc(20 * var(--px));
+    font-size: max(12px, calc(20 * var(--px)));
     flex: 1;
     border-radius: 0;
     clip-path: polygon(0 0, calc(100% - calc(16 * var(--px))) 0, 100% calc(16 * var(--px)), 100% 100%, calc(16 * var(--px)) 100%, 0 calc(100% - calc(16 * var(--px))));
@@ -399,7 +407,7 @@ export const hudStyles = css`
   .hud.wide .hud-grid {
     grid-template-columns: calc(250 * var(--px)) minmax(0, 1fr) calc(250 * var(--px));
     grid-template-rows: auto 1fr auto;
-    min-height: max(calc(560 * var(--px)), var(--full, calc(0 * var(--px))));
+    min-height: var(--fit, 0px);
   }
 
   .hud.wide .hud-left,
@@ -487,21 +495,17 @@ export const hudStyles = css`
   .hud:not(.wide) .tn-emergency { order: 6; }
 
   .hud:not(.wide) .tn-house {
-    aspect-ratio: 3 / 2;
+    height: var(--house);
     margin: 0 calc(-14 * var(--px));
   }
 
-  .hud:not(.wide) .tn-house.flat {
-    aspect-ratio: 16 / 9;
-  }
-
   .hud:not(.wide) .hud-count {
-    font-size: calc(14 * var(--px));
+    font-size: max(12px, calc(14 * var(--px)));
     padding: calc(4 * var(--px)) calc(6 * var(--px));
   }
 
   .hud:not(.wide) .tn-title {
-    font-size: calc(26 * var(--px));
+    font-size: max(12px, calc(26 * var(--px)));
   }
 
   .hud:not(.wide) .hud-mid:empty {

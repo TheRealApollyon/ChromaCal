@@ -1,3 +1,4 @@
+import { styleMap } from "lit/directives/style-map.js";
 import { countdown, countdownText, hudStyles, lastLightOff, renderBar, renderLightRows, renderRing } from "./hud.js";
 import { effectFor, effectStyles, renderEffect } from "./effects.js";
 import { lookStyles } from "./looks.js";
@@ -4143,15 +4144,72 @@ export class ChromaCalTonightCard extends ChromaCalHouseCard {
    * call it editMode). */
   @property({ type: Boolean }) preview = false;
   @property({ type: Boolean }) editMode = false;
-  @state() private _width = 0;
+  /** Side by side (a landscape space) or stacked (a tall one). */
+  @state() private _wide = false;
+  private _space = { width: 0, height: 0 };
+  private _fitted = "";
   @state() private _emergencyArmed = false;
   private _armTimer?: ReturnType<typeof setTimeout>;
   private _watched: Element | null = null;
   private _sizeWatch = new ResizeObserver(() => this._measure());
+  /** The room this card really has: its width, and the screen below its top
+   * edge, whatever kind of dashboard view it's in. */
   private _measure = (): void => {
-    this._width = this._watched?.clientWidth ?? 0;
-    this.requestUpdate(); // the height of the window counts too
+    const box = this._watched;
+    if (!box?.clientWidth) return;
+    const screen = window.innerHeight;
+    const panel = this.layout === "panel";
+    const top = box.getBoundingClientRect().top + window.scrollY;
+    // Near the top of the page it fits what's left of the screen. Further
+    // down, it fits one screenful once it's scrolled to.
+    const above = top >= 0 && top < screen * 0.4 ? top : 80;
+    const height = Math.max(300, Math.floor(screen - above - (panel ? 0 : 16)));
+    const width = box.clientWidth;
+    this._space = { width, height };
+    this._wide = width >= 600 && width > height * 1.05;
+    this._settle();
   };
+
+  /** Sizes everything to that room: as large as fits, and the house gets
+   * whatever the rest leaves. Measured, not guessed, because names, alerts
+   * and languages change how much space the words take. */
+  private _settle(): void {
+    const box = this._watched as HTMLElement | null;
+    const { width, height } = this._space;
+    if (!box || !width || box.classList.contains("wide") !== this._wide) return; // drawn again first
+    const words = [...box.querySelectorAll(".tn-title, .alert-text, .tn-note, .tn-white, .tn-next, .hud-light .name")];
+    const now = [width, height, this._options.size, box.className, ...words.map((el) => el.textContent)].join("|");
+    if (now === this._fitted) return;
+    this._fitted = now;
+
+    const set = (name: string, value: number) => box.style.setProperty(name, `${value.toFixed(3)}px`);
+    const between = (min: number, value: number, max: number) => Math.min(max, Math.max(min, value));
+    const smallestHouse = (px: number) => (this._wide ? 200 : 170) * px;
+    /** How tall it all is with the house at its smallest. */
+    const tall = (px: number) => {
+      set("--px", px);
+      set("--fit", 0);
+      set("--house", smallestHouse(px));
+      return box.offsetHeight;
+    };
+
+    let px = this._wide
+      ? between(0.6, Math.min(width / 1280, height / 744), 5)
+      : between(0.6, Math.min(width / 390, height / 700), 3);
+    for (let tries = 0; tries < 5 && px > 0.6; tries++) {
+      const needs = tall(px);
+      if (needs <= height) break;
+      px = Math.max(0.6, px * Math.min(0.96, height / needs));
+    }
+    // Someone who picks a bigger size wants it bigger, even if it scrolls.
+    px *= this._options.size / 100;
+    const spare = height - tall(px);
+    const panel = this.layout === "panel";
+    const flat = box.querySelector(".tn-house.flat") !== null || !box.classList.contains("hud");
+    const largest = width * (flat ? 9 / 16 : panel ? 1 : 2 / 3);
+    set("--house", between(smallestHouse(px), smallestHouse(px) + spare, Math.max(smallestHouse(px), largest)));
+    set("--fit", panel ? height : this._wide ? Math.min(height, width * 0.62) : 0);
+  }
 
   connectedCallback(): void {
     super.connectedCallback();
@@ -4173,23 +4231,15 @@ export class ChromaCalTonightCard extends ChromaCalHouseCard {
   protected updated(changed: Map<PropertyKey, unknown>): void {
     super.updated(changed);
     const box = this.renderRoot.querySelector(".tn");
-    if (box === this._watched) return;
-    this._sizeWatch.disconnect();
-    this._watched = box;
-    if (box) this._sizeWatch.observe(box);
-  }
-
-  /** Fits any screen, from a phone to a TV: which arrangement to use, and
-   * how big one "pixel" of the design is. */
-  private _fit(): { wide: boolean; px: number } {
-    const width = this._width || 390;
-    const height = this.layout === "panel" ? window.innerHeight - 56 : Infinity;
-    const wide = width >= 760 && width > height * (height === Infinity ? 0 : 1.05);
-    const between = (min: number, value: number, max: number) => Math.min(max, Math.max(min, value));
-    const px = wide
-      ? between(0.8, Math.min(width / 1280, height / 744), 5)
-      : between(0.82, Math.min(width / 390, height / 780), 3);
-    return { wide, px: (px * this._options.size) / 100 };
+    if (box !== this._watched) {
+      this._sizeWatch.disconnect();
+      this._watched = box;
+      this._fitted = "";
+      if (box) this._sizeWatch.observe(box);
+      this._measure();
+    } else {
+      this._settle();
+    }
   }
 
   /** In a Sections view: the whole width of its section. */
@@ -4310,7 +4360,6 @@ export class ChromaCalTonightCard extends ChromaCalHouseCard {
     { label, title }: { label: string; title: string },
     accent: string | null,
     frame: string,
-    px: number,
   ) {
     const { look, hide } = this._options;
     const language = this.hass.locale?.language;
@@ -4332,7 +4381,7 @@ export class ChromaCalTonightCard extends ChromaCalHouseCard {
     return html`<ha-card>
       <div
         class="tn hud ${look} ${day ? "day" : ""} ${frame} ${model.globals.emergencyOn ? "alarm" : ""}"
-        style="--px: ${px.toFixed(3)}px; ${accent ? `--hud: ${accent}; --hud-soft: ${accent}47` : ""}"
+        style=${styleMap(accent ? { "--hud": accent, "--hud-soft": `${accent}47` } : {})}
         @pointerdown=${() => (this._awakeUntil = Date.now() + 60_000)}
       >
         ${glow ? html`<div class="tn-glow" style="background: ${glow}"></div>` : nothing}
@@ -4351,7 +4400,7 @@ export class ChromaCalTonightCard extends ChromaCalHouseCard {
                         fill: true,
                       })}
                       ${look === "hud" ? html`<div class="hud-scan"></div>` : nothing}`
-                  : html`<div class="tn-orbs">
+                  : html`<div class="tn-orbs in-stage">
                       ${model.lights.map(
                         (light) => html`<div>${this._renderOrb(light, "full")}<span>${light.lightName}</span></div>`,
                       )}
@@ -4466,18 +4515,15 @@ export class ChromaCalTonightCard extends ChromaCalHouseCard {
         flex-direction: column;
         gap: 12px;
         box-sizing: border-box;
-        min-height: 420px;
-        padding: clamp(12px, 2.5vw, 28px);
+        --px: 1px;
+        --house: 200px;
+        min-height: var(--fit, 0px);
+        padding: calc(20 * var(--px));
         overflow: hidden;
         overflow: clip; /* unlike hidden, lets Force White stick to the screen */
         color: #fff;
         background: #05070d;
         --tn-header: var(--header-height, 56px);
-      }
-
-      :host([layout="panel"]) .tn {
-        --full: calc(100vh - var(--tn-header));
-        min-height: var(--full);
       }
 
       ha-card {
@@ -4579,9 +4625,11 @@ export class ChromaCalTonightCard extends ChromaCalHouseCard {
       .tn-house {
         flex: 1;
         display: flex;
+        /* Its room is kept before the house has loaded, so nothing jumps. */
+        min-height: var(--house);
         align-items: center;
-        /* Leaves room above and below, so the button is always on screen. */
-        --header-height: calc(var(--tn-header) + 300 * var(--px));
+        /* House View keeps its picture this much shorter than the screen. */
+        --header-height: calc(100vh - var(--house));
       }
 
       .tn-house chromacal-house-view {
@@ -4757,22 +4805,21 @@ export class ChromaCalTonightCard extends ChromaCalHouseCard {
       "15% 75%",
     ].map((at, i) => (safe.length ? `radial-gradient(circle at ${at}, ${safe[i % safe.length]}, transparent 38%)` : ""));
     const { look, hide, flip, effect } = this._options;
-    const { wide, px } = this._fit();
     const glow = hide.has("glow") ? "" : spots.filter(Boolean).join(", ");
     const dim = this._isDim(model, nowHour);
     // Emergency Mode keeps its own red, whatever accent was picked.
     const accent = model.globals.emergencyOn ? null : accentColor(this._options.accent, safe);
-    const frame = [dim && "dim", this._isMoving(dim) && "moving", wide && "wide", flip && "flip"]
+    const frame = [dim && "dim", this._isMoving(dim) && "moving", this._wide && "wide", flip && "flip"]
       .filter(Boolean)
       .join(" ");
     if (look !== "classic") {
-      return this._renderStage(model, nowHour, dim, glow, safe, { label, title }, accent, frame, px);
+      return this._renderStage(model, nowHour, dim, glow, safe, { label, title }, accent, frame);
     }
     return html`
       <ha-card>
         <div
           class="tn ${frame}"
-          style="--px: ${px.toFixed(3)}px; ${accent ? `--tn-accent: ${accent}` : ""}"
+          style=${styleMap(accent ? { "--tn-accent": accent } : {})}
           @pointerdown=${() => (this._awakeUntil = Date.now() + 60_000)}
         >
           ${glow ? html`<div class="tn-glow" style="background: ${glow}"></div>` : nothing}
