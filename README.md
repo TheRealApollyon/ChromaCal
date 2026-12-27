@@ -112,7 +112,7 @@ Everything else is in the card's settings, so you can make it your own:
 | Setting | Choices |
 |---|---|
 | **Style** (`look`) | **Classic**; **Sci-Fi HUD**, your 3D house as a slowly swaying hologram with a countdown ring; **Retro 8-bit**, your house in chunky pixels; **Big clock**, the time large enough to read across the room |
-| **Accent color** (`accent`) | The style's own, `tonight` for tonight's color, a color from the list, or any `"#rrggbb"` |
+| **Accent color** (`accent`) | The style's own, `tonight` for tonight's color, a color from the list, or `custom` with your own in `accent_color` (or any `"#rrggbb"`) |
 | **Holiday effect** (`effect`) | `off`, `auto` (snow at Christmas, fireworks on New Year's and Independence Day, bats on Halloween and so on; serious days get nothing), or always `snow`, `fireworks`, `hearts`, `bats`, `leaves`, `clovers` or `confetti` |
 | **Size of the words and buttons** (`size`) | Everything fits itself to the space it has, from a phone to a TV and in any kind of dashboard view. This makes it bigger or smaller, `60` to `200` percent. Above `100` it may need scrolling |
 | **Size of the 3D house** (`house_size`) | The house opens as large as fits, seen from the side you last turned it to. This makes it bigger or smaller, `50` to `200` percent |

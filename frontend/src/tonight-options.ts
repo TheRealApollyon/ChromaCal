@@ -43,7 +43,7 @@ export const PARTS = {
 } as const;
 export type Part = keyof typeof PARTS;
 
-/** Any "#rrggbb" typed in works too. */
+/** Any "#rrggbb" works too, in the code editor. */
 export const ACCENTS: Record<string, string> = {
   look: "The style's own",
   tonight: "Tonight's color",
@@ -54,6 +54,7 @@ export const ACCENTS: Record<string, string> = {
   "#ff8d8d": "Red",
   "#ff9ad5": "Pink",
   "#c3a6ff": "Purple",
+  custom: "My own color (pick it below)",
 };
 
 const HEX = /^#[0-9a-f]{6}$/i;
@@ -78,6 +79,12 @@ function pick<T extends string>(name: string, value: unknown, from: Record<T, st
   throw new Error(`"${name}" must be one of: ${Object.keys(from).join(", ")}.`);
 }
 
+/** Home Assistant's color picker gives [red, green, blue]. */
+function rgbToHex(rgb: unknown): string {
+  if (!Array.isArray(rgb) || rgb.length !== 3 || !rgb.every((v) => Number.isInteger(v) && v >= 0 && v <= 255)) return "look";
+  return `#${rgb.map((v: number) => v.toString(16).padStart(2, "0")).join("")}`;
+}
+
 export function readOptions(config: ChromaCalTonightCardConfig): TonightOptions {
   const hide = Array.isArray(config.hide) ? config.hide : [];
   return {
@@ -90,9 +97,11 @@ export function readOptions(config: ChromaCalTonightCardConfig): TonightOptions 
     dim: config.dim !== false,
     // Half-typed colors reach here while someone types, so no error for one.
     accent:
-      config.accent === "tonight" || (typeof config.accent === "string" && HEX.test(config.accent))
-        ? config.accent
-        : "look",
+      config.accent === "custom"
+        ? rgbToHex(config.accent_color)
+        : config.accent === "tonight" || (typeof config.accent === "string" && HEX.test(config.accent))
+          ? config.accent
+          : "look",
     hide: new Set(hide.filter((part): part is Part => typeof part === "string" && Object.keys(PARTS).includes(part))),
   };
 }
@@ -119,6 +128,7 @@ const dropdown = (name: string, from: Record<string, string>, extra = {}) => ({
 export const OPTION_LABELS: Record<string, string> = {
   look: "Style",
   accent: "Accent color",
+  accent_color: "My own accent color",
   effect: "Holiday effect",
   size: "Size of the words and buttons",
   house_size: "Size of the 3D house",
@@ -131,6 +141,7 @@ export const OPTION_LABELS: Record<string, string> = {
 
 /** Small print under a setting. */
 export const OPTION_HELP: Record<string, string> = {
+  accent_color: "Only used when Accent color is set to My own color.",
   effect: "Shows behind the house, and only while Movement is on.",
   house_size: "It fills the screen by itself. This makes it bigger or smaller.",
   size: "Everything fits the screen by itself. Above 100% it may need scrolling.",
@@ -140,14 +151,17 @@ export const OPTION_HELP: Record<string, string> = {
 
 export const FIRST_FIELDS = [
   dropdown("look", LOOKS),
-  dropdown("accent", ACCENTS, { custom_value: true }),
+  dropdown("accent", ACCENTS),
+  { name: "accent_color", selector: { color_rgb: {} } },
   dropdown("effect", EFFECTS),
   {
     name: "size",
+    default: 100, // shown when it hasn't been set
     selector: { number: { min: 60, max: 200, step: 5, mode: "slider", unit_of_measurement: "%" } },
   },
   {
     name: "house_size",
+    default: 100,
     selector: { number: { min: 50, max: 200, step: 5, mode: "slider", unit_of_measurement: "%" } },
   },
   { name: "hide", selector: { select: { mode: "list", multiple: true, options: choices(PARTS) } } },
