@@ -7,10 +7,11 @@ import { LOOK_KITS, moreLookStyles } from "./more-looks.js";
 import { renderScene, sceneFor, sceneStyles } from "./scenes.js";
 import {
   accentColor,
-  FIRST_FIELDS,
-  LAST_FIELDS,
   OPTION_HELP,
   OPTION_LABELS,
+  settingsForm,
+  type Field,
+  type FieldSection,
   readOptions,
   type TonightOptions,
   type Effect,
@@ -4024,7 +4025,7 @@ export class ChromaCalCard extends ChromaCalPanel {
 
 /** What getConfigForm() gives Home Assistant to draw a card's settings. */
 interface CardForm {
-  schema: { name: string; selector: Record<string, unknown> }[];
+  schema: Field[] | FieldSection[];
   computeLabel: (field: { name: string }) => string;
   computeHelper?: (field: { name: string }) => string | undefined;
 }
@@ -4290,14 +4291,15 @@ export class ChromaCalTonightCard extends ChromaCalHouseCard {
   static getConfigForm(): CardForm {
     const form = ChromaCalHouseCard.getConfigForm();
     return {
-      schema: [...FIRST_FIELDS, ...form.schema.filter((field) => field.name !== "show_lights"), ...LAST_FIELDS],
+      schema: settingsForm((form.schema as Field[]).filter((field) => field.name !== "show_lights")),
       computeLabel: (field: { name: string }) => OPTION_LABELS[field.name] ?? form.computeLabel(field),
       computeHelper: (field: { name: string }) => OPTION_HELP[field.name],
     };
   }
 
   static getStubConfig(): Partial<ChromaCalTonightCardConfig> {
-    return { look: "classic", view: "auto", size: 100, house_size: 100, dim: true };
+    // Named here, or these menus would look blank on a new card.
+    return { look: "classic", accent: "look", scene: "auto", view: "auto", size: 100, house_size: 100, motion: "auto", dim: true };
   }
 
   getCardSize(): number {

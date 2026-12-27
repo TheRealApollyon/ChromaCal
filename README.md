@@ -107,7 +107,7 @@ type: custom:chromacal-tonight-card
 look: classic  # classic, hud, retro or clock
 ```
 
-Everything else is in the card's settings, so you can make it your own:
+Everything else is in the card's settings, so you can make it your own. Open **Style** to pick from small pictures of all 24:
 
 | Setting | Choices |
 |---|---|

@@ -150,9 +150,9 @@ export function accentColor(accent: string, tonight: string[]): string | null {
 
 const choices = (from: Record<string, string>) =>
   Object.entries(from).map(([value, label]) => ({ value, label }));
-const dropdown = (name: string, from: Record<string, string>, extra = {}) => ({
+const dropdown = (name: string, from: Record<string, string>) => ({
   name,
-  selector: { select: { mode: "dropdown", options: choices(from), ...extra } },
+  selector: { select: { mode: "dropdown", options: choices(from) } },
 });
 
 export const OPTION_LABELS: Record<string, string> = {
@@ -186,33 +186,73 @@ export const OPTION_HELP: Record<string, string> = {
   sway: "Turns it gently from side to side while Movement is on, in every style but E-ink.",
 };
 
-export const FIRST_FIELDS = [
-  dropdown("look", LOOKS),
-  dropdown("scene", SCENE_CHOICES),
-  dropdown("accent", ACCENTS),
-  { name: "accent_color", selector: { color_rgb: {} } },
-  dropdown("effect", EFFECTS),
-  {
-    name: "size",
-    default: 100, // shown when it hasn't been set
-    selector: { number: { min: 60, max: 200, step: 5, mode: "slider", unit_of_measurement: "%" } },
-  },
-  {
-    name: "house_size",
-    default: 100,
-    selector: { number: { min: 50, max: 200, step: 5, mode: "slider", unit_of_measurement: "%" } },
-  },
-  {
-    name: "light_glow",
-    default: 100,
-    selector: { number: { min: 0, max: 200, step: 10, mode: "slider", unit_of_measurement: "%" } },
-  },
-  { name: "hide", selector: { select: { mode: "list", multiple: true, options: choices(PARTS) } } },
-  { name: "flip", selector: { boolean: {} } },
-];
+const percent = (name: string, min: number, max: number, step: number) => ({
+  name,
+  default: 100, // shown when it hasn't been set
+  selector: { number: { min, max, step, mode: "slider", unit_of_measurement: "%" } },
+});
+const toggle = (name: string, on = false) => ({
+  name,
+  ...(on ? { default: true } : {}),
+  selector: { boolean: {} },
+});
+/** A fold-out section. `flatten` keeps the settings where they were in the
+ * card's YAML, so grouping them changes nothing that's already saved. */
+const section = (title: string, icon: string, schema: Field[]) => ({
+  type: "expandable" as const,
+  name: "",
+  title,
+  icon,
+  flatten: true,
+  schema,
+});
 
-export const LAST_FIELDS = [
-  dropdown("motion", MOTIONS),
-  { name: "sway", default: true, selector: { boolean: {} } },
-  { name: "dim", default: true, selector: { boolean: {} } },
-];
+export interface Field {
+  name: string;
+  selector: Record<string, unknown>;
+  default?: unknown;
+}
+export type FieldSection = ReturnType<typeof section>;
+
+/** Every style with a small picture of it, made from the demo house. */
+const stylePictures: Field = {
+  name: "look",
+  selector: {
+    select: {
+      mode: "box",
+      box_max_columns: 2,
+      options: choices(LOOKS).map((choice) => ({
+        ...choice,
+        image: new URL(`./looks/${choice.value}.webp`, import.meta.url).href,
+      })),
+    },
+  },
+};
+
+/** The card's settings. `houseFields` are the ones the House card has too. */
+export function settingsForm(houseFields: Field[]): FieldSection[] {
+  return [
+    section("Style", "mdi:palette-swatch-outline", [stylePictures]),
+    section("Colors and effects", "mdi:creation-outline", [
+      dropdown("accent", ACCENTS),
+      { name: "accent_color", selector: { color_rgb: {} } },
+      dropdown("scene", SCENE_CHOICES),
+      dropdown("effect", EFFECTS),
+    ]),
+    section("House", "mdi:home-outline", [
+      ...houseFields,
+      percent("house_size", 50, 200, 5),
+      percent("light_glow", 0, 200, 10),
+    ]),
+    section("Size and what's on the screen", "mdi:view-dashboard-outline", [
+      percent("size", 60, 200, 5),
+      { name: "hide", selector: { select: { mode: "list", multiple: true, options: choices(PARTS) } } },
+      toggle("flip"),
+    ]),
+    section("Movement and dimming", "mdi:motion-outline", [
+      dropdown("motion", MOTIONS),
+      toggle("sway", true),
+      toggle("dim", true),
+    ]),
+  ];
+}
