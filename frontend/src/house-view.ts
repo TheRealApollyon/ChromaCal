@@ -47,6 +47,7 @@ import { groupMembers, type HouseViewMarker, type HouseViewModel, type LightCard
 import type * as THREE from "three";
 import type { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { modelLoadingManager } from "./model-urls";
+import { daylight } from "./daylight";
 import { fixtureLine, HouseGlow } from "./house-glow";
 import type { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
@@ -128,6 +129,11 @@ interface HouseFile {
   name?: string;
   size?: number;
 }
+/** The light on the house itself: [strength at night, by day], and its color. */
+const SKY_LIGHT = { plain: [0.5, 1.7], toon: [1.15, 1.9], night: "#a9bdf0", day: "#ffffff" } as const;
+const SUN_LIGHT = { plain: [0.6, 2.6], toon: [1.25, 2.7], night: "#c3d0ff", day: "#fff0d2" } as const;
+/** By day the bulbs are on but barely seen, as outside. */
+const GLOW_LOST_BY_DAY = 0.6;
 const WHITE = { r: 1, g: 1, b: 1 } as THREE.Color;
 
 type MarkerPos = { x: number; y: number; z: number | null; part?: string | null };
@@ -279,6 +285,8 @@ export class ChromaCalHouseView extends LitElement {
    * undefined before the pointer has moved. */
   private _dragPart: string | null | undefined = undefined;
   /** Model parts lit up by markers, with each part's own material. */
+  private _lamps: { sky: THREE.AmbientLight; sun: THREE.DirectionalLight } | null = null;
+  private _daylight = -1;
   private _glow: HouseGlow | null = null;
   private _litParts = new Map<string, { mesh: THREE.Mesh; original: THREE.Material | THREE.Material[]; glow: THREE.MeshBasicMaterial; line?: ReturnType<typeof fixtureLine> }>();
 
@@ -402,6 +410,7 @@ export class ChromaCalHouseView extends LitElement {
       }
     }
     if (changed.has("hass") && this.model && this._mode === "3d") {
+      this._updateDaylight();
       this._updateLiveMarkerColors3d();
     }
   }
@@ -1083,11 +1092,13 @@ export class ChromaCalHouseView extends LitElement {
     renderer.setSize(w, h);
     host.replaceChildren(renderer.domElement);
 
-    const bright = this.look === "toon" ? 1.7 : 0.7;
-    scene.add(new THREE.AmbientLight(0xffffff, bright));
-    const dir = new THREE.DirectionalLight(0xffffff, bright);
-    dir.position.set(5, 10, 7);
-    scene.add(dir);
+    const sky = new THREE.AmbientLight();
+    const sun = new THREE.DirectionalLight();
+    sun.position.set(5, 10, 7);
+    scene.add(sky, sun);
+    this._lamps = { sky, sun };
+    this._daylight = -1;
+    this._updateDaylight();
 
     // Registered before OrbitControls' own listener, so pressing on a
     // marker can switch orbiting off before the controls see the press.
@@ -1524,7 +1535,8 @@ export class ChromaCalHouseView extends LitElement {
           this._houseCorners = this._findHouse(this._model3d);
           const house = new THREE.Box3().setFromPoints(this._houseCorners).getSize(new THREE.Vector3());
           this._glow = new HouseGlow(THREE, this._scene!, Math.max(house.x, house.y, house.z), this.paper !== "");
-          this._glow.light(this._meshesOf(this._model3d));
+          this._glow.light(this._meshesOf(this._model3d), this.look !== "hologram" && this.look !== "toon");
+          this._glow.day = this._daylight;
 
           const box = new THREE.Box3().setFromObject(this._model3d);
           const size = box.getSize(new THREE.Vector3());
@@ -1889,6 +1901,26 @@ export class ChromaCalHouseView extends LitElement {
     this._updateGlow();
   }
 
+  /** Sunlit by day, moonlit at night, following Home Assistant's sun. */
+  private _updateDaylight(): void {
+    const THREE = this._threeMod;
+    const day = daylight(this.hass);
+    if (!THREE || !this._lamps || day === this._daylight) return;
+    this._daylight = day;
+    if (this._glow) this._glow.day = day;
+    const { sky, sun } = this._lamps;
+    for (const [lamp, like] of [[sky, SKY_LIGHT], [sun, SUN_LIGHT]] as const) {
+      if (this.paper) {
+        lamp.intensity = 1.7; // a drawing on paper looks the same all day
+        continue;
+      }
+      const [night, noon] = like[this.look === "toon" ? "toon" : "plain"];
+      lamp.intensity = night + (noon - night) * day;
+      lamp.color.set(like.night).lerp(new THREE.Color(like.day), day);
+    }
+    this._needsDraw = true;
+  }
+
   /** Light from each marker onto the house around it, in the light's own
    * color and brightness. */
   private _updateGlow(): void {
@@ -1904,7 +1936,8 @@ export class ChromaCalHouseView extends LitElement {
       const line = lit ? (lit.line ??= fixtureLine(THREE, lit.mesh)) : { from: dot!.position, to: dot!.position };
       return [{ ...line, color: new THREE.Color().setStyle(color), strength: bright }];
     });
-    this._glow.show(sources, this.glow / 100);
+    const seen = this.paper ? 1 : 1 - GLOW_LOST_BY_DAY * Math.max(0, this._daylight);
+    this._glow.show(sources, (this.glow / 100) * seen);
     this._needsDraw = true;
   }
 
@@ -1982,6 +2015,7 @@ export class ChromaCalHouseView extends LitElement {
     }
     this._litParts.clear();
     this._glow = null;
+    this._lamps = null;
     this._markerMeshes.clear();
     this._model3d = null;
     this._controls?.dispose();

@@ -117,7 +117,7 @@ Everything else is in the card's settings, so you can make it your own:
 | **Holiday effect** (`effect`) | `off`, `auto` (snow at Christmas, fireworks on New Year's and Independence Day, bats on Halloween and so on; serious days get nothing; with Holidays and seasons, the backdrop's own), or always `snow`, `fireworks`, `hearts`, `bats`, `leaves`, `clovers` or `confetti` |
 | **Size of the words and buttons** (`size`) | Everything fits itself to the space it has, from a phone to a TV and in any kind of dashboard view. This makes it bigger or smaller, `60` to `200` percent. Above `100` it may need scrolling |
 | **Size of the 3D house** (`house_size`) | The house opens as large as fits, seen from the side you last turned it to. This makes it bigger or smaller, `50` to `200` percent |
-| **Glow from the lights** (`light_glow`) | Your lights shine onto the 3D house around them, in their real color and brightness. `0` to `200` percent; `0` turns it off, which is easier on a slow tablet. E-ink never glows |
+| **Glow from the lights** (`light_glow`) | Your lights shine onto the 3D house around them, in their real color and brightness. The house itself is sunlit by day and moonlit at night, following Home Assistant's sun. `0` to `200` percent; `0` turns it off, which is easier on a slow tablet. E-ink never glows |
 | **Hide these** (`hide`) | Any of `house`, `countdown`, `lights`, `next`, `colors`, `glow`, `emergency` |
 | **Swap sides** (`flip`) | `true` puts the left side on the right |
 | **Movement** (`motion`) | Turns all movement on or off: the sway and the holiday effect. `auto` follows the device's reduced-motion setting, `on` always moves, `off` holds still (good for a slow tablet) |

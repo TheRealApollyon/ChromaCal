@@ -64,7 +64,15 @@ uniform vec3 uGlowColor[${MAX_GLOWS}];
 uniform float uGlowReach;
 uniform float uGlowCore;
 uniform float uGlowTint;
+uniform float uGlowDay;
 varying vec3 vGlowAt;
+`;
+
+/** For models whose colors ignore the scene's lights: brighter by day without
+ * burning out what's already bright, dim and bluish at night. */
+const SKY = `
+vec3 glowSunny = 1.0 - pow(1.0 - clamp(outgoingLight, 0.0, 1.0), vec3(2.3, 2.2, 1.95));
+outgoingLight = mix(outgoingLight * vec3(0.5, 0.56, 0.74), glowSunny, uGlowDay);
 `;
 
 const SPILL = `
@@ -119,15 +127,23 @@ export class HouseGlow {
       uGlowReach: { value: houseSize * SPILL_REACH },
       uGlowCore: { value: houseSize * SPILL_CORE },
       uGlowTint: { value: _onPaper ? 1 : 0 },
+      uGlowDay: { value: 0 },
     };
     this._shape = new _three.PlaneGeometry(2, 2);
     this._haloRadius = houseSize * HALO_RADIUS;
   }
 
-  /** Lets light fall on everything made of these materials. */
-  light(meshes: THREE.Mesh[]): void {
+  /** 0 is night, 1 is day. */
+  set day(day: number) {
+    this._uniforms.uGlowDay.value = day;
+  }
+
+  /** Lets light fall on everything made of these materials. `ownSky` is for
+   * looks where the model keeps its own materials. */
+  light(meshes: THREE.Mesh[], ownSky: boolean): void {
     const materials = new Set(meshes.flatMap((mesh) => mesh.material));
     for (const material of materials) {
+      const unlit = ownSky && (material as THREE.MeshBasicMaterial).isMeshBasicMaterial === true;
       material.onBeforeCompile = (shader) => {
         Object.assign(shader.uniforms, this._uniforms);
         shader.vertexShader = `varying vec3 vGlowAt;\n${shader.vertexShader}`.replace(
@@ -141,10 +157,10 @@ export class HouseGlow {
         );
         shader.fragmentShader = (SPILL_PARS + shader.fragmentShader).replace(
           "#include <opaque_fragment>",
-          `${SPILL}\n#include <opaque_fragment>`,
+          `${unlit ? SKY : ""}${SPILL}\n#include <opaque_fragment>`,
         );
       };
-      material.customProgramCacheKey = () => "chromacal-glow";
+      material.customProgramCacheKey = () => (unlit ? "chromacal-glow-sky" : "chromacal-glow");
       material.needsUpdate = true;
     }
   }
