@@ -4135,6 +4135,9 @@ export class ChromaCalHouseCard extends ChromaCalCard {
   }
 }
 
+/** As wide as a browser's scrollbar gets, in px. */
+const SCROLLBAR_WIDTH = 24;
+
 /** Full screen for a wall tablet: the time, tonight's holiday, the house in
  * its live colors, what's next, and one big Force White for every light. */
 @customElement("chromacal-tonight-card")
@@ -4170,12 +4173,32 @@ export class ChromaCalTonightCard extends ChromaCalHouseCard {
     const above = top >= 0 && top < screen * 0.4 ? top : 80;
     // Android's own button bar covers the bottom of the app.
     const covered = parseFloat(getComputedStyle(box).scrollMarginBottom) || 0;
-    const height = Math.max(300, Math.floor(screen - above - covered - (panel ? 0 : 16)));
-    const width = box.clientWidth;
+    const room = Math.min(screen - above - covered, this._previewRoom() ?? Infinity);
+    const height = Math.max(300, Math.floor(room - (panel ? 0 : 16)));
+    let width = box.clientWidth;
+    // A scrollbar makes the card a little narrower while it shows. Fitting
+    // the card to that extra width again when the bar goes away can bring the
+    // bar straight back, over and over, so such a small gain is left unused.
+    const gain = width - this._space.width;
+    if (gain > 0 && gain <= SCROLLBAR_WIDTH) width = this._space.width;
     this._space = { width, height };
     this._wide = width >= 600 && width > height * 1.05;
     this._settle();
   };
+
+  /** While it's being edited: the height of the scrolling box around the
+   * preview, which is smaller than the screen. */
+  private _previewRoom(): number | null {
+    if (!this.preview && !this.editMode) return null;
+    let node: Node | null = this;
+    while ((node = (node as Element).assignedSlot ?? (node instanceof ShadowRoot ? node.host : node.parentNode))) {
+      if (!(node instanceof HTMLElement)) continue;
+      const style = getComputedStyle(node);
+      if (!/auto|scroll/.test(style.overflowY)) continue;
+      return node.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+    }
+    return null;
+  }
 
   /** Sizes everything to that room: as large as fits, and the house gets
    * whatever the rest leaves. Measured, not guessed, because names, alerts
