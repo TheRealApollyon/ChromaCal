@@ -22,6 +22,14 @@ export const LOOKS = {
   blueprint: "Blueprint",
   wood: "Wooden",
   eink: "E-ink",
+  anime: "Painted anime",
+  twilight: "Anime twilight",
+  manga: "Manga page",
+  backyard: "Cartoon backyard",
+  oldtime: "Old-time cartoon",
+  island: "Island adventure",
+  robot: "Giant robot",
+  heroes: "Hero team",
 } as const;
 export type Look = keyof typeof LOOKS;
 

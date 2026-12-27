@@ -91,6 +91,9 @@ const HOLOGRAM_MAX_POINTS = 600_000;
  * shine brighter than the lights. Tiny = this share of the model's size. */
 const HOLOGRAM_BUSY_EDGES = 1500;
 const HOLOGRAM_TINY_EDGE = 0.012;
+/** A cartoon's shades of one color, and how much of a photo's detail is left. */
+const TOON_SHADES = 5;
+const TOON_TEXTURE_SIZE = 384;
 /** How close two parts' sizes must be to count as the same fixture, as a
  * share of the longest side. */
 const MATCH_TOLERANCE = 0.03;
@@ -192,7 +195,7 @@ export class ChromaCalHouseView extends LitElement {
   /** With display: "hologram" is a glowing outline (a
    * picture is tinted to match), "pixel" is chunky 8-bit, "clear" is
    * the plain model with nothing behind it. Lights keep their real colors. */
-  @property({ reflect: true }) look: "" | "clear" | "hologram" | "pixel" = "";
+  @property({ reflect: true }) look: "" | "clear" | "hologram" | "pixel" | "toon" = "";
   /** The hologram's color, as plain hex. */
   @property() tint = "";
   /** With hologram: the walls' color, as plain hex, for a solid drawing. */
@@ -1072,8 +1075,9 @@ export class ChromaCalHouseView extends LitElement {
     renderer.setSize(w, h);
     host.replaceChildren(renderer.domElement);
 
-    scene.add(new THREE.AmbientLight(0xffffff, 0.7));
-    const dir = new THREE.DirectionalLight(0xffffff, 0.7);
+    const bright = this.look === "toon" ? 1.7 : 0.7;
+    scene.add(new THREE.AmbientLight(0xffffff, bright));
+    const dir = new THREE.DirectionalLight(0xffffff, bright);
     dir.position.set(5, 10, 7);
     scene.add(dir);
 
@@ -1186,20 +1190,125 @@ export class ChromaCalHouseView extends LitElement {
       polygonOffsetFactor: 1,
       polygonOffsetUnits: 1,
     });
-    const line = new THREE.LineBasicMaterial({ color: glow, transparent: true, opacity: 0.55 });
-    const faint = new THREE.LineBasicMaterial({ color: glow, transparent: true, opacity: 0.07 });
+    const meshes = this._meshesOf(model);
+    for (const mesh of meshes) {
+      for (const old of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) old.dispose();
+      mesh.material = fill;
+    }
+    this._outline(model, meshes, glow, 0.55, 0.07);
+  }
+
+  /** Drawn like a cartoon: three flat shades of each color, and ink lines.
+   * With `paper` it's all in grays, so only the lights have color. */
+  private _makeToon(model: THREE.Object3D): void {
+    const THREE = this._threeMod!;
+    const shades = new THREE.DataTexture(new Uint8Array([150, 215, 255]), 3, 1, THREE.RedFormat);
+    shades.minFilter = shades.magFilter = THREE.NearestFilter;
+    shades.needsUpdate = true;
+    const meshes = this._meshesOf(model);
+    const drawn = new Map<THREE.Material, THREE.Material>();
+    const draw = (old: THREE.Material): THREE.Material => {
+      let next = drawn.get(old);
+      if (next) return next;
+      const from = old as THREE.MeshStandardMaterial;
+      const color = from.color?.clone() ?? new THREE.Color("#cccccc");
+      const cutout = old.alphaTest > 0 || old.transparent; // leaves need their shape
+      const map = from.map && !cutout ? this._drawnTexture(from.map) : (from.map ?? null);
+      if (this.paper) {
+        const gray = Math.sqrt(0.2126 * color.r + 0.7152 * color.g + 0.0722 * color.b);
+        color.setScalar(Math.min(1, 0.12 + gray));
+      } else {
+        const hsl = { h: 0, s: 0, l: 0 };
+        color.getHSL(hsl);
+        color.setHSL(hsl.h, Math.min(1, hsl.s * 1.35), Math.min(0.92, hsl.l * 0.85 + 0.12));
+      }
+      next = new THREE.MeshToonMaterial({
+        color,
+        gradientMap: shades,
+        map,
+        vertexColors: old.vertexColors,
+        emissive: this.paper ? new THREE.Color(0) : (from.emissive ?? new THREE.Color(0)),
+        emissiveMap: this.paper ? null : (from.emissiveMap ?? null),
+        emissiveIntensity: from.emissiveIntensity ?? 1,
+        transparent: old.transparent,
+        opacity: old.opacity,
+        alphaTest: old.alphaTest,
+        side: old.side,
+        polygonOffset: true, // keeps the ink in front of the walls
+        polygonOffsetFactor: 1,
+        polygonOffsetUnits: 1,
+      });
+      drawn.set(old, next);
+      return next;
+    };
+    for (const mesh of meshes) mesh.material = Array.isArray(mesh.material) ? mesh.material.map(draw) : draw(mesh.material);
+    for (const old of drawn.keys()) old.dispose();
+    const ink = new THREE.Color(/^#[0-9a-f]{6}$/i.test(this.tint) ? this.tint : "#222222");
+    this._outline(model, meshes, ink, 0.85, 0.12);
+  }
+
+  /** The same picture as if painted: small details like shingles gone, only
+   * a few shades, and stronger color (or grays, with `paper`). */
+  private _drawnTexture(map: THREE.Texture): THREE.Texture {
+    const THREE = this._threeMod!;
+    const image = map.image as (CanvasImageSource & { width: number; height: number }) | null;
+    if (!image?.width) return map;
+    try {
+      const canvas = document.createElement("canvas");
+      const shrink = Math.min(1, TOON_TEXTURE_SIZE / Math.max(image.width, image.height));
+      canvas.width = Math.max(1, Math.round(image.width * shrink));
+      canvas.height = Math.max(1, Math.round(image.height * shrink));
+      const paint = canvas.getContext("2d", { willReadFrequently: true })!;
+      paint.imageSmoothingQuality = "high";
+      paint.drawImage(image, 0, 0, canvas.width, canvas.height);
+      const pixels = paint.getImageData(0, 0, canvas.width, canvas.height);
+      const { data } = pixels;
+      for (let k = 0; k < data.length; k += 4) {
+        const light = (0.3 * data[k] + 0.59 * data[k + 1] + 0.11 * data[k + 2]) / 255;
+        const step = (Math.round(Math.sqrt(light) * TOON_SHADES) + 0.35) / (TOON_SHADES + 0.35);
+        const shade = this.paper ? 0.3 + step * 0.7 : step * step * 0.88 + 0.12;
+        for (let c = 0; c < 3; c++) {
+          const tone = this.paper ? 0 : (data[k + c] / 255 - light) * 1.6;
+          data[k + c] = 255 * Math.min(1, Math.max(0, shade + tone));
+        }
+      }
+      paint.putImageData(pixels, 0, 0);
+      const drawn = new THREE.CanvasTexture(canvas);
+      drawn.colorSpace = map.colorSpace;
+      drawn.flipY = map.flipY;
+      drawn.channel = map.channel;
+      drawn.wrapS = map.wrapS;
+      drawn.wrapT = map.wrapT;
+      drawn.repeat.copy(map.repeat);
+      drawn.offset.copy(map.offset);
+      drawn.center.copy(map.center);
+      drawn.rotation = map.rotation;
+      return drawn;
+    } catch {
+      return map; // a kind of texture that can't be read: as it is
+    }
+  }
+
+  private _meshesOf(model: THREE.Object3D): THREE.Mesh[] {
     const meshes: THREE.Mesh[] = [];
     model.traverse((obj) => {
       const mesh = obj as THREE.Mesh;
       if (mesh.isMesh) meshes.push(mesh);
     });
+    return meshes;
+  }
+
+  /** A line along every edge; fainter on parts with a great many, like
+   * bushes. */
+  private _outline(model: THREE.Object3D, meshes: THREE.Mesh[], color: THREE.Color, strong: number, weak: number): void {
+    const THREE = this._threeMod!;
+    const line = new THREE.LineBasicMaterial({ color, transparent: true, opacity: strong });
+    const faint = new THREE.LineBasicMaterial({ color, transparent: true, opacity: weak });
     model.updateMatrixWorld(true);
     const size = new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3());
     const modelSize = Math.max(size.x, size.y, size.z);
     let budget = HOLOGRAM_MAX_POINTS;
     for (const mesh of meshes) {
-      for (const old of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) old.dispose();
-      mesh.material = fill;
       // Finding edges is slow on a very detailed model: past the budget, a
       // part is only filled in.
       const points = mesh.geometry.index?.count ?? mesh.geometry.attributes.position?.count ?? 0;
@@ -1402,6 +1511,7 @@ export class ChromaCalHouseView extends LitElement {
           this._sway = 0;
           this._swayClock = 0;
           if (this.look === "hologram") this._makeHologram(this._model3d);
+          if (this.look === "toon") this._makeToon(this._model3d);
           this._scene?.add(this._model3d);
 
           const box = new THREE.Box3().setFromObject(this._model3d);
@@ -2712,6 +2822,7 @@ export class ChromaCalHouseView extends LitElement {
 
     :host([look="hologram"]) .hv-viewer,
     :host([look="clear"]) .hv-viewer,
+    :host([look="toon"]) .hv-viewer,
     :host([look="pixel"]) .hv-viewer {
       background: none;
     }
@@ -2719,6 +2830,8 @@ export class ChromaCalHouseView extends LitElement {
     /* No hard edge where the picture or the lawn stops. */
     :host([look="hologram"]) .hv-viewer canvas,
     :host([look="clear"]) .hv-viewer canvas,
+    :host([look="toon"]) .hv-viewer canvas,
+    :host([look="toon"]) .hv-viewer img,
     :host([look="pixel"]) .hv-viewer canvas,
     :host([look="hologram"]) .hv-viewer img {
       mask-image:
@@ -2729,6 +2842,10 @@ export class ChromaCalHouseView extends LitElement {
 
     :host([look="hologram"]) .hv-viewer img {
       filter: var(--hv-tone, grayscale(1) sepia(1) hue-rotate(155deg) saturate(2.4) brightness(1.15));
+    }
+
+    :host([look="toon"]) .hv-viewer img {
+      filter: var(--hv-tone, saturate(1.6) contrast(1.1) brightness(1.15));
     }
 
     :host([display][fill]) .hv-viewer.three {

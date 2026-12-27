@@ -2,6 +2,7 @@ import { styleMap } from "lit/directives/style-map.js";
 import { countdown, countdownText, hudStyles, lastLightOff, renderBar, renderLightRows, renderRing } from "./hud.js";
 import { effectFor, effectStyles, renderEffect } from "./effects.js";
 import { lookStyles } from "./looks.js";
+import { artStyles, renderArt } from "./art.js";
 import { LOOK_KITS, moreLookStyles } from "./more-looks.js";
 import { renderScene, sceneFor, sceneStyles } from "./scenes.js";
 import {
@@ -4099,7 +4100,7 @@ export class ChromaCalHouseCard extends ChromaCalCard {
     `,
   ];
 
-  protected _renderHouse(model: PanelViewModel, as: { look?: "hologram" | "pixel" | "clear"; tint?: string; calm?: boolean; sway?: boolean; fill?: boolean; zoom?: number; paper?: string } = {}) {
+  protected _renderHouse(model: PanelViewModel, as: { look?: "hologram" | "pixel" | "clear" | "toon"; tint?: string; calm?: boolean; sway?: boolean; fill?: boolean; zoom?: number; paper?: string } = {}) {
     const view = this._config.view;
     return this._houseViewLoadFailed
       ? html`<p class="house-view-reload">
@@ -4424,7 +4425,7 @@ export class ChromaCalTonightCard extends ChromaCalHouseCard {
         @pointerdown=${() => (this._awakeUntil = Date.now() + 60_000)}
       >
         ${glow ? html`<div class="tn-glow" style="background: ${glow}"></div>` : nothing}
-        ${set ? renderScene(set.scene, set.quiet, day) : nothing}
+        ${set ? renderScene(set.scene, set.quiet, day) : renderArt(look, day)}
         <div class="hud-floor"></div>
         <div class="hud-stars"></div>
         <div class="hud-visor"></div>
@@ -4436,7 +4437,7 @@ export class ChromaCalTonightCard extends ChromaCalHouseCard {
                   ? html`${look === "globe" && moving ? renderEffect("snow", []) : nothing}
                       ${this._renderHouse(model, {
                         look: kit.house,
-                        tint: accent ?? kit.tint ?? "",
+                        tint: (kit.house === "toon" ? null : accent) ?? kit.tint ?? "",
                         paper: kit.paper,
                         calm: !moving,
                         sway: this._options.sway && look !== "eink",
@@ -4884,6 +4885,7 @@ export class ChromaCalTonightCard extends ChromaCalHouseCard {
     lookStyles,
     moreLookStyles,
     sceneStyles,
+    artStyles,
     effectStyles,
   ];
 

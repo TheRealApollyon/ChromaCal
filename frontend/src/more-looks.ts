@@ -3,10 +3,11 @@ import type { Look } from "./tonight-options.js";
 
 /** How each look but Classic sets up the shared stage (hud.ts). */
 export interface LookKit {
-  house: "hologram" | "pixel" | "clear";
-  /** The outline's color, unless an accent is picked. */
+  house: "hologram" | "pixel" | "clear" | "toon";
+  /** The outline's color, unless an accent is picked. The ink, for toon. */
   tint?: string;
-  /** The walls' own color: with it the house is a solid drawing. */
+  /** The walls' own color: with it the house is a solid drawing. With toon,
+   * it's drawn in grays. */
   paper?: string;
   /** Any of: kit (plain boxes to dress up), plain (a clock without the ring),
    * bare (no floor or visor), light (dark words on a light screen). */
@@ -28,6 +29,14 @@ export const LOOK_KITS: Record<Exclude<Look, "classic">, LookKit> = {
   desktop: { house: "clear", parts: "kit plain bare light" },
   blueprint: { house: "hologram", tint: "#e8f2ff", paper: "#15438a", parts: "kit" },
   wood: { house: "clear", parts: "kit plain bare" },
+  anime: { house: "toon", tint: "#3b2f4a", parts: "kit plain bare light" },
+  twilight: { house: "toon", tint: "#1d1440", parts: "kit plain bare" },
+  manga: { house: "toon", tint: "#111111", paper: "#ffffff", parts: "kit plain bare light" },
+  backyard: { house: "toon", tint: "#4a3b5c", parts: "kit plain bare light" },
+  oldtime: { house: "toon", tint: "#14120f", paper: "#ffffff", parts: "kit plain bare" },
+  island: { house: "toon", tint: "#173a4a", parts: "kit plain bare" },
+  robot: { house: "toon", tint: "#141b26", parts: "kit plain bare light" },
+  heroes: { house: "toon", tint: "#0f1018", parts: "kit plain bare" },
   eink: { house: "hologram", tint: "#1b1b1b", paper: "#d2cfc3", parts: "kit plain bare light" },
 };
 
@@ -92,6 +101,10 @@ export const moreLookStyles = css`
   .tn.hud.light,
   .tn.hud.light .tn-next {
     color: #111;
+  }
+
+  .light .tn-colors span {
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45);
   }
 
   .tn.hud.kit.kit.alarm {
@@ -303,6 +316,205 @@ export const moreLookStyles = css`
   .liquid .tn-emergency:not(.on):not(.armed) {
     background: rgba(70, 8, 22, 0.6);
     color: #ffd9d9;
+  }
+
+  /* ── Anime and cartoon looks (their backdrops are in art.ts) ── */
+  .tn.hud.kit > .tn-glow:has(+ .art) {
+    display: none;
+  }
+
+  .anime .hud-dial,
+  .anime .hud-box {
+    padding: calc(16 * var(--px)) calc(18 * var(--px));
+    background: rgba(255, 250, 234, 0.94);
+    border: 2px solid #b99b6b;
+    border-radius: calc(18 * var(--px));
+    box-shadow: 0 calc(5 * var(--px)) 0 rgba(94, 70, 38, 0.35);
+  }
+
+  .tn.hud.anime {
+    --hud: #2f6b3a;
+    --hud-soft: rgba(47, 107, 58, 0.35);
+    font-family: "Baloo 2", "Nunito", "Trebuchet MS", system-ui, sans-serif;
+    background: #6cb9ea;
+  }
+
+  .tn.hud.twilight {
+    --hud: #ffd9b0;
+    --hud-soft: rgba(255, 217, 176, 0.4);
+    font-family: system-ui, "Segoe UI", Roboto, sans-serif;
+    background: #3a2a86;
+  }
+
+  .twilight .hud-dial,
+  .twilight .hud-box {
+    padding: calc(16 * var(--px)) calc(18 * var(--px));
+    background: linear-gradient(150deg, rgba(24, 18, 72, 0.82), rgba(62, 24, 84, 0.78));
+    border-left: calc(4 * var(--px)) solid #ffb27a;
+    border-radius: calc(6 * var(--px)) calc(20 * var(--px)) calc(20 * var(--px)) calc(6 * var(--px));
+  }
+
+  .tn.hud.manga {
+    --hud: #111;
+    --hud-soft: rgba(0, 0, 0, 0.4);
+    font-family: "Anime Ace", "Bangers", "Arial Black", "Roboto Black", Roboto, sans-serif;
+    background: #fff;
+  }
+
+  .manga .hud-dial,
+  .manga .hud-box {
+    padding: calc(14 * var(--px)) calc(18 * var(--px));
+    background: #fff;
+    border: calc(5 * var(--px)) solid #111;
+    box-shadow: 0 0 0 calc(5 * var(--px)) #fff;
+  }
+
+  .manga .tn-title {
+    font-style: italic;
+    text-transform: uppercase;
+  }
+
+  .manga .tn-white button,
+  .manga .tn-emergency:not(.on):not(.armed) {
+    border: calc(5 * var(--px)) solid #111;
+    border-radius: 0;
+    background: #fff;
+    color: #111;
+    box-shadow: calc(6 * var(--px)) calc(6 * var(--px)) 0 #111;
+  }
+
+  .tn.hud.backyard {
+    --hud: #1d5f96;
+    --hud-soft: rgba(29, 95, 150, 0.35);
+    font-family: "Baloo 2", "Nunito", "Comic Neue", "Comic Sans MS", casual, "Segoe UI", sans-serif;
+    background: #8fd6f5;
+  }
+
+  .backyard .hud-dial,
+  .backyard .hud-box {
+    padding: calc(16 * var(--px)) calc(20 * var(--px));
+    background: #fffaf0;
+    border: calc(5 * var(--px)) solid #ffb45c;
+    border-radius: calc(28 * var(--px));
+  }
+
+  .backyard .hud-right .hud-event {
+    border-color: #6cc4e8;
+  }
+
+  .backyard .hud-next {
+    border-color: #ff9d8c;
+  }
+
+  .tn.hud.oldtime {
+    --hud: #f1eee4;
+    --hud-soft: rgba(241, 238, 228, 0.4);
+    font-family: "Cooper Black", "Bookman Old Style", Georgia, "Noto Serif", serif;
+    background: #a9a59b;
+  }
+
+  .oldtime .hud-dial,
+  .oldtime .hud-box {
+    padding: calc(16 * var(--px)) calc(18 * var(--px));
+    background: #1a1815;
+    border: calc(3 * var(--px)) double #f1eee4;
+    outline: calc(4 * var(--px)) solid #1a1815;
+    border-radius: calc(14 * var(--px));
+  }
+
+  .tn.hud.island {
+    --hud: #ffd98a;
+    --hud-soft: rgba(255, 217, 138, 0.4);
+    font-family: "Baloo 2", "Nunito", "Comic Neue", "Comic Sans MS", casual, "Segoe UI", sans-serif;
+    background: #1c3f7c;
+  }
+
+  .island .hud-dial,
+  .island .hud-box {
+    padding: calc(16 * var(--px)) calc(20 * var(--px));
+    background: linear-gradient(rgba(8, 62, 82, 0.92), rgba(6, 44, 66, 0.92));
+    border: calc(4 * var(--px)) solid #e2b26a;
+    border-radius: calc(22 * var(--px)) calc(10 * var(--px)) calc(24 * var(--px)) calc(12 * var(--px));
+  }
+
+  .tn.hud.robot {
+    --hud: #1c4f9c;
+    --hud-soft: rgba(28, 79, 156, 0.4);
+    font-family: Bahnschrift, "Roboto Condensed", "Arial Narrow", sans-serif;
+    background: #45566e;
+  }
+
+  .robot .hud-dial,
+  .robot .hud-box {
+    padding: calc(14 * var(--px)) calc(18 * var(--px)) calc(16 * var(--px));
+    background:
+      linear-gradient(90deg, #c8322c 0 34%, #1c4f9c 34% 78%, #f2b81f 78%) top / 100% calc(7 * var(--px)) no-repeat,
+      linear-gradient(160deg, #f6f8fa, #d3dae2);
+    clip-path: polygon(0 0, calc(100% - calc(20 * var(--px))) 0, 100% calc(20 * var(--px)), 100% 100%, calc(20 * var(--px)) 100%, 0 calc(100% - calc(20 * var(--px))));
+  }
+
+  .tn.hud.heroes {
+    --hud: #ffe27a;
+    --hud-soft: rgba(255, 226, 122, 0.45);
+    font-family: "Bangers", "Arial Black", "Roboto Black", Roboto, sans-serif;
+    background: #12131c;
+  }
+
+  .heroes .hud-dial,
+  .heroes .hud-box {
+    padding: calc(14 * var(--px)) calc(20 * var(--px));
+    background: rgba(14, 15, 24, 0.92);
+    border: calc(3 * var(--px)) solid #fff;
+    border-radius: calc(8 * var(--px));
+    transform: skewX(-4deg);
+  }
+
+  .heroes .tn-title {
+    font-style: italic;
+    text-transform: uppercase;
+  }
+
+  .manga .tn-title,
+  .heroes .tn-title,
+  .oldtime .tn-title {
+    font-size: max(12px, calc(24 * var(--px)));
+  }
+
+  .hud.manga:not(.wide) .tn-title,
+  .hud.heroes:not(.wide) .tn-title {
+    font-size: max(12px, calc(17 * var(--px)));
+  }
+
+  .anime .tn-orbs,
+  .backyard .tn-orbs,
+  .robot .tn-orbs {
+    color: #fff;
+    text-shadow: 0 1px calc(4 * var(--px)) #000, 0 0 calc(8 * var(--px)) #000;
+  }
+
+  .anime .tn-white button,
+  .twilight .tn-white button,
+  .backyard .tn-white button,
+  .island .tn-white button {
+    border-radius: calc(24 * var(--px));
+  }
+
+  .anime .tn-emergency:not(.on):not(.armed),
+  .twilight .tn-emergency:not(.on):not(.armed),
+  .island .tn-emergency:not(.on):not(.armed),
+  .oldtime .tn-emergency:not(.on):not(.armed),
+  .heroes .tn-emergency:not(.on):not(.armed),
+  .backyard .tn-emergency:not(.on):not(.armed),
+  .robot .tn-emergency:not(.on):not(.armed) {
+    background: #5c1420;
+    color: #ffe1e1;
+  }
+
+  .oldtime .tn-white button,
+  .heroes .tn-white button,
+  .robot .tn-white button {
+    border: calc(3 * var(--px)) solid #111;
+    border-radius: calc(10 * var(--px));
   }
 
   /* ── Starship panel ── */
@@ -796,5 +1008,7 @@ export const moreLookStyles = css`
   .synthwave { --hv-tone: grayscale(1) sepia(1) hue-rotate(265deg) saturate(3); }
   .terminal { --hv-tone: grayscale(1) sepia(1) hue-rotate(75deg) saturate(3.4); }
   .blueprint { --hv-tone: grayscale(1) sepia(1) hue-rotate(178deg) saturate(2.2) brightness(1.2); }
+  .manga { --hv-tone: grayscale(1) brightness(3) contrast(1.15); }
+  .oldtime { --hv-tone: grayscale(1) sepia(0.15) contrast(1.3) brightness(1.4); }
   .eink { --hv-tone: grayscale(1) contrast(1.3) brightness(1.5); }
 `;
