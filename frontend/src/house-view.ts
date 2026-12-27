@@ -47,17 +47,18 @@ import { groupMembers, type HouseViewMarker, type HouseViewModel, type LightCard
 import type * as THREE from "three";
 import type { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { modelLoadingManager } from "./model-urls";
+import { fixtureLine, HouseGlow } from "./house-glow";
 import type { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
 const DOMAIN = "chromacal";
 const DRAG_THRESHOLD_PX = 5; // matches v1's onViewerClick3D drag-vs-click distinction
 
-function liveMarkerColor(hass: HomeAssistant, lightEntity: string | null): { color: string; isOn: boolean } {
-  if (!lightEntity) return { color: "#888888", isOn: false };
+function liveMarkerColor(hass: HomeAssistant, lightEntity: string | null): { color: string; isOn: boolean; bright: number } {
+  if (!lightEntity) return { color: "#888888", isOn: false, bright: 0 };
   const state = hass.states[lightEntity];
-  if (!state) return { color: "#888888", isOn: false };
+  if (!state) return { color: "#888888", isOn: false, bright: 0 };
   const isOn = state.state === "on";
-  if (!isOn) return { color: "#333333", isOn: false };
+  if (!isOn) return { color: "#333333", isOn: false, bright: 0 };
   // A group whose bulbs differ reports a blend that no bulb is showing (red
   // and green make orange), so show its first bulb that's on instead.
   const source =
@@ -65,7 +66,10 @@ function liveMarkerColor(hass: HomeAssistant, lightEntity: string | null): { col
       .map((id) => hass.states[id])
       .find((s) => s?.state === "on" && Array.isArray(s.attributes.rgb_color)) ?? state;
   const rgb = source.attributes.rgb_color as number[] | undefined;
-  return { color: rgb ? `rgb(${rgb.join(",")})` : "#f59e0b", isOn: true };
+  const level = source.attributes.brightness;
+  // A light that can only be on or off has no brightness. A dim one still shows.
+  const bright = typeof level === "number" ? 0.25 + 0.75 * Math.min(1, Math.max(0, level / 255)) : 1;
+  return { color: rgb ? `rgb(${rgb.join(",")})` : "#f59e0b", isOn: true, bright };
 }
 
 /** Default dot sizes, before each marker's own size multiplier: a share of
@@ -204,6 +208,8 @@ export class ChromaCalHouseView extends LitElement {
   @property({ type: Boolean, reflect: true }) fill = false;
   /** With fill: how big the house is, in percent of filling its space. */
   @property({ type: Number }) zoom = 100;
+  /** Percent: how strongly the lights shine onto the house. */
+  @property({ type: Number }) glow = 100;
   /** With display: the 3D house turns slowly from side to side. */
   @property({ type: Boolean }) sway = false;
   /** With sway: pause it (dimmed for the night, or no movement wanted). */
@@ -273,7 +279,8 @@ export class ChromaCalHouseView extends LitElement {
    * undefined before the pointer has moved. */
   private _dragPart: string | null | undefined = undefined;
   /** Model parts lit up by markers, with each part's own material. */
-  private _litParts = new Map<string, { mesh: THREE.Mesh; original: THREE.Material | THREE.Material[]; glow: THREE.MeshBasicMaterial }>();
+  private _glow: HouseGlow | null = null;
+  private _litParts = new Map<string, { mesh: THREE.Mesh; original: THREE.Material | THREE.Material[]; glow: THREE.MeshBasicMaterial; line?: ReturnType<typeof fixtureLine> }>();
 
   connectedCallback(): void {
     super.connectedCallback();
@@ -348,6 +355,7 @@ export class ChromaCalHouseView extends LitElement {
       this._sizePreview = settled(this._sizePreview, (m, s) => m.size === s);
     }
     if (changed.has("zoom")) this._onResize();
+    if (changed.has("glow")) this._updateGlow();
     if (changed.has("model") && this.model && !changed.get("model")) {
       // First time `model` arrives -- seed the path input from it.
       this._pathInput = this._modePath;
@@ -1513,6 +1521,10 @@ export class ChromaCalHouseView extends LitElement {
           if (this.look === "hologram") this._makeHologram(this._model3d);
           if (this.look === "toon") this._makeToon(this._model3d);
           this._scene?.add(this._model3d);
+          this._houseCorners = this._findHouse(this._model3d);
+          const house = new THREE.Box3().setFromPoints(this._houseCorners).getSize(new THREE.Vector3());
+          this._glow = new HouseGlow(THREE, this._scene!, Math.max(house.x, house.y, house.z), this.paper !== "");
+          this._glow.light(this._meshesOf(this._model3d));
 
           const box = new THREE.Box3().setFromObject(this._model3d);
           const size = box.getSize(new THREE.Vector3());
@@ -1874,6 +1886,26 @@ export class ChromaCalHouseView extends LitElement {
       }
       if (!mesh?.userData.highlighted) this._litParts.get(marker.id)?.glow.color.setStyle(color);
     }
+    this._updateGlow();
+  }
+
+  /** Light from each marker onto the house around it, in the light's own
+   * color and brightness. */
+  private _updateGlow(): void {
+    const THREE = this._threeMod;
+    if (!THREE || !this._glow || !this.hass) return;
+    const sources = (this.model?.markers ?? []).flatMap((marker) => {
+      if (marker.mode !== "3d") return [];
+      const { color, isOn, bright } = liveMarkerColor(this.hass, marker.lightEntity);
+      if (!isOn) return [];
+      const lit = this._litParts.get(marker.id);
+      const dot = this._markerMeshes.get(marker.id);
+      if (!lit && !dot) return [];
+      const line = lit ? (lit.line ??= fixtureLine(THREE, lit.mesh)) : { from: dot!.position, to: dot!.position };
+      return [{ ...line, color: new THREE.Color().setStyle(color), strength: bright }];
+    });
+    this._glow.show(sources, this.glow / 100);
+    this._needsDraw = true;
   }
 
   // ── Camera memory ───────────────────────────────────────────────
@@ -1949,6 +1981,7 @@ export class ChromaCalHouseView extends LitElement {
       originals.forEach((m) => m.dispose()); // the scene walk above freed the glow
     }
     this._litParts.clear();
+    this._glow = null;
     this._markerMeshes.clear();
     this._model3d = null;
     this._controls?.dispose();

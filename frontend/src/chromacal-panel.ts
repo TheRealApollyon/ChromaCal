@@ -4100,7 +4100,7 @@ export class ChromaCalHouseCard extends ChromaCalCard {
     `,
   ];
 
-  protected _renderHouse(model: PanelViewModel, as: { look?: "hologram" | "pixel" | "clear" | "toon"; tint?: string; calm?: boolean; sway?: boolean; fill?: boolean; zoom?: number; paper?: string } = {}) {
+  protected _renderHouse(model: PanelViewModel, as: { look?: "hologram" | "pixel" | "clear" | "toon"; tint?: string; calm?: boolean; sway?: boolean; fill?: boolean; zoom?: number; paper?: string; glow?: number } = {}) {
     const view = this._config.view;
     return this._houseViewLoadFailed
       ? html`<p class="house-view-reload">
@@ -4115,6 +4115,7 @@ export class ChromaCalHouseCard extends ChromaCalCard {
           ?sway=${as.sway ?? false}
           ?fill=${as.fill ?? false}
           .zoom=${as.zoom ?? 100}
+          .glow=${as.glow ?? 100}
           ?still=${this._config.still ?? false}
           .view=${view === "2d" || view === "3d" ? view : ""}
           .hass=${this.hass}
@@ -4443,6 +4444,7 @@ export class ChromaCalTonightCard extends ChromaCalHouseCard {
                         sway: this._options.sway && look !== "eink",
                         fill: true,
                         zoom: this._options.houseSize,
+                        glow: look === "eink" ? 0 : this._options.lightGlow,
                       })}
                       ${look === "hud" ? html`<div class="hud-scan"></div>` : nothing}`
                   : html`<div class="tn-orbs in-stage">
@@ -4956,6 +4958,7 @@ export class ChromaCalTonightCard extends ChromaCalHouseCard {
                   sway: this._options.sway,
                   fill: true,
                   zoom: this._options.houseSize,
+                  glow: this._options.lightGlow,
                 })
               : html`<div class="tn-orbs">
                   ${model.lights.map(

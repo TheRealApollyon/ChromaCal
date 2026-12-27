@@ -89,6 +89,8 @@ export interface TonightOptions {
   size: number;
   /** Percent of filling its space. */
   houseSize: number;
+  /** Percent: how far tonight's colors spill onto the 3D house. */
+  lightGlow: number;
   flip: boolean;
   /** The 3D house turns slowly, while Movement is on. */
   sway: boolean;
@@ -119,6 +121,7 @@ export function readOptions(config: ChromaCalTonightCardConfig): TonightOptions 
     scene: pick("scene", config.scene, SCENE_CHOICES, "auto"),
     size: Math.min(200, Math.max(60, Number(config.size) || 100)),
     houseSize: Math.min(200, Math.max(50, Number(config.house_size) || 100)),
+    lightGlow: Math.min(200, Math.max(0, Number(config.light_glow ?? 100) || 0)),
     flip: config.flip === true,
     sway: config.sway !== false,
     dim: config.dim !== false,
@@ -160,6 +163,7 @@ export const OPTION_LABELS: Record<string, string> = {
   scene: "Backdrop (Holidays and seasons style only)",
   size: "Size of the words and buttons",
   house_size: "Size of the 3D house",
+  light_glow: "Glow from the lights",
   still: "Lock the house in place (no turning or swaying)",
   hide: "Hide these (Force White always stays)",
   flip: "Swap the left and right sides",
@@ -174,6 +178,7 @@ export const OPTION_HELP: Record<string, string> = {
   effect: "Match the holiday plays tonight's own, like fireworks on July 4. Shows behind the house, and only while Movement is on.",
   scene: "Match tonight changes with the holiday and the season. Or keep one all year. Your real lights don't change.",
   house_size: "It fills the screen by itself. This makes it bigger or smaller.",
+  light_glow: "How strongly your lights shine onto the 3D house. 0% turns it off, which is easier on a slow tablet.",
   size: "Everything fits the screen by itself. Above 100% it may need scrolling.",
   still: "Unlocked, drag the house to turn it, and double-tap it to fit it back in view.",
   motion:
@@ -196,6 +201,11 @@ export const FIRST_FIELDS = [
     name: "house_size",
     default: 100,
     selector: { number: { min: 50, max: 200, step: 5, mode: "slider", unit_of_measurement: "%" } },
+  },
+  {
+    name: "light_glow",
+    default: 100,
+    selector: { number: { min: 0, max: 200, step: 10, mode: "slider", unit_of_measurement: "%" } },
   },
   { name: "hide", selector: { select: { mode: "list", multiple: true, options: choices(PARTS) } } },
   { name: "flip", selector: { boolean: {} } },
