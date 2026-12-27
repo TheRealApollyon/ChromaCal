@@ -195,6 +195,8 @@ export class ChromaCalHouseView extends LitElement {
   @property({ reflect: true }) look: "" | "clear" | "hologram" | "pixel" = "";
   /** The hologram's color, as plain hex. */
   @property() tint = "";
+  /** With hologram: the walls' color, as plain hex, for a solid drawing. */
+  @property() paper = "";
   /** With display: the 3D view takes the height it's given, instead of 16:9. */
   @property({ type: Boolean, reflect: true }) fill = false;
   /** With fill: how big the house is, in percent of filling its space. */
@@ -372,7 +374,7 @@ export class ChromaCalHouseView extends LitElement {
     if (this.model && this._mode === "2d") this._ensureImageSource();
     if (this.model && this._mode === "3d" && this._path) {
       // The look is built into the scene, so changing it starts over.
-      const lookChanged = (["look", "tint"] as const).some((name) => changed.has(name) && changed.get(name) !== undefined);
+      const lookChanged = (["look", "tint", "paper"] as const).some((name) => changed.has(name) && changed.get(name) !== undefined);
       if (this._loaded3dPath !== this._path || lookChanged) {
         this._loadModel(this._path);
       } else if (changed.has("model")) {
@@ -1157,10 +1159,11 @@ export class ChromaCalHouseView extends LitElement {
   private _makeHologram(model: THREE.Object3D): void {
     const THREE = this._threeMod!;
     const glow = new THREE.Color(/^#[0-9a-f]{6}$/i.test(this.tint) ? this.tint : "#7fe9ff");
+    const paper = /^#[0-9a-f]{6}$/i.test(this.paper) ? new THREE.Color(this.paper) : null;
     const fill = new THREE.MeshBasicMaterial({
-      color: glow.clone().multiplyScalar(0.08),
+      color: paper ?? glow.clone().multiplyScalar(0.08),
       transparent: true,
-      opacity: 0.55,
+      opacity: paper ? 0.94 : 0.55,
       polygonOffset: true, // keeps the edges in front of the walls
       polygonOffsetFactor: 1,
       polygonOffsetUnits: 1,
@@ -2707,7 +2710,7 @@ export class ChromaCalHouseView extends LitElement {
     }
 
     :host([look="hologram"]) .hv-viewer img {
-      filter: grayscale(1) sepia(1) hue-rotate(155deg) saturate(2.4) brightness(1.15);
+      filter: var(--hv-tone, grayscale(1) sepia(1) hue-rotate(155deg) saturate(2.4) brightness(1.15));
     }
 
     :host([display][fill]) .hv-viewer.three {

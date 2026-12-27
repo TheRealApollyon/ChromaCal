@@ -111,7 +111,8 @@ Everything else is in the card's settings, so you can make it your own:
 
 | Setting | Choices |
 |---|---|
-| **Style** (`look`) | **Classic**; **Sci-Fi HUD**, your 3D house as a slowly swaying hologram with a countdown ring; **Retro 8-bit**, your house in chunky pixels; **Big clock**, the time large enough to read across the room |
+| **Style** (`look`) | **Classic**; **Sci-Fi HUD**, your 3D house as a slowly swaying hologram with a countdown ring; **Retro 8-bit**, your house in chunky pixels; **Big clock**, the time large enough to read across the room; **Holidays and seasons** (`holiday`), a scene that changes with the day, like eagles and flags on the Fourth of July or cupids on Valentine's Day (days of remembrance stay quiet); **Snow globe** (`globe`); **Frosted glass** (`glass`); **Starship panel** (`starship`); **Armor visor** (`visor`); **Neon synthwave** (`synthwave`); **Green terminal** (`terminal`); **Retro desktop** (`desktop`); **Blueprint** (`blueprint`); **Wooden** (`wood`); **E-ink** (`eink`), black on white and never moving |
+| **Scene** (`scene`) | For Holidays and seasons only: `auto` matches tonight, or keep one, like `christmas`, `july4`, `halloween` or `winter` |
 | **Accent color** (`accent`) | The style's own, `tonight` for tonight's color, a color from the list, or any `"#rrggbb"` |
 | **Holiday effect** (`effect`) | `off`, `auto` (snow at Christmas, fireworks on New Year's and Independence Day, bats on Halloween and so on; serious days get nothing), or always `snow`, `fireworks`, `hearts`, `bats`, `leaves`, `clovers` or `confetti` |
 | **Size of the words and buttons** (`size`) | Everything fits itself to the space it has, from a phone to a TV and in any kind of dashboard view. This makes it bigger or smaller, `60` to `200` percent. Above `100` it may need scrolling |

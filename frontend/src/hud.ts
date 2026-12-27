@@ -362,6 +362,13 @@ export const hudStyles = css`
     height: 100%;
   }
 
+  /* A picture keeps its own shape, in the middle. */
+  .hud .tn-house.flat chromacal-house-view {
+    inset: 50% 0 auto;
+    height: auto;
+    transform: translateY(-50%);
+  }
+
   .hud-scan {
     position: absolute;
     inset: 0;

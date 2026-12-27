@@ -1,3 +1,4 @@
+import { SCENE_CHOICES } from "./scenes.js";
 import type { ChromaCalTonightCardConfig } from "./types.js";
 
 /** Everything someone can choose for the Tonight screen, and the names shown
@@ -9,6 +10,17 @@ export const LOOKS = {
   hud: "Sci-Fi HUD",
   retro: "Retro 8-bit",
   clock: "Big clock",
+  holiday: "Holidays and seasons",
+  globe: "Snow globe",
+  glass: "Frosted glass",
+  starship: "Starship panel",
+  visor: "Armor visor",
+  synthwave: "Neon synthwave",
+  terminal: "Green terminal",
+  desktop: "Retro desktop",
+  blueprint: "Blueprint",
+  wood: "Wooden",
+  eink: "E-ink",
 } as const;
 export type Look = keyof typeof LOOKS;
 
@@ -62,6 +74,7 @@ export interface TonightOptions {
   look: Look;
   motion: keyof typeof MOTIONS;
   effect: EffectChoice;
+  scene: string;
   /** Percent, on top of fitting the screen by itself. */
   size: number;
   /** Percent of filling its space. */
@@ -84,6 +97,7 @@ export function readOptions(config: ChromaCalTonightCardConfig): TonightOptions 
     look: pick("look", config.look, LOOKS, "classic"),
     motion: pick("motion", config.motion, MOTIONS, "auto"),
     effect: pick("effect", config.effect, EFFECTS, "off"),
+    scene: pick("scene", config.scene, SCENE_CHOICES, "auto"),
     size: Math.min(200, Math.max(60, Number(config.size) || 100)),
     houseSize: Math.min(200, Math.max(50, Number(config.house_size) || 100)),
     flip: config.flip === true,
@@ -120,6 +134,7 @@ export const OPTION_LABELS: Record<string, string> = {
   look: "Style",
   accent: "Accent color",
   effect: "Holiday effect",
+  scene: "Scene for Holidays and seasons",
   size: "Size of the words and buttons",
   house_size: "Size of the 3D house",
   still: "Lock the house in place (no turning or swaying)",
@@ -132,6 +147,7 @@ export const OPTION_LABELS: Record<string, string> = {
 /** Small print under a setting. */
 export const OPTION_HELP: Record<string, string> = {
   effect: "Shows behind the house, and only while Movement is on.",
+  scene: "Only for that style. It changes with the holiday and the season, or pick one to keep.",
   house_size: "It fills the screen by itself. This makes it bigger or smaller.",
   size: "Everything fits the screen by itself. Above 100% it may need scrolling.",
   still: "Unlocked, drag the house to turn it, and double-tap it to fit it back in view.",
@@ -141,6 +157,7 @@ export const OPTION_HELP: Record<string, string> = {
 export const FIRST_FIELDS = [
   dropdown("look", LOOKS),
   dropdown("accent", ACCENTS, { custom_value: true }),
+  dropdown("scene", SCENE_CHOICES),
   dropdown("effect", EFFECTS),
   {
     name: "size",

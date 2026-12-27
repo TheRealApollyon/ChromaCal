@@ -2,6 +2,8 @@ import { styleMap } from "lit/directives/style-map.js";
 import { countdown, countdownText, hudStyles, lastLightOff, renderBar, renderLightRows, renderRing } from "./hud.js";
 import { effectFor, effectStyles, renderEffect } from "./effects.js";
 import { lookStyles } from "./looks.js";
+import { LOOK_KITS, moreLookStyles } from "./more-looks.js";
+import { renderScene, sceneFor, sceneStyles } from "./scenes.js";
 import {
   accentColor,
   FIRST_FIELDS,
@@ -10,6 +12,7 @@ import {
   OPTION_LABELS,
   readOptions,
   type TonightOptions,
+  type Look,
 } from "./tonight-options.js";
 import { LitElement, html, css, nothing } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
@@ -4095,7 +4098,7 @@ export class ChromaCalHouseCard extends ChromaCalCard {
     `,
   ];
 
-  protected _renderHouse(model: PanelViewModel, as: { look?: "hologram" | "pixel" | "clear"; tint?: string; calm?: boolean; fill?: boolean; zoom?: number } = {}) {
+  protected _renderHouse(model: PanelViewModel, as: { look?: "hologram" | "pixel" | "clear"; tint?: string; calm?: boolean; fill?: boolean; zoom?: number; paper?: string } = {}) {
     const view = this._config.view;
     return this._houseViewLoadFailed
       ? html`<p class="house-view-reload">
@@ -4105,6 +4108,7 @@ export class ChromaCalHouseCard extends ChromaCalCard {
           display
           .look=${as.look ?? ""}
           .tint=${as.tint ?? ""}
+          .paper=${as.paper ?? ""}
           ?calm=${as.calm ?? false}
           ?fill=${as.fill ?? false}
           .zoom=${as.zoom ?? 100}
@@ -4274,12 +4278,13 @@ export class ChromaCalTonightCard extends ChromaCalHouseCard {
   }
 
   private _isMoving(dim: boolean): boolean {
-    if (dim || this._options.motion === "off") return false;
+    if (dim || this._options.motion === "off" || this._options.look === "eink") return false;
     return this._options.motion === "on" || !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   }
 
   private _isDim(model: PanelViewModel, nowHour: number): boolean {
-    if (!this._options.dim || this._now.getTime() < this._awakeUntil || model.lights.length === 0) return false;
+    // Black on paper is already easy on the eyes, and E-ink has no light.
+    if (this._options.look === "eink" || !this._options.dim || this._now.getTime() < this._awakeUntil || model.lights.length === 0) return false;
     const sun = this.hass.states["sun.sun"]?.state;
     const dark = sun ? sun === "below_horizon" : nowHour < 6 || nowHour >= 21;
     return (
@@ -4364,7 +4369,12 @@ export class ChromaCalTonightCard extends ChromaCalHouseCard {
     accent: string | null,
     frame: string,
   ) {
-    const { look, hide } = this._options;
+    const { hide } = this._options;
+    const look = this._options.look as Exclude<Look, "classic">;
+    const kit = LOOK_KITS[look];
+    // Any accent is made bright, for dark screens: it would vanish on paper.
+    if (kit.parts.includes("light") && !model.globals.emergencyOn) accent = null;
+    const moving = this._isMoving(dim);
     const language = this.hass.locale?.language;
     const parts = new Intl.DateTimeFormat(language, {
       hour: "numeric",
@@ -4380,26 +4390,44 @@ export class ChromaCalTonightCard extends ChromaCalHouseCard {
     const count = hide.has("countdown") ? null : countdown(model.lights, nowHour);
     const sun = this.hass.states["sun.sun"]?.state;
     const day = sun ? sun === "above_horizon" : nowHour >= 7 && nowHour < 18;
+    const event = model.lights.find((light) => light.currentEventName);
+    const set =
+      look === "holiday"
+        ? sceneFor(
+            this._options.scene,
+            event?.currentEventName ?? null,
+            !event || event.currentEventType === "default",
+            this._now,
+            this.hass.config?.latitude,
+          )
+        : null;
     const showHouse = look !== "clock" && !hide.has("house");
     return html`<ha-card>
       <div
-        class="tn hud ${look} ${day ? "day" : ""} ${frame} ${model.globals.emergencyOn ? "alarm" : ""}"
+        class="tn hud ${look} ${kit.parts} ${day ? "day" : ""} ${frame} ${model.globals.emergencyOn ? "alarm" : ""}"
         style=${styleMap(accent ? { "--hud": accent, "--hud-soft": `${accent}47` } : {})}
         @pointerdown=${() => (this._awakeUntil = Date.now() + 60_000)}
       >
         ${glow ? html`<div class="tn-glow" style="background: ${glow}"></div>` : nothing}
+        ${set ? renderScene(set.scene, set.quiet, day) : nothing}
         <div class="hud-floor"></div>
         <div class="hud-stars"></div>
         <div class="hud-visor"></div>
-        ${this._renderFx(model, dim, colors)}
+        ${set?.scene.effect && !set.quiet && this._options.effect === "off"
+          ? moving && !model.globals.emergencyOn
+            ? renderEffect(set.scene.effect, colors)
+            : nothing
+          : this._renderFx(model, dim, colors)}
         <div class="hud-grid">
           ${showHouse
             ? html`<div class="tn-house ${this._shows2d(model) ? "flat" : ""}">
                 ${model.houseView.path2d || model.houseView.path3d
-                  ? html`${this._renderHouse(model, {
-                        look: look === "retro" ? "pixel" : "hologram",
-                        tint: accent ?? "",
-                        calm: !this._isMoving(dim),
+                  ? html`${look === "globe" && moving ? renderEffect("snow", []) : nothing}
+                      ${this._renderHouse(model, {
+                        look: kit.house,
+                        tint: accent ?? kit.tint ?? "",
+                        paper: kit.paper,
+                        calm: !moving,
                         fill: true,
                         zoom: this._options.houseSize,
                       })}
@@ -4490,7 +4518,9 @@ export class ChromaCalTonightCard extends ChromaCalHouseCard {
     if (!(this.preview || this.editMode) || effect === "off") return nothing;
     const event = model.lights.find((light) => light.currentEventName)?.currentEventName ?? null;
     const why = !this._isMoving(false)
-      ? motion === "off"
+      ? this._options.look === "eink"
+        ? "The E-ink style never moves, so holiday effects don't show in it."
+        : motion === "off"
         ? "Holiday effects need Movement. Change Movement from Hold still to see them."
         : "This device asks for less motion, so holiday effects are off here. Set Movement to Always move to see them."
       : effectFor(effect, event)
@@ -4820,6 +4850,8 @@ export class ChromaCalTonightCard extends ChromaCalHouseCard {
     `,
     hudStyles,
     lookStyles,
+    moreLookStyles,
+    sceneStyles,
     effectStyles,
   ];
 
