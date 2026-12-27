@@ -20,6 +20,7 @@ export const LOOK_KITS: Record<Exclude<Look, "classic">, LookKit> = {
   holiday: { house: "clear", parts: "kit plain bare" },
   globe: { house: "clear", parts: "kit plain" },
   glass: { house: "clear", parts: "kit plain bare" },
+  liquid: { house: "clear", parts: "kit plain bare" },
   starship: { house: "hologram", tint: "#ffb27a", parts: "kit plain" },
   visor: { house: "hologram", tint: "#9ad8ff", parts: "kit" },
   synthwave: { house: "hologram", tint: "#ff7ad9", parts: "kit plain" },
@@ -244,6 +245,64 @@ export const moreLookStyles = css`
   .glass .tn-white button,
   .glass .tn-emergency {
     border-radius: calc(24 * var(--px));
+  }
+
+  /* ── Liquid glass ── */
+  .tn.hud.liquid {
+    --hud: #ffffff;
+    --hud-soft: rgba(255, 255, 255, 0.4);
+    font-family: system-ui, "Segoe UI", Roboto, sans-serif;
+    background: linear-gradient(160deg, #0b1230, #1b2a5c 45%, #0e4a5c);
+  }
+
+  /* Tonight's own colors flow behind the glass. */
+  .tn.hud.liquid > .tn-glow {
+    opacity: 0.75;
+    filter: blur(calc(24 * var(--px))) saturate(1.3);
+  }
+
+  .liquid .hud-dial,
+  .liquid .hud-box,
+  .liquid .tn-emergency,
+  .liquid .tn-white button {
+    border: 0;
+    border-radius: calc(34 * var(--px));
+    /* Light catching the rim, brightest at the top left, and the far edge
+     * glowing back. */
+    box-shadow:
+      inset 1.5px 1.5px 1px rgba(255, 255, 255, 0.75),
+      inset -1px -1px 1px rgba(255, 255, 255, 0.4),
+      inset 0 0 calc(16 * var(--px)) rgba(255, 255, 255, 0.16),
+      0 calc(12 * var(--px)) calc(28 * var(--px)) rgba(2, 6, 24, 0.35);
+  }
+
+  .liquid .hud-dial,
+  .liquid .hud-box {
+    padding: calc(18 * var(--px)) calc(24 * var(--px));
+    background:
+      radial-gradient(120% 70% at 20% 0%, rgba(255, 255, 255, 0.24), transparent 60%),
+      rgba(10, 16, 44, 0.46);
+    backdrop-filter: blur(calc(5 * var(--px))) saturate(1.8) brightness(0.7);
+    text-shadow: 0 1px calc(4 * var(--px)) rgba(2, 6, 24, 0.75);
+  }
+
+  .liquid .hud-next .tn-next {
+    color: #fff;
+  }
+
+  .liquid .hud-clock .time {
+    font-weight: 200;
+  }
+
+  .liquid .tn-white button {
+    background:
+      linear-gradient(rgba(255, 255, 255, 0.55), transparent 50%),
+      #ffdcae;
+  }
+
+  .liquid .tn-emergency:not(.on):not(.armed) {
+    background: rgba(70, 8, 22, 0.6);
+    color: #ffd9d9;
   }
 
   /* ── Starship panel ── */

@@ -92,6 +92,7 @@ export interface ChromaCalTonightCardConfig extends ChromaCalHouseCardConfig {
   /** Percent. */
   house_size?: number;
   scene?: string;
+  sway?: boolean;
   accent?: string;
   /** [red, green, blue], for the accent "custom". */
   accent_color?: number[];

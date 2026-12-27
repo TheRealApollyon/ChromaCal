@@ -189,7 +189,7 @@ export class ChromaCalHouseView extends LitElement {
   @property({ type: Boolean, reflect: true }) still = false;
   /** With display: always show this view. */
   @property() view: "2d" | "3d" | "" = "";
-  /** With display: "hologram" is a glowing outline that sways slowly (a
+  /** With display: "hologram" is a glowing outline (a
    * picture is tinted to match), "pixel" is chunky 8-bit, "clear" is
    * the plain model with nothing behind it. Lights keep their real colors. */
   @property({ reflect: true }) look: "" | "clear" | "hologram" | "pixel" = "";
@@ -201,7 +201,9 @@ export class ChromaCalHouseView extends LitElement {
   @property({ type: Boolean, reflect: true }) fill = false;
   /** With fill: how big the house is, in percent of filling its space. */
   @property({ type: Number }) zoom = 100;
-  /** With hologram: hold still (dimmed for the night, or no movement wanted). */
+  /** With display: the 3D house turns slowly from side to side. */
+  @property({ type: Boolean }) sway = false;
+  /** With sway: pause it (dimmed for the night, or no movement wanted). */
   @property({ type: Boolean }) calm = false;
   /** How far the sway has turned the house from where it was left. */
   private _houseCorners: THREE.Vector3[] | null = null;
@@ -1124,9 +1126,9 @@ export class ChromaCalHouseView extends LitElement {
   private _animate = (time = 0): void => {
     this._animId = requestAnimationFrame(this._animate);
     // 30 pictures a second is plenty for a slow sway, and easier on a tablet.
-    const hologram = this.look === "hologram";
-    if (hologram && time - this._lastDraw < 32) return;
-    if (hologram) this._swayHouse(time);
+    const swaying = this.sway || this._sway !== 0;
+    if (swaying && time - this._lastDraw < 32) return;
+    if (swaying) this._swayHouse(time);
     const moved = this._controls?.update() ?? false;
     // A dashboard can stay open all day on a wall tablet, so there it only
     // draws when something changed, plus once a second as a safety net.
@@ -1144,7 +1146,16 @@ export class ChromaCalHouseView extends LitElement {
   private _swayHouse(time: number): void {
     const step = Math.min(time - this._lastDraw, 100);
     const resting = this.calm || this.still || this._pointerDownPos !== null;
-    if (resting || !this._camera || !this._controls || !this._model3d) return;
+    if (!this._camera || !this._controls || !this._model3d) return;
+    if (!this.sway) {
+      // Switched off partway through a turn: back to where it was left.
+      this._turnCamera(-this._sway);
+      this._sway = 0;
+      this._swayClock = 0;
+      this._needsDraw = true;
+      return;
+    }
+    if (resting) return;
     this._swayClock += step;
     const next = Math.sin((this._swayClock / HOLOGRAM_SWAY_MS) * 2 * Math.PI) * HOLOGRAM_SWAY_ANGLE;
     this._turnCamera(next - this._sway);

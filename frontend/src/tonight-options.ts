@@ -13,6 +13,7 @@ export const LOOKS = {
   holiday: "Holidays and seasons",
   globe: "Snow globe",
   glass: "Frosted glass",
+  liquid: "Liquid glass",
   starship: "Starship panel",
   visor: "Armor visor",
   synthwave: "Neon synthwave",
@@ -81,6 +82,8 @@ export interface TonightOptions {
   /** Percent of filling its space. */
   houseSize: number;
   flip: boolean;
+  /** The 3D house turns slowly, while Movement is on. */
+  sway: boolean;
   dim: boolean;
   accent: string;
   hide: ReadonlySet<Part>;
@@ -100,14 +103,16 @@ function rgbToHex(rgb: unknown): string {
 
 export function readOptions(config: ChromaCalTonightCardConfig): TonightOptions {
   const hide = Array.isArray(config.hide) ? config.hide : [];
+  const look = pick<Look>("look", config.look, LOOKS, "classic");
   return {
-    look: pick("look", config.look, LOOKS, "classic"),
+    look,
     motion: pick("motion", config.motion, MOTIONS, "auto"),
-    effect: pick("effect", config.effect, EFFECTS, "off"),
+    effect: pick("effect", config.effect, EFFECTS, look === "holiday" ? "auto" : "off"),
     scene: pick("scene", config.scene, SCENE_CHOICES, "auto"),
     size: Math.min(200, Math.max(60, Number(config.size) || 100)),
     houseSize: Math.min(200, Math.max(50, Number(config.house_size) || 100)),
     flip: config.flip === true,
+    sway: config.sway !== false,
     dim: config.dim !== false,
     // Half-typed colors reach here while someone types, so no error for one.
     accent:
@@ -144,33 +149,35 @@ export const OPTION_LABELS: Record<string, string> = {
   accent: "Accent color",
   accent_color: "My own accent color",
   effect: "Holiday effect",
-  scene: "Scene for Holidays and seasons",
+  scene: "Backdrop (Holidays and seasons style only)",
   size: "Size of the words and buttons",
   house_size: "Size of the 3D house",
   still: "Lock the house in place (no turning or swaying)",
   hide: "Hide these (Force White always stays)",
   flip: "Swap the left and right sides",
   motion: "Movement",
+  sway: "Sway the 3D house",
   dim: "Dim the screen after the lights go off",
 };
 
 /** Small print under a setting. */
 export const OPTION_HELP: Record<string, string> = {
   accent_color: "Only used when Accent color is set to My own color.",
-  effect: "Shows behind the house, and only while Movement is on.",
-  scene: "Only for that style. It changes with the holiday and the season, or pick one to keep.",
+  effect: "Match the holiday plays tonight's own, like fireworks on July 4. Shows behind the house, and only while Movement is on.",
+  scene: "Match tonight changes with the holiday and the season. Or keep one all year. Your real lights don't change.",
   house_size: "It fills the screen by itself. This makes it bigger or smaller.",
   size: "Everything fits the screen by itself. Above 100% it may need scrolling.",
   still: "Unlocked, drag the house to turn it, and double-tap it to fit it back in view.",
   motion:
-    "Plays holiday effects, and sways the house in line-drawing styles like Sci-Fi HUD. It rests while the screen is dimmed. Hold still is easier on a slow tablet.",
+    "Turns all movement on or off. It rests while the screen is dimmed. Hold still is easier on a slow tablet.",
+  sway: "Turns it gently from side to side while Movement is on, in every style but E-ink.",
 };
 
 export const FIRST_FIELDS = [
   dropdown("look", LOOKS),
+  dropdown("scene", SCENE_CHOICES),
   dropdown("accent", ACCENTS),
   { name: "accent_color", selector: { color_rgb: {} } },
-  dropdown("scene", SCENE_CHOICES),
   dropdown("effect", EFFECTS),
   {
     name: "size",
@@ -186,4 +193,8 @@ export const FIRST_FIELDS = [
   { name: "flip", selector: { boolean: {} } },
 ];
 
-export const LAST_FIELDS = [dropdown("motion", MOTIONS), { name: "dim", selector: { boolean: {} } }];
+export const LAST_FIELDS = [
+  dropdown("motion", MOTIONS),
+  { name: "sway", default: true, selector: { boolean: {} } },
+  { name: "dim", default: true, selector: { boolean: {} } },
+];

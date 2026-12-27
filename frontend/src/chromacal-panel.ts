@@ -12,6 +12,7 @@ import {
   OPTION_LABELS,
   readOptions,
   type TonightOptions,
+  type Effect,
   type Look,
 } from "./tonight-options.js";
 import { LitElement, html, css, nothing } from "lit";
@@ -4098,7 +4099,7 @@ export class ChromaCalHouseCard extends ChromaCalCard {
     `,
   ];
 
-  protected _renderHouse(model: PanelViewModel, as: { look?: "hologram" | "pixel" | "clear"; tint?: string; calm?: boolean; fill?: boolean; zoom?: number; paper?: string } = {}) {
+  protected _renderHouse(model: PanelViewModel, as: { look?: "hologram" | "pixel" | "clear"; tint?: string; calm?: boolean; sway?: boolean; fill?: boolean; zoom?: number; paper?: string } = {}) {
     const view = this._config.view;
     return this._houseViewLoadFailed
       ? html`<p class="house-view-reload">
@@ -4110,6 +4111,7 @@ export class ChromaCalHouseCard extends ChromaCalCard {
           .tint=${as.tint ?? ""}
           .paper=${as.paper ?? ""}
           ?calm=${as.calm ?? false}
+          ?sway=${as.sway ?? false}
           ?fill=${as.fill ?? false}
           .zoom=${as.zoom ?? 100}
           ?still=${this._config.still ?? false}
@@ -4413,17 +4415,7 @@ export class ChromaCalTonightCard extends ChromaCalHouseCard {
     const count = hide.has("countdown") ? null : countdown(model.lights, nowHour);
     const sun = this.hass.states["sun.sun"]?.state;
     const day = sun ? sun === "above_horizon" : nowHour >= 7 && nowHour < 18;
-    const event = model.lights.find((light) => light.currentEventName);
-    const set =
-      look === "holiday"
-        ? sceneFor(
-            this._options.scene,
-            event?.currentEventName ?? null,
-            !event || event.currentEventType === "default",
-            this._now,
-            this.hass.config?.latitude,
-          )
-        : null;
+    const set = this._backdrop(model);
     const showHouse = look !== "clock" && !hide.has("house");
     return html`<ha-card>
       <div
@@ -4436,11 +4428,7 @@ export class ChromaCalTonightCard extends ChromaCalHouseCard {
         <div class="hud-floor"></div>
         <div class="hud-stars"></div>
         <div class="hud-visor"></div>
-        ${set?.scene.effect && !set.quiet && this._options.effect === "off"
-          ? moving && !model.globals.emergencyOn
-            ? renderEffect(set.scene.effect, colors)
-            : nothing
-          : this._renderFx(model, dim, colors)}
+        ${this._renderFx(model, dim, colors)}
         <div class="hud-grid">
           ${showHouse
             ? html`<div class="tn-house ${this._shows2d(model) ? "flat" : ""}">
@@ -4451,6 +4439,7 @@ export class ChromaCalTonightCard extends ChromaCalHouseCard {
                         tint: accent ?? kit.tint ?? "",
                         paper: kit.paper,
                         calm: !moving,
+                        sway: this._options.sway && look !== "eink",
                         fill: true,
                         zoom: this._options.houseSize,
                       })}
@@ -4539,14 +4528,13 @@ export class ChromaCalTonightCard extends ChromaCalHouseCard {
   private _renderEffectNote(model: PanelViewModel) {
     const { effect, motion } = this._options;
     if (!(this.preview || this.editMode) || effect === "off") return nothing;
-    const event = model.lights.find((light) => light.currentEventName)?.currentEventName ?? null;
     const why = !this._isMoving(false)
       ? this._options.look === "eink"
         ? "The E-ink style never moves, so holiday effects don't show in it."
         : motion === "off"
         ? "Holiday effects need Movement. Change Movement from Hold still to see them."
         : "This device asks for less motion, so holiday effects are off here. Set Movement to Always move to see them."
-      : effectFor(effect, event)
+      : this._effectNow(model)
         ? null
         : "No effect matches tonight. It will show on holidays like Christmas and Halloween.";
     return why ? html`<div class="tn-note" role="status">${why}</div>` : nothing;
@@ -4557,10 +4545,31 @@ export class ChromaCalTonightCard extends ChromaCalHouseCard {
     return html`<div class="tn-colors">${colors.map((color) => html`<span style="background: ${color}"></span>`)}</div>`;
   }
 
+  /** The scene behind the house, in the Holidays and seasons style. */
+  private _backdrop(model: PanelViewModel) {
+    if (this._options.look !== "holiday") return null;
+    const event = model.lights.find((light) => light.currentEventName);
+    return sceneFor(
+      this._options.scene,
+      event?.currentEventName ?? null,
+      !event || event.currentEventType === "default",
+      this._now,
+      this.hass.config?.latitude,
+    );
+  }
+
+  /** The chosen holiday effect. "Match the holiday" means the backdrop's own
+   * when there's a backdrop, so a kept Christmas scene has its snow. */
+  private _effectNow(model: PanelViewModel): Effect | null {
+    const { effect } = this._options;
+    const set = effect === "auto" ? this._backdrop(model) : null;
+    if (set) return set.quiet ? null : (set.scene.effect ?? null);
+    return effectFor(effect, model.lights.find((light) => light.currentEventName)?.currentEventName ?? null);
+  }
+
   private _renderFx(model: PanelViewModel, dim: boolean, colors: string[]) {
     if (!this._isMoving(dim) || model.globals.emergencyOn) return nothing;
-    const event = model.lights.find((light) => light.currentEventName)?.currentEventName ?? null;
-    return renderEffect(effectFor(this._options.effect, event), colors);
+    return renderEffect(this._effectNow(model), colors);
   }
 
   static styles = [
@@ -4942,6 +4951,7 @@ export class ChromaCalTonightCard extends ChromaCalHouseCard {
               ? this._renderHouse(model, {
                   look: "clear",
                   calm: !this._isMoving(dim),
+                  sway: this._options.sway,
                   fill: true,
                   zoom: this._options.houseSize,
                 })
