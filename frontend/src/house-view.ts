@@ -280,6 +280,10 @@ export class ChromaCalHouseView extends LitElement {
       this._localMode = null; // storage blocked: follow the saved default
     }
     this._pathInput = this.model ? this._modePath : "";
+    // Home Assistant takes a card off the page and puts the same one back,
+    // like when someone is done editing a dashboard. Leaving threw the 3D
+    // house away (below), and coming back doesn't draw again by itself.
+    if (this.hasUpdated) this.requestUpdate();
   }
 
   get shownView(): "2d" | "3d" {
@@ -316,6 +320,7 @@ export class ChromaCalHouseView extends LitElement {
   disconnectedCallback(): void {
     super.disconnectedCallback();
     this._disposeScene();
+    this._loaded3dPath = null; // so it loads again if this comes back
     if (this._blobSrc) URL.revokeObjectURL(this._blobSrc.url);
     this._blobSrc = null;
   }
@@ -375,7 +380,9 @@ export class ChromaCalHouseView extends LitElement {
     if (this.model && this._mode === "3d" && this._path) {
       // The look is built into the scene, so changing it starts over.
       const lookChanged = (["look", "tint", "paper"] as const).some((name) => changed.has(name) && changed.get(name) !== undefined);
-      if (this._loaded3dPath !== this._path || lookChanged) {
+      if (!this.isConnected) {
+        // Off the page: it loads when it's put back.
+      } else if (this._loaded3dPath !== this._path || lookChanged) {
         this._loadModel(this._path);
       } else if (changed.has("model")) {
         this._syncMarkerMeshes();
@@ -1016,7 +1023,7 @@ export class ChromaCalHouseView extends LitElement {
     try {
       await this._ensureThree();
       const host = this._viewer3dHost;
-      if (!host) return;
+      if (!host || !this.isConnected) return; // gone while it was loading
       this._initScene(host);
       await this._loadGltf(path);
       this._syncMarkerMeshes();

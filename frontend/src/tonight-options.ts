@@ -162,7 +162,8 @@ export const OPTION_HELP: Record<string, string> = {
   house_size: "It fills the screen by itself. This makes it bigger or smaller.",
   size: "Everything fits the screen by itself. Above 100% it may need scrolling.",
   still: "Unlocked, drag the house to turn it, and double-tap it to fit it back in view.",
-  motion: "Sways the house and plays holiday effects. Hold still is easier on a slow tablet.",
+  motion:
+    "Plays holiday effects, and sways the house in line-drawing styles like Sci-Fi HUD. It rests while the screen is dimmed. Hold still is easier on a slow tablet.",
 };
 
 export const FIRST_FIELDS = [
