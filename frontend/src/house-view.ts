@@ -47,17 +47,19 @@ import { groupMembers, type HouseViewMarker, type HouseViewModel, type LightCard
 import type * as THREE from "three";
 import type { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { modelLoadingManager } from "./model-urls";
+import { daylight } from "./daylight";
+import { fixtureLine, HouseGlow } from "./house-glow";
 import type { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
 const DOMAIN = "chromacal";
 const DRAG_THRESHOLD_PX = 5; // matches v1's onViewerClick3D drag-vs-click distinction
 
-function liveMarkerColor(hass: HomeAssistant, lightEntity: string | null): { color: string; isOn: boolean } {
-  if (!lightEntity) return { color: "#888888", isOn: false };
+function liveMarkerColor(hass: HomeAssistant, lightEntity: string | null): { color: string; isOn: boolean; bright: number } {
+  if (!lightEntity) return { color: "#888888", isOn: false, bright: 0 };
   const state = hass.states[lightEntity];
-  if (!state) return { color: "#888888", isOn: false };
+  if (!state) return { color: "#888888", isOn: false, bright: 0 };
   const isOn = state.state === "on";
-  if (!isOn) return { color: "#333333", isOn: false };
+  if (!isOn) return { color: "#333333", isOn: false, bright: 0 };
   // A group whose bulbs differ reports a blend that no bulb is showing (red
   // and green make orange), so show its first bulb that's on instead.
   const source =
@@ -65,7 +67,10 @@ function liveMarkerColor(hass: HomeAssistant, lightEntity: string | null): { col
       .map((id) => hass.states[id])
       .find((s) => s?.state === "on" && Array.isArray(s.attributes.rgb_color)) ?? state;
   const rgb = source.attributes.rgb_color as number[] | undefined;
-  return { color: rgb ? `rgb(${rgb.join(",")})` : "#f59e0b", isOn: true };
+  const level = source.attributes.brightness;
+  // A light that can only be on or off has no brightness. A dim one still shows.
+  const bright = typeof level === "number" ? 0.25 + 0.75 * Math.min(1, Math.max(0, level / 255)) : 1;
+  return { color: rgb ? `rgb(${rgb.join(",")})` : "#f59e0b", isOn: true, bright };
 }
 
 /** Default dot sizes, before each marker's own size multiplier: a share of
@@ -81,6 +86,19 @@ const MARKER_3D_RADIUS_SHARE = 0.0065;
 /** A part lights up only if it's at most this share of the model's size:
  * a lantern or lamp shade does, a wall or a one-piece model doesn't. */
 const LIT_PART_MAX_SHARE = 0.05;
+/** Hologram look: turns this far each way (radians), over this long. */
+const HOLOGRAM_SWAY_ANGLE = 0.45;
+const HOLOGRAM_SWAY_MS = 48_000;
+/** 8-bit look: how many pixels wide the house is drawn. */
+const PIXEL_WIDTH = 360;
+const HOLOGRAM_MAX_POINTS = 600_000;
+/** A part with many tiny edges (a bush, a tree) gets faint ones, or it would
+ * shine brighter than the lights. Tiny = this share of the model's size. */
+const HOLOGRAM_BUSY_EDGES = 1500;
+const HOLOGRAM_TINY_EDGE = 0.012;
+/** A cartoon's shades of one color, and how much of a photo's detail is left. */
+const TOON_SHADES = 5;
+const TOON_TEXTURE_SIZE = 384;
 /** How close two parts' sizes must be to count as the same fixture, as a
  * share of the longest side. */
 const MATCH_TOLERANCE = 0.03;
@@ -111,6 +129,11 @@ interface HouseFile {
   name?: string;
   size?: number;
 }
+/** The light on the house itself: [strength at night, by day], and its color. */
+const SKY_LIGHT = { plain: [0.5, 1.7], toon: [1.15, 1.9], night: "#a9bdf0", day: "#ffffff" } as const;
+const SUN_LIGHT = { plain: [0.6, 2.6], toon: [1.25, 2.7], night: "#c3d0ff", day: "#fff0d2" } as const;
+/** By day the bulbs are on but barely seen, as outside. */
+const GLOW_LOST_BY_DAY = 0.6;
 const WHITE = { r: 1, g: 1, b: 1 } as THREE.Color;
 
 type MarkerPos = { x: number; y: number; z: number | null; part?: string | null };
@@ -179,6 +202,30 @@ export class ChromaCalHouseView extends LitElement {
   @property({ type: Boolean, reflect: true }) still = false;
   /** With display: always show this view. */
   @property() view: "2d" | "3d" | "" = "";
+  /** With display: "hologram" is a glowing outline (a
+   * picture is tinted to match), "pixel" is chunky 8-bit, "clear" is
+   * the plain model with nothing behind it. Lights keep their real colors. */
+  @property({ reflect: true }) look: "" | "clear" | "hologram" | "pixel" | "toon" = "";
+  /** The hologram's color, as plain hex. */
+  @property() tint = "";
+  /** With hologram: the walls' color, as plain hex, for a solid drawing. */
+  @property() paper = "";
+  /** With display: the 3D view takes the height it's given, instead of 16:9. */
+  @property({ type: Boolean, reflect: true }) fill = false;
+  /** With fill: how big the house is, in percent of filling its space. */
+  @property({ type: Number }) zoom = 100;
+  /** Percent: how strongly the lights shine onto the house. */
+  @property({ type: Number }) glow = 100;
+  /** With display: the 3D house turns slowly from side to side. */
+  @property({ type: Boolean }) sway = false;
+  /** With sway: pause it (dimmed for the night, or no movement wanted). */
+  @property({ type: Boolean }) calm = false;
+  /** How far the sway has turned the house from where it was left. */
+  private _houseCorners: THREE.Vector3[] | null = null;
+  /** Turned or zoomed by hand since it was last fitted. */
+  private _handPlaced = false;
+  private _sway = 0;
+  private _swayClock = 0;
   private _needsDraw = true;
   private _lastDraw = 0;
 
@@ -238,7 +285,10 @@ export class ChromaCalHouseView extends LitElement {
    * undefined before the pointer has moved. */
   private _dragPart: string | null | undefined = undefined;
   /** Model parts lit up by markers, with each part's own material. */
-  private _litParts = new Map<string, { mesh: THREE.Mesh; original: THREE.Material | THREE.Material[]; glow: THREE.MeshBasicMaterial }>();
+  private _lamps: { sky: THREE.AmbientLight; sun: THREE.DirectionalLight } | null = null;
+  private _daylight = -1;
+  private _glow: HouseGlow | null = null;
+  private _litParts = new Map<string, { mesh: THREE.Mesh; original: THREE.Material | THREE.Material[]; glow: THREE.MeshBasicMaterial; line?: ReturnType<typeof fixtureLine> }>();
 
   connectedCallback(): void {
     super.connectedCallback();
@@ -250,6 +300,14 @@ export class ChromaCalHouseView extends LitElement {
       this._localMode = null; // storage blocked: follow the saved default
     }
     this._pathInput = this.model ? this._modePath : "";
+    // Home Assistant takes a card off the page and puts the same one back,
+    // like when someone is done editing a dashboard. Leaving threw the 3D
+    // house away (below), and coming back doesn't draw again by itself.
+    if (this.hasUpdated) this.requestUpdate();
+  }
+
+  get shownView(): "2d" | "3d" {
+    return this._mode;
   }
 
   /** The view this screen shows: its own choice, else the saved default. */
@@ -282,6 +340,7 @@ export class ChromaCalHouseView extends LitElement {
   disconnectedCallback(): void {
     super.disconnectedCallback();
     this._disposeScene();
+    this._loaded3dPath = null; // so it loads again if this comes back
     if (this._blobSrc) URL.revokeObjectURL(this._blobSrc.url);
     this._blobSrc = null;
   }
@@ -303,6 +362,8 @@ export class ChromaCalHouseView extends LitElement {
       this._movedLines = settled(this._movedLines, (m, p) => samePoints(m.points, p));
       this._sizePreview = settled(this._sizePreview, (m, s) => m.size === s);
     }
+    if (changed.has("zoom")) this._onResize();
+    if (changed.has("glow")) this._updateGlow();
     if (changed.has("model") && this.model && !changed.get("model")) {
       // First time `model` arrives -- seed the path input from it.
       this._pathInput = this._modePath;
@@ -338,13 +399,18 @@ export class ChromaCalHouseView extends LitElement {
   protected updated(changed: PropertyValues<this>): void {
     if (this.model && this._mode === "2d") this._ensureImageSource();
     if (this.model && this._mode === "3d" && this._path) {
-      if (this._loaded3dPath !== this._path) {
+      // The look is built into the scene, so changing it starts over.
+      const lookChanged = (["look", "tint", "paper"] as const).some((name) => changed.has(name) && changed.get(name) !== undefined);
+      if (!this.isConnected) {
+        // Off the page: it loads when it's put back.
+      } else if (this._loaded3dPath !== this._path || lookChanged) {
         this._loadModel(this._path);
       } else if (changed.has("model")) {
         this._syncMarkerMeshes();
       }
     }
     if (changed.has("hass") && this.model && this._mode === "3d") {
+      this._updateDaylight();
       this._updateLiveMarkerColors3d();
     }
   }
@@ -948,8 +1014,15 @@ export class ChromaCalHouseView extends LitElement {
       : `Could not load ${path} -- check the path and that the file is in your HA /www/ folder.`;
   }
 
-  private _onImageLoad(): void {
+  private _onImageLoad(event: Event): void {
     this._loadError = null;
+    const img = event.target as HTMLImageElement;
+    const small = this.renderRoot.querySelector<HTMLCanvasElement>(".hv-pixels");
+    if (!small || !img.naturalWidth) return;
+    // The picture again, tiny; the page scales it up into big square pixels.
+    small.width = PIXEL_WIDTH;
+    small.height = Math.max(1, Math.round((PIXEL_WIDTH * img.naturalHeight) / img.naturalWidth));
+    small.getContext("2d")?.drawImage(img, 0, 0, small.width, small.height);
   }
 
   // ── 3D mode ─────────────────────────────────────────────────────
@@ -972,7 +1045,7 @@ export class ChromaCalHouseView extends LitElement {
     try {
       await this._ensureThree();
       const host = this._viewer3dHost;
-      if (!host) return;
+      if (!host || !this.isConnected) return; // gone while it was loading
       this._initScene(host);
       await this._loadGltf(path);
       this._syncMarkerMeshes();
@@ -1002,11 +1075,12 @@ export class ChromaCalHouseView extends LitElement {
     const h = host.clientHeight || 1;
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x0d1624);
-    const camera = new THREE.PerspectiveCamera(50, w / h, 0.1, 2000);
+    // The other looks float over the card's own background.
+    if (!this.look) scene.background = new THREE.Color(0x0d1624);
+    const camera = new THREE.PerspectiveCamera(this._viewAngle(w / h), w / h, 0.1, 2000);
     camera.position.set(5, 5, 5);
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    const renderer = new THREE.WebGLRenderer({ antialias: this.look !== "pixel", alpha: this.look !== "" });
     // Explicit, not just relying on the current default -- three.js's
     // color-managed output defaults to sRGB as of the version this
     // targets, but v1's r128-era code predates that default entirely and
@@ -1014,13 +1088,17 @@ export class ChromaCalHouseView extends LitElement {
     // loud failure -- worth pinning explicitly rather than trusting an
     // upstream default to stay put.
     renderer.outputColorSpace = THREE.SRGBColorSpace;
+    if (this.look === "pixel") renderer.setPixelRatio(PIXEL_WIDTH / w);
     renderer.setSize(w, h);
     host.replaceChildren(renderer.domElement);
 
-    scene.add(new THREE.AmbientLight(0xffffff, 0.7));
-    const dir = new THREE.DirectionalLight(0xffffff, 0.7);
-    dir.position.set(5, 10, 7);
-    scene.add(dir);
+    const sky = new THREE.AmbientLight();
+    const sun = new THREE.DirectionalLight();
+    sun.position.set(5, 10, 7);
+    scene.add(sky, sun);
+    this._lamps = { sky, sun };
+    this._daylight = -1;
+    this._updateDaylight();
 
     // Registered before OrbitControls' own listener, so pressing on a
     // marker can switch orbiting off before the controls see the press.
@@ -1032,7 +1110,10 @@ export class ChromaCalHouseView extends LitElement {
 
     const controls = new this._OrbitControlsCtor!(camera, renderer.domElement);
     controls.enableDamping = true;
-    controls.addEventListener("end", () => this._saveCamera());
+    controls.addEventListener("end", () => {
+      this._handPlaced = true;
+      this._saveCamera();
+    });
 
     renderer.domElement.addEventListener("pointerup", (e) => {
       const down = this._pointerDownPos;
@@ -1044,6 +1125,12 @@ export class ChromaCalHouseView extends LitElement {
       if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < DRAG_THRESHOLD_PX) {
         this._onCanvasClick(e);
       }
+    });
+
+    renderer.domElement.addEventListener("dblclick", () => {
+      if (!this.display || this.still) return;
+      this._fitHouse();
+      this._saveCamera();
     });
 
     this._scene = scene;
@@ -1061,6 +1148,10 @@ export class ChromaCalHouseView extends LitElement {
 
   private _animate = (time = 0): void => {
     this._animId = requestAnimationFrame(this._animate);
+    // 30 pictures a second is plenty for a slow sway, and easier on a tablet.
+    const swaying = this.sway || this._sway !== 0;
+    if (swaying && time - this._lastDraw < 32) return;
+    if (swaying) this._swayHouse(time);
     const moved = this._controls?.update() ?? false;
     // A dashboard can stay open all day on a wall tablet, so there it only
     // draws when something changed, plus once a second as a safety net.
@@ -1073,13 +1164,348 @@ export class ChromaCalHouseView extends LitElement {
     }
   };
 
+  /** Turns the view gently from side to side. Not a full spin: the front of
+   * the house is where the lights are. */
+  private _swayHouse(time: number): void {
+    const step = Math.min(time - this._lastDraw, 100);
+    const resting = this.calm || this.still || this._pointerDownPos !== null;
+    if (!this._camera || !this._controls || !this._model3d) return;
+    if (!this.sway) {
+      // Switched off partway through a turn: back to where it was left.
+      this._turnCamera(-this._sway);
+      this._sway = 0;
+      this._swayClock = 0;
+      this._needsDraw = true;
+      return;
+    }
+    if (resting) return;
+    this._swayClock += step;
+    const next = Math.sin((this._swayClock / HOLOGRAM_SWAY_MS) * 2 * Math.PI) * HOLOGRAM_SWAY_ANGLE;
+    this._turnCamera(next - this._sway);
+    this._sway = next;
+    this._needsDraw = true;
+  }
+
+  private _turnCamera(angle: number): void {
+    const { target } = this._controls!;
+    const at = this._camera!.position;
+    const x = at.x - target.x;
+    const z = at.z - target.z;
+    at.x = target.x + x * Math.cos(angle) + z * Math.sin(angle);
+    at.z = target.z - x * Math.sin(angle) + z * Math.cos(angle);
+  }
+
+  /** Swaps every part for see-through blue with bright edges. Done before
+   * the markers light their parts, so those still show real colors. */
+  private _makeHologram(model: THREE.Object3D): void {
+    const THREE = this._threeMod!;
+    const glow = new THREE.Color(/^#[0-9a-f]{6}$/i.test(this.tint) ? this.tint : "#7fe9ff");
+    const paper = /^#[0-9a-f]{6}$/i.test(this.paper) ? new THREE.Color(this.paper) : null;
+    const fill = new THREE.MeshBasicMaterial({
+      color: paper ?? glow.clone().multiplyScalar(0.08),
+      transparent: true,
+      opacity: paper ? 0.94 : 0.55,
+      polygonOffset: true, // keeps the edges in front of the walls
+      polygonOffsetFactor: 1,
+      polygonOffsetUnits: 1,
+    });
+    const meshes = this._meshesOf(model);
+    for (const mesh of meshes) {
+      for (const old of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) old.dispose();
+      mesh.material = fill;
+    }
+    this._outline(model, meshes, glow, 0.55, 0.07);
+  }
+
+  /** Drawn like a cartoon: three flat shades of each color, and ink lines.
+   * With `paper` it's all in grays, so only the lights have color. */
+  private _makeToon(model: THREE.Object3D): void {
+    const THREE = this._threeMod!;
+    const shades = new THREE.DataTexture(new Uint8Array([150, 215, 255]), 3, 1, THREE.RedFormat);
+    shades.minFilter = shades.magFilter = THREE.NearestFilter;
+    shades.needsUpdate = true;
+    const meshes = this._meshesOf(model);
+    const drawn = new Map<THREE.Material, THREE.Material>();
+    const draw = (old: THREE.Material): THREE.Material => {
+      let next = drawn.get(old);
+      if (next) return next;
+      const from = old as THREE.MeshStandardMaterial;
+      const color = from.color?.clone() ?? new THREE.Color("#cccccc");
+      const cutout = old.alphaTest > 0 || old.transparent; // leaves need their shape
+      const map = from.map && !cutout ? this._drawnTexture(from.map) : (from.map ?? null);
+      if (this.paper) {
+        const gray = Math.sqrt(0.2126 * color.r + 0.7152 * color.g + 0.0722 * color.b);
+        color.setScalar(Math.min(1, 0.12 + gray));
+      } else {
+        const hsl = { h: 0, s: 0, l: 0 };
+        color.getHSL(hsl);
+        color.setHSL(hsl.h, Math.min(1, hsl.s * 1.35), Math.min(0.92, hsl.l * 0.85 + 0.12));
+      }
+      next = new THREE.MeshToonMaterial({
+        color,
+        gradientMap: shades,
+        map,
+        vertexColors: old.vertexColors,
+        emissive: this.paper ? new THREE.Color(0) : (from.emissive ?? new THREE.Color(0)),
+        emissiveMap: this.paper ? null : (from.emissiveMap ?? null),
+        emissiveIntensity: from.emissiveIntensity ?? 1,
+        transparent: old.transparent,
+        opacity: old.opacity,
+        alphaTest: old.alphaTest,
+        side: old.side,
+        polygonOffset: true, // keeps the ink in front of the walls
+        polygonOffsetFactor: 1,
+        polygonOffsetUnits: 1,
+      });
+      drawn.set(old, next);
+      return next;
+    };
+    for (const mesh of meshes) mesh.material = Array.isArray(mesh.material) ? mesh.material.map(draw) : draw(mesh.material);
+    for (const old of drawn.keys()) old.dispose();
+    const ink = new THREE.Color(/^#[0-9a-f]{6}$/i.test(this.tint) ? this.tint : "#222222");
+    this._outline(model, meshes, ink, 0.85, 0.12);
+  }
+
+  /** The same picture as if painted: small details like shingles gone, only
+   * a few shades, and stronger color (or grays, with `paper`). */
+  private _drawnTexture(map: THREE.Texture): THREE.Texture {
+    const THREE = this._threeMod!;
+    const image = map.image as (CanvasImageSource & { width: number; height: number }) | null;
+    if (!image?.width) return map;
+    try {
+      const canvas = document.createElement("canvas");
+      const shrink = Math.min(1, TOON_TEXTURE_SIZE / Math.max(image.width, image.height));
+      canvas.width = Math.max(1, Math.round(image.width * shrink));
+      canvas.height = Math.max(1, Math.round(image.height * shrink));
+      const paint = canvas.getContext("2d", { willReadFrequently: true })!;
+      paint.imageSmoothingQuality = "high";
+      paint.drawImage(image, 0, 0, canvas.width, canvas.height);
+      const pixels = paint.getImageData(0, 0, canvas.width, canvas.height);
+      const { data } = pixels;
+      for (let k = 0; k < data.length; k += 4) {
+        const light = (0.3 * data[k] + 0.59 * data[k + 1] + 0.11 * data[k + 2]) / 255;
+        const step = (Math.round(Math.sqrt(light) * TOON_SHADES) + 0.35) / (TOON_SHADES + 0.35);
+        const shade = this.paper ? 0.3 + step * 0.7 : step * step * 0.88 + 0.12;
+        for (let c = 0; c < 3; c++) {
+          const tone = this.paper ? 0 : (data[k + c] / 255 - light) * 1.6;
+          data[k + c] = 255 * Math.min(1, Math.max(0, shade + tone));
+        }
+      }
+      paint.putImageData(pixels, 0, 0);
+      const drawn = new THREE.CanvasTexture(canvas);
+      drawn.colorSpace = map.colorSpace;
+      drawn.flipY = map.flipY;
+      drawn.channel = map.channel;
+      drawn.wrapS = map.wrapS;
+      drawn.wrapT = map.wrapT;
+      drawn.repeat.copy(map.repeat);
+      drawn.offset.copy(map.offset);
+      drawn.center.copy(map.center);
+      drawn.rotation = map.rotation;
+      return drawn;
+    } catch {
+      return map; // a kind of texture that can't be read: as it is
+    }
+  }
+
+  private _meshesOf(model: THREE.Object3D): THREE.Mesh[] {
+    const meshes: THREE.Mesh[] = [];
+    model.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (mesh.isMesh) meshes.push(mesh);
+    });
+    return meshes;
+  }
+
+  /** A line along every edge; fainter on parts with a great many, like
+   * bushes. */
+  private _outline(model: THREE.Object3D, meshes: THREE.Mesh[], color: THREE.Color, strong: number, weak: number): void {
+    const THREE = this._threeMod!;
+    const line = new THREE.LineBasicMaterial({ color, transparent: true, opacity: strong });
+    const faint = new THREE.LineBasicMaterial({ color, transparent: true, opacity: weak });
+    model.updateMatrixWorld(true);
+    const size = new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3());
+    const modelSize = Math.max(size.x, size.y, size.z);
+    let budget = HOLOGRAM_MAX_POINTS;
+    for (const mesh of meshes) {
+      // Finding edges is slow on a very detailed model: past the budget, a
+      // part is only filled in.
+      const points = mesh.geometry.index?.count ?? mesh.geometry.attributes.position?.count ?? 0;
+      if (!points || points > budget || (mesh as THREE.SkinnedMesh).isSkinnedMesh || (mesh as THREE.InstancedMesh).isInstancedMesh) {
+        continue;
+      }
+      budget -= points;
+      const outline = new THREE.EdgesGeometry(mesh.geometry, 25);
+      const busy =
+        outline.attributes.position.count / 2 > HOLOGRAM_BUSY_EDGES &&
+        this._typicalEdge(outline, mesh) < HOLOGRAM_TINY_EDGE * modelSize;
+      const edges = new THREE.LineSegments(outline, busy ? faint : line);
+      edges.userData.hologramEdges = true;
+      mesh.add(edges);
+    }
+  }
+
+  /** Average edge length in the model's own units, from a sample. */
+  private _typicalEdge(outline: THREE.BufferGeometry, mesh: THREE.Mesh): number {
+    const THREE = this._threeMod!;
+    const points = outline.attributes.position;
+    const edges = points.count / 2;
+    const step = Math.max(1, Math.floor(edges / 400));
+    const a = new THREE.Vector3();
+    const b = new THREE.Vector3();
+    let total = 0;
+    let seen = 0;
+    for (let i = 0; i < edges; i += step, seen++) {
+      a.fromBufferAttribute(points, i * 2).applyMatrix4(mesh.matrixWorld);
+      b.fromBufferAttribute(points, i * 2 + 1).applyMatrix4(mesh.matrixWorld);
+      total += a.distanceTo(b);
+    }
+    return seen ? total / seen : 0;
+  }
+
+  /** The corners of the building itself: what stands on the ground and is
+   * made mostly of big flat surfaces, like walls and roofs. Not the lawn, and
+   * not trees, which would leave the house tiny in the middle. */
+  private _findHouse(model: THREE.Object3D): THREE.Vector3[] {
+    const THREE = this._threeMod!;
+    const all = new THREE.Box3().setFromObject(model);
+    const size = all.getSize(new THREE.Vector3());
+    const bigEnough = size.x * size.z * 0.0005;
+    const [a, b, c] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+    const triangle = new THREE.Triangle(a, b, c);
+    const normal = new THREE.Vector3();
+    model.updateWorldMatrix(true, true);
+    const eachTriangle = (use: (part: THREE.Object3D) => void) =>
+      model.traverse((part) => {
+        if (!(part as THREE.Mesh).isMesh) return;
+        const { index, attributes } = (part as THREE.Mesh).geometry;
+        const points = attributes.position;
+        if (!points) return;
+        const count = index ? index.count : points.count;
+        for (let k = 0; k + 2 < count; k += 3) {
+          [a, b, c].forEach((corner, n) =>
+            part.localToWorld(corner.fromBufferAttribute(points, index ? index.getX(k + n) : k + n)),
+          );
+          use(part);
+        }
+      });
+
+    // The ground is the height with the most level surface facing up, in the
+    // lower half. Models can have things hidden far below it.
+    const levels = new Array<number>(64).fill(0);
+    eachTriangle(() => {
+      triangle.getNormal(normal);
+      if (normal.y < 0.95) return;
+      const level = Math.floor((((a.y + b.y + c.y) / 3 - all.min.y) / (size.y || 1)) * 63.99);
+      if (level < 40) levels[Math.max(0, level)] += triangle.getArea();
+    });
+    const widest = levels.indexOf(Math.max(...levels));
+    const hasGround = levels[widest] > size.x * size.z * 0.1;
+    const ground = hasGround ? all.min.y + (size.y * (widest + 1.5)) / 64 : all.min.y;
+
+    const standing = new THREE.Box3();
+    const parts = new Map<THREE.Object3D, { walls: THREE.Vector3[]; big: number; total: number }>();
+    eachTriangle((part) => {
+      if (Math.max(a.y, b.y, c.y) <= ground) return;
+      for (const corner of [a, b, c]) standing.expandByPoint(corner);
+      const seen = parts.get(part) ?? { walls: [], big: 0, total: 0 };
+      parts.set(part, seen);
+      const area = triangle.getArea();
+      seen.total += area;
+      if (area < bigEnough) return;
+      seen.big += area;
+      seen.walls.push(a.clone(), b.clone(), c.clone());
+    });
+    const walls = [...parts.values()].flatMap((seen) => (seen.big > seen.total / 2 ? seen.walls : []));
+    const cornersOf = (box: THREE.Box3) =>
+      [0, 1, 2, 3, 4, 5, 6, 7].map(
+        (k) =>
+          new THREE.Vector3(
+            k & 1 ? box.max.x : box.min.x,
+            k & 2 ? box.max.y : box.min.y,
+            k & 4 ? box.max.z : box.min.z,
+          ),
+      );
+    // A scan of a real house is all small pieces: frame everything standing.
+    const found = new THREE.Box3().setFromPoints(walls).getSize(new THREE.Vector3());
+    if (walls.length && Math.max(found.x, found.z) > Math.max(size.x, size.z) * 0.2) return walls;
+    return cornersOf(standing.isEmpty() ? all : standing);
+  }
+
+  /** The whole house in view, as large as it fits, from the direction it's
+   * already seen from. On a dashboard it opens like this, and a double-click
+   * or double-tap brings it back. */
+  private _fitHouse(): void {
+    const THREE = this._threeMod;
+    const camera = this._camera;
+    const controls = this._controls;
+    if (!THREE || !camera || !controls || !this._model3d) return;
+    this._houseCorners ??= this._findHouse(this._model3d);
+    const center = new THREE.Box3().setFromPoints(this._houseCorners).getCenter(new THREE.Vector3());
+    this._turnCamera(-this._sway);
+    this._sway = 0;
+    this._swayClock = 0;
+    const away = camera.position.clone().sub(controls.target).normalize();
+    away.y = Math.min(0.5, Math.max(0.03, away.y)); // not from below or straight above
+    if (Math.hypot(away.x, away.z) < 0.1) away.z = 1;
+    away.normalize();
+    const right = new THREE.Vector3(0, 1, 0).cross(away).normalize();
+    const up = away.clone().cross(right);
+    const tanV = Math.tan((camera.fov * Math.PI) / 360);
+    const tanH = tanV * camera.aspect;
+    // Twice: the first pass finds how far, the second centers what's seen.
+    let distance = 0;
+    const offset = new THREE.Vector3();
+    for (let pass = 0; pass < 3; pass++) {
+      distance = 0;
+      for (const corner of this._houseCorners) {
+        offset.copy(corner).sub(center);
+        const reach = Math.max(Math.abs(offset.dot(right)) / tanH, Math.abs(offset.dot(up)) / tanV);
+        distance = Math.max(distance, offset.dot(away) + reach);
+      }
+      if (!(distance > 0)) return;
+      let [left, rightmost, low, high] = [Infinity, -Infinity, Infinity, -Infinity];
+      for (const corner of this._houseCorners) {
+        offset.copy(corner).sub(center);
+        const depth = Math.max(distance - offset.dot(away), distance * 0.05);
+        left = Math.min(left, offset.dot(right) / depth);
+        rightmost = Math.max(rightmost, offset.dot(right) / depth);
+        low = Math.min(low, offset.dot(up) / depth);
+        high = Math.max(high, offset.dot(up) / depth);
+      }
+      if (pass < 2) {
+        center.addScaledVector(right, ((left + rightmost) / 2) * distance);
+        center.addScaledVector(up, ((low + high) / 2) * distance);
+      }
+    }
+    controls.target.copy(center);
+    camera.position.copy(center).addScaledVector(away, distance * 1.05);
+    this._handPlaced = false;
+    controls.update();
+    this._needsDraw = true;
+  }
+
+  /** Camera angles are picked in a 16:9 view. In a taller one, look wider so
+   * the sides of the house aren't cut off. */
+  private _viewAngle(aspect: number): number {
+    // _fitHouse() picks the distance itself: from further away, a porch roof
+    // doesn't hide the lights under it.
+    if (this.fill) return 28;
+    const half = Math.tan((25 * Math.PI) / 180);
+    return aspect >= 16 / 9 ? 50 : (2 * Math.atan((half * 16) / 9 / aspect) * 180) / Math.PI;
+  }
+
   private _onResize(): void {
     const host = this._viewer3dHost;
     if (!host || !this._renderer || !this._camera) return;
     const w = host.clientWidth || 1;
     const h = host.clientHeight || 1;
     this._camera.aspect = w / h;
+    this._camera.fov = this._viewAngle(w / h);
+    this._camera.zoom = this.fill ? this.zoom / 100 : 1;
     this._camera.updateProjectionMatrix();
+    if (this.fill && !this._handPlaced) this._fitHouse();
+    if (this.look === "pixel") this._renderer.setPixelRatio(PIXEL_WIDTH / w);
     this._renderer.setSize(w, h);
     this._needsDraw = true; // resizing clears the canvas
   }
@@ -1099,7 +1525,18 @@ export class ChromaCalHouseView extends LitElement {
           const THREE = this._threeMod!;
           if (this._model3d) this._scene?.remove(this._model3d);
           this._model3d = gltf.scene;
+          this._houseCorners = null;
+          this._handPlaced = false;
+          this._sway = 0;
+          this._swayClock = 0;
+          if (this.look === "hologram") this._makeHologram(this._model3d);
+          if (this.look === "toon") this._makeToon(this._model3d);
           this._scene?.add(this._model3d);
+          this._houseCorners = this._findHouse(this._model3d);
+          const house = new THREE.Box3().setFromPoints(this._houseCorners).getSize(new THREE.Vector3());
+          this._glow = new HouseGlow(THREE, this._scene!, Math.max(house.x, house.y, house.z), this.paper !== "");
+          this._glow.light(this._meshesOf(this._model3d), this.look !== "hologram" && this.look !== "toon");
+          this._glow.day = this._daylight;
 
           const box = new THREE.Box3().setFromObject(this._model3d);
           const size = box.getSize(new THREE.Vector3());
@@ -1116,6 +1553,7 @@ export class ChromaCalHouseView extends LitElement {
             this._controls.update();
           }
           this._restoreCamera(path);
+          if (this.fill) this._onResize();
           resolve();
         },
         undefined,
@@ -1405,6 +1843,7 @@ export class ChromaCalHouseView extends LitElement {
     for (const [id, lit] of this._litParts) {
       if (wanted.get(id) !== lit.mesh) {
         lit.mesh.material = lit.original;
+        this._showEdges(lit.mesh, true);
         lit.glow.dispose();
         this._litParts.delete(id);
       }
@@ -1414,6 +1853,7 @@ export class ChromaCalHouseView extends LitElement {
       const glow = new THREE.MeshBasicMaterial({ color: 0x888888, toneMapped: false });
       this._litParts.set(id, { mesh: part, original: part.material, glow });
       part.material = glow;
+      this._showEdges(part, false); // the light's own color, nothing on top
     }
 
     for (const marker of markers3d) {
@@ -1440,6 +1880,10 @@ export class ChromaCalHouseView extends LitElement {
     this._updateLiveMarkerColors3d();
   }
 
+  private _showEdges(part: THREE.Mesh, show: boolean): void {
+    for (const child of part.children) if (child.userData.hologramEdges) child.visible = show;
+  }
+
   private _updateLiveMarkerColors3d(): void {
     const THREE = this._threeMod;
     if (!THREE || !this.hass) return;
@@ -1454,6 +1898,47 @@ export class ChromaCalHouseView extends LitElement {
       }
       if (!mesh?.userData.highlighted) this._litParts.get(marker.id)?.glow.color.setStyle(color);
     }
+    this._updateGlow();
+  }
+
+  /** Sunlit by day, moonlit at night, following Home Assistant's sun. */
+  private _updateDaylight(): void {
+    const THREE = this._threeMod;
+    const day = daylight(this.hass);
+    if (!THREE || !this._lamps || day === this._daylight) return;
+    this._daylight = day;
+    if (this._glow) this._glow.day = day;
+    const { sky, sun } = this._lamps;
+    for (const [lamp, like] of [[sky, SKY_LIGHT], [sun, SUN_LIGHT]] as const) {
+      if (this.paper) {
+        lamp.intensity = 1.7; // a drawing on paper looks the same all day
+        continue;
+      }
+      const [night, noon] = like[this.look === "toon" ? "toon" : "plain"];
+      lamp.intensity = night + (noon - night) * day;
+      lamp.color.set(like.night).lerp(new THREE.Color(like.day), day);
+    }
+    this._needsDraw = true;
+  }
+
+  /** Light from each marker onto the house around it, in the light's own
+   * color and brightness. */
+  private _updateGlow(): void {
+    const THREE = this._threeMod;
+    if (!THREE || !this._glow || !this.hass) return;
+    const sources = (this.model?.markers ?? []).flatMap((marker) => {
+      if (marker.mode !== "3d") return [];
+      const { color, isOn, bright } = liveMarkerColor(this.hass, marker.lightEntity);
+      if (!isOn) return [];
+      const lit = this._litParts.get(marker.id);
+      const dot = this._markerMeshes.get(marker.id);
+      if (!lit && !dot) return [];
+      const line = lit ? (lit.line ??= fixtureLine(THREE, lit.mesh)) : { from: dot!.position, to: dot!.position };
+      return [{ ...line, color: new THREE.Color().setStyle(color), strength: bright }];
+    });
+    const seen = this.paper ? 1 : 1 - GLOW_LOST_BY_DAY * Math.max(0, this._daylight);
+    this._glow.show(sources, (this.glow / 100) * seen);
+    this._needsDraw = true;
   }
 
   // ── Camera memory ───────────────────────────────────────────────
@@ -1468,10 +1953,19 @@ export class ChromaCalHouseView extends LitElement {
 
   private _saveCamera(): void {
     if (!this._camera || !this._controls || !this._loaded3dPath) return;
+    // Saved without the hologram's sway, or the angle would creep.
+    this._turnCamera(-this._sway);
+    const position = this._camera.position.clone();
+    if (this.fill) {
+      // As far as House View's own, wider lens needs to be for the same size.
+      const closer = Math.tan((14 * Math.PI) / 180) / Math.tan((25 * Math.PI) / 180) / this._camera.zoom;
+      position.sub(this._controls.target).multiplyScalar(closer).add(this._controls.target);
+    }
     const view: SavedCamera = {
-      position: this._camera.position.toArray(),
+      position: position.toArray(),
       target: this._controls.target.toArray(),
     };
+    this._turnCamera(this._sway);
     try {
       localStorage.setItem(this._cameraKey(this._loaded3dPath), JSON.stringify(view));
     } catch {
@@ -1507,7 +2001,7 @@ export class ChromaCalHouseView extends LitElement {
     if (THREE && this._scene) {
       this._scene.traverse((obj) => {
         const mesh = obj as THREE.Mesh;
-        if (!mesh.isMesh) return;
+        if (!mesh.isMesh && !obj.userData.hologramEdges) return;
         mesh.geometry?.dispose();
         const mat = mesh.material;
         if (Array.isArray(mat)) mat.forEach((m) => m.dispose());
@@ -1520,6 +2014,8 @@ export class ChromaCalHouseView extends LitElement {
       originals.forEach((m) => m.dispose()); // the scene walk above freed the glow
     }
     this._litParts.clear();
+    this._glow = null;
+    this._lamps = null;
     this._markerMeshes.clear();
     this._model3d = null;
     this._controls?.dispose();
@@ -1698,30 +2194,39 @@ export class ChromaCalHouseView extends LitElement {
   }
 
   /** Every light a marker can show, for a <select>. */
-  private _renderLightOptions(selected: string | null, none = "-- Select light --") {
+  private _renderLightOptions(selected: string | null, none = "Choose a light") {
+    const singles = this.lights.filter((light) => !groupMembers(this.hass, light.lightEntity).length);
     return html`
           <option value="" ?selected=${!selected}>${none}</option>
-          ${this.lights.map((light) => {
-            const members = groupMembers(this.hass, light.lightEntity);
-            const groupOption = html`
-              <option value=${light.lightEntity} ?selected=${selected === light.lightEntity}>
-                ${light.lightName}${members.length ? " (whole group)" : ""}
-              </option>
-            `;
-            if (!members.length) return groupOption;
-            return html`
-              <optgroup label=${light.lightName}>
-                ${groupOption}
-                ${members.map(
-                  (member) => html`
-                    <option value=${member} ?selected=${selected === member}>
-                      ${this._friendlyName(member)}
+          ${this.lights
+            .filter((light) => groupMembers(this.hass, light.lightEntity).length)
+            .map(
+              (light) => html`
+                <optgroup label=${light.lightName}>
+                  <option value=${light.lightEntity} ?selected=${selected === light.lightEntity}>
+                    ${light.lightName} (whole group)
+                  </option>
+                  ${groupMembers(this.hass, light.lightEntity).map(
+                    (member) => html`
+                      <option value=${member} ?selected=${selected === member}>
+                        ${this._friendlyName(member)}
+                      </option>
+                    `,
+                  )}
+                </optgroup>
+              `,
+            )}
+          ${singles.length
+            ? html`<optgroup label="Single lights">
+                ${singles.map(
+                  (light) => html`
+                    <option value=${light.lightEntity} ?selected=${selected === light.lightEntity}>
+                      ${light.lightName}
                     </option>
                   `,
                 )}
-              </optgroup>
-            `;
-          })}
+              </optgroup>`
+            : nothing}
           ${(() => {
             const others = this._otherLights();
             if (!others.length) return nothing;
@@ -1800,7 +2305,7 @@ export class ChromaCalHouseView extends LitElement {
       // verification. The placeholder/loading overlays are declarative
       // siblings, absolutely positioned over the host instead.
       return html`
-        <div class="hv-viewer">
+        <div class="hv-viewer three">
           <div id="viewer-3d-host"></div>
           ${!this._path
             ? html`<div class="hv-placeholder">
@@ -1839,6 +2344,7 @@ export class ChromaCalHouseView extends LitElement {
                 @load=${this._onImageLoad}
                 @error=${this._onImageError}
               />
+              ${this.look === "pixel" ? html`<canvas class="hv-pixels"></canvas>` : nothing}
               ${this.model.markers
                 .filter((m) => m.mode === "2d")
                 .map((marker) => {
@@ -2376,8 +2882,77 @@ export class ChromaCalHouseView extends LitElement {
       max-width: calc((100vh - var(--header-height, 56px)) * 16 / 9);
       margin: 0 auto;
       border: 0;
-      border-radius: 0;
+      border-radius: var(--hv-display-radius, 0);
+      overflow: hidden;
       cursor: default;
+    }
+
+    :host([look="hologram"]) .hv-viewer,
+    :host([look="clear"]) .hv-viewer,
+    :host([look="toon"]) .hv-viewer,
+    :host([look="pixel"]) .hv-viewer {
+      background: none;
+    }
+
+    /* No hard edge where the picture or the lawn stops. */
+    :host([look="hologram"]) .hv-viewer canvas,
+    :host([look="clear"]) .hv-viewer canvas,
+    :host([look="toon"]) .hv-viewer canvas,
+    :host([look="toon"]) .hv-viewer img,
+    :host([look="pixel"]) .hv-viewer canvas,
+    :host([look="hologram"]) .hv-viewer img {
+      mask-image:
+        linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent),
+        linear-gradient(transparent, #000 5%, #000 78%, transparent);
+      mask-composite: intersect;
+    }
+
+    :host([look="hologram"]) .hv-viewer img {
+      filter: var(--hv-tone, grayscale(1) sepia(1) hue-rotate(155deg) saturate(2.4) brightness(1.15));
+    }
+
+    :host([look="toon"]) .hv-viewer img {
+      filter: var(--hv-tone, saturate(1.6) contrast(1.1) brightness(1.15));
+    }
+
+    :host([display][fill]) .hv-viewer.three {
+      max-width: none;
+      height: 100%;
+      aspect-ratio: auto;
+    }
+
+    /* A picture keeps its shape, so its markers stay on the right spots. */
+    :host([display][fill]) {
+      display: flex;
+      align-items: center;
+    }
+
+    :host([display]:not([still])) .hv-viewer.three {
+      cursor: grab;
+    }
+
+    :host([display]:not([still])) .hv-viewer.three:active {
+      cursor: grabbing;
+    }
+
+    :host([look="pixel"]) .hv-viewer canvas {
+      image-rendering: pixelated;
+    }
+
+    :host([look="pixel"]) .hv-viewer img {
+      opacity: 0; /* still there, so the markers line up with it */
+    }
+
+    :host([look="pixel"]) .hv-marker {
+      border-radius: 0;
+    }
+
+    .hv-viewer .hv-pixels {
+      position: absolute;
+      inset: 0;
+      height: 100%;
+      object-fit: contain;
+      pointer-events: none;
     }
 
     :host([display]) .hv-placeholder a {
@@ -2757,7 +3332,7 @@ export class ChromaCalHouseView extends LitElement {
 
     .control-btn-primary {
       background: var(--cc-accent);
-      color: var(--cc-s1);
+      color: var(--cc-on-accent, var(--cc-s1));
       border-color: var(--cc-accent);
     }
 

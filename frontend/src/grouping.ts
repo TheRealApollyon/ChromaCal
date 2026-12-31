@@ -47,6 +47,10 @@ export interface LightCardModel {
   lightEntity: string;
   lightName: string;
   scheduleEntityId: string;
+  /** True for a light group (HA's light groups, and most integrations'
+   * room/zone groups, list their members in an `entity_id` attribute).
+   * Only decides which panel section the light is shown in. */
+  isGroup: boolean;
   forceWhiteEntityId: string | null;
   /** Quick Controls -- Turn Off Now and Test Tonight's Color are
    * both per-light buttons, same discovery pattern as forceWhiteEntityId
@@ -316,6 +320,13 @@ function domainOf(entityId: string): string {
   return entityId.split(".", 1)[0];
 }
 
+/** A light whose state lists member lights is a group. Anything else,
+ * including a light that's unavailable right now, counts as a single light. */
+export function isLightGroup(attributes: Record<string, unknown> | undefined): boolean {
+  const members = attributes?.entity_id;
+  return Array.isArray(members) && members.length > 0;
+}
+
 export function buildViewModel(hass: HomeAssistant): PanelViewModel {
   const ids = ownEntityIds(hass);
 
@@ -417,6 +428,7 @@ export function buildViewModel(hass: HomeAssistant): PanelViewModel {
       lightEntity,
       lightName,
       scheduleEntityId,
+      isGroup: isLightGroup(hass.states[lightEntity]?.attributes),
       forceWhiteEntityId: forceWhiteByLight.get(lightEntity) ?? null,
       turnOffNowEntityId: turnOffNowByLight.get(lightEntity) ?? null,
       testTonightEntityId: testTonightByLight.get(lightEntity) ?? null,

@@ -41,10 +41,13 @@ export interface HomeAssistant {
    * admin-only on the backend, so their controls are hidden for others. */
   user?: { is_admin: boolean };
   /** Home Assistant's own version, for the bug report link. */
-  config?: { version?: string };
+  config?: { version?: string; latitude?: number };
   /** fetch() with the signed-in user's token -- for ChromaCal's own
    * House View file endpoints, which need a logged-in user. */
   fetchWithAuth?(path: string, init?: RequestInit): Promise<Response>;
+  /** A websocket command as the signed-in user -- used for HA's per-user
+   * frontend storage (frontend/get_user_data and set_user_data). */
+  callWS?<T = unknown>(msg: Record<string, unknown>): Promise<T>;
   callService(
     domain: string,
     service: string,
@@ -75,4 +78,33 @@ export interface ChromaCalHouseCardConfig extends ChromaCalCardConfig {
   still?: boolean;
   /** Each light's row, with Force White, under the house. */
   show_lights?: boolean;
+}
+
+export interface ChromaCalTonightCardConfig extends ChromaCalHouseCardConfig {
+  /** Dim the screen once the lights are off for the night (default true). */
+  dim?: boolean;
+  /** The rest are checked by readOptions (tonight-options.ts). */
+  look?: string;
+  motion?: string;
+  effect?: string;
+  /** Percent. */
+  size?: number;
+  /** Percent. */
+  house_size?: number;
+  light_glow?: number;
+  backdrop?: string;
+  /** The betas' name for backdrop. */
+  scene?: string;
+  sway?: boolean;
+  accent?: string;
+  /** [red, green, blue], for the accent "custom". */
+  accent_color?: number[];
+  flip?: boolean;
+  hide?: string[];
+}
+
+/** What a card's getEntitySuggestion returns to Home Assistant's card picker. */
+export interface CardSuggestion {
+  config: ChromaCalCardConfig;
+  label?: string;
 }

@@ -22,3 +22,19 @@ jobs:
         run: pip install -r requirements_test.txt
       - name: Run tests
         run: python -m pytest -q
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install
+        run: npm ci --ignore-scripts
+      - name: Check types
+        run: npm run typecheck
+      - name: Run tests
+        run: npm test

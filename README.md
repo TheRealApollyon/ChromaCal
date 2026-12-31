@@ -48,7 +48,9 @@ Add more lights any time from the ChromaCal integration page (**Add light**). Th
 - **Warm white cutoff** — switch to plain warm white at a set time before lights-off. Pick its color (2200K amber, which draws the fewest bugs, up to 4000K) and how bright it is, per light, so it can stay on as a dim safety light.
 - **Sunset fade-in** — an optional warm-white ramp that starts before sunset, replacing a separate automation.
 - **Verify and retry** — after turning a light on or off, ChromaCal checks it actually happened and retries if not. **Verify Off** can also check 30 minutes after off-time and send you a notification.
-- **Multiple lights** — each light keeps its own schedule. A glance strip shows every light's current event; ▲/▼ sets their order.
+- **Multiple lights** — each light keeps its own schedule. Light groups and single lights get their own sections, each light is one short row with Force White, and tapping a row opens its timeline and controls. Admins can use Move up/Move down there to set the order.
+- **Needs attention** — a short list at the top of the page that only appears when something is wrong: a light or bulb that isn't answering, a command that didn't work, or Force White still on during the day. Hide a line until tomorrow with ✕.
+- **Customize Layout** — start from a ready-made layout (Everything, House first, Planner or Simple), pick a color theme and an accent color, then move sections up or down and hide the ones you don't use. It's saved per person, so it follows you to every device and doesn't change anyone else's view. The lights can move but never hide, so Force White is always on the page.
 - **On This Day** (optional, off until you turn it on) — a short note about today's holiday on the panel, like why we celebrate it or how it started. Written for ChromaCal and checked against solid sources. Turn it on with the "Show a short note about each holiday" link under Upcoming Events.
 
 ### Quick Controls
@@ -59,7 +61,7 @@ Every light has one-tap controls in the panel:
 - **Test Tonight's Color** and **Color Override** — try or force a color for a while.
 - **Catch Up / Sync** — re-send whatever should be showing right now.
 - **Stop** and **Turn Off Now**.
-- **Emergency Mode** — an alternating alert pattern across all participating lights until you turn it off.
+- **Emergency Mode** — an alternating alert pattern across all participating lights until you turn it off. Force White beats it: a light you turn white stays white, and Emergency Mode ends once every light has been taken over.
 - **21 Gun Salute** — three white volleys with a red afterglow and a slow Taps fade, for military honors. Fires automatically on Memorial Day, POW/MIA Recognition Day and your Memorial-type custom events.
 
 ### House View
@@ -97,6 +99,35 @@ view: auto         # auto, 2d or 3d
 still: false       # true: the house can't be turned by touch
 show_lights: true  # each light and Force White under the house
 ```
+
+**ChromaCal Tonight** is a full screen for a wall tablet: the time, tonight's holiday and colors, your house glowing live, what's next, and one big **Force White** for every light. Once the lights are off for the night it dims itself, and the button still works on the first tap. Use it the same way, in a **Panel (single card)** view:
+
+```yaml
+type: custom:chromacal-tonight-card
+look: classic  # classic, hud, retro or clock
+```
+
+Everything else is in the card's settings, so you can make it your own. Open **Style** to pick from small pictures of all 24:
+
+| Setting | Choices |
+|---|---|
+| **Style** (`look`) | **Classic**; **Sci-Fi HUD**, your 3D house as a slowly swaying hologram with a countdown ring; **Retro 8-bit**, your house in chunky pixels; **Big clock**, the time large enough to read across the room; **Holidays and seasons** (`holiday`), a scene that changes with the day, like eagles and flags on the Fourth of July or cupids on Valentine's Day (days of remembrance stay quiet); **Snow globe** (`globe`); **Frosted glass** (`glass`); **Liquid glass** (`liquid`), clear rounded panels over tonight's colors; **Starship panel** (`starship`); **Armor visor** (`visor`); **Neon synthwave** (`synthwave`); **Green terminal** (`terminal`); **Retro desktop** (`desktop`); **Blueprint** (`blueprint`); **Wooden** (`wood`); **E-ink** (`eink`), black on white and never moving; and drawn ones, with your 3D house as a cartoon: **Painted anime** (`anime`), **Anime twilight** (`twilight`), **Manga page** (`manga`), **Cartoon backyard** (`backyard`), **Old-time cartoon** (`oldtime`), **Island adventure** (`island`), **Giant robot** (`robot`) and **Hero team** (`heroes`) |
+| **Backdrop** (`backdrop`) | The scene behind the house, for Holidays and seasons only: `auto` matches tonight, or keep one, like `christmas`, `july4`, `halloween` or `winter` |
+| **Accent color** (`accent`) | The style's own, `tonight` for tonight's color, a color from the list, or `custom` with your own in `accent_color` (or any `"#rrggbb"`) |
+| **Holiday effect** (`effect`) | `off`, `auto` (snow at Christmas, fireworks on New Year's and Independence Day, bats on Halloween and so on; serious days get nothing; with Holidays and seasons, the backdrop's own), or always `snow`, `fireworks`, `hearts`, `bats`, `leaves`, `clovers` or `confetti` |
+| **Size of the words and buttons** (`size`) | Everything fits itself to the space it has, from a phone to a TV and in any kind of dashboard view. This makes it bigger or smaller, `60` to `200` percent. Above `100` it may need scrolling |
+| **Size of the 3D house** (`house_size`) | The house opens as large as fits, seen from the side you last turned it to. This makes it bigger or smaller, `50` to `200` percent |
+| **Glow from the lights** (`light_glow`) | Your lights shine onto the 3D house around them, in their real color and brightness. The house itself is sunlit by day and moonlit at night, following Home Assistant's sun. `0` to `200` percent; `0` turns it off, which is easier on a slow tablet. E-ink never glows |
+| **Hide these** (`hide`) | Any of `house`, `countdown`, `lights`, `next`, `colors`, `glow`, `emergency` |
+| **Swap sides** (`flip`) | `true` puts the left side on the right |
+| **Movement** (`motion`) | Turns all movement on or off: the sway and the holiday effect. `auto` follows the device's reduced-motion setting, `on` always moves, `off` holds still (good for a slow tablet) |
+| **Sway the 3D house** (`sway`) | `false` keeps the house itself still while the effects play. E-ink never sways |
+| **Lock the house in place** (`still`) | `true` stops it from swaying or being turned. Otherwise drag it with a finger or the mouse, and double-tap it to fit it back in view |
+| **What to show**, **Dim** (`view`, `dim`) | Which house view, and whether the screen dims after the lights go off |
+
+**Force White** can't be hidden, and it stays on the screen while you scroll. The small **Emergency Mode** button takes two taps to start, so a stray touch can't set the house flashing, and one tap to stop.
+
+On Home Assistant 2026.6 or newer, these cards are also offered when you add a card **By entity** and pick one of your ChromaCal lights.
 
 ---
 
