@@ -84,7 +84,7 @@ export interface TonightOptions {
   look: Look;
   motion: keyof typeof MOTIONS;
   effect: EffectChoice;
-  scene: string;
+  backdrop: string;
   /** Percent, on top of fitting the screen by itself. */
   size: number;
   /** Percent of filling its space. */
@@ -118,7 +118,8 @@ export function readOptions(config: ChromaCalTonightCardConfig): TonightOptions 
     look,
     motion: pick("motion", config.motion, MOTIONS, "auto"),
     effect: pick("effect", config.effect, EFFECTS, look === "holiday" ? "auto" : "off"),
-    scene: pick("scene", config.scene, SCENE_CHOICES, "auto"),
+    // "scene" was its name in the betas.
+    backdrop: pick("backdrop", config.backdrop ?? config.scene, SCENE_CHOICES, "auto"),
     size: Math.min(200, Math.max(60, Number(config.size) || 100)),
     houseSize: Math.min(200, Math.max(50, Number(config.house_size) || 100)),
     lightGlow: Math.min(200, Math.max(0, Number(config.light_glow ?? 100) || 0)),
@@ -160,7 +161,7 @@ export const OPTION_LABELS: Record<string, string> = {
   accent: "Accent color",
   accent_color: "My own accent color",
   effect: "Holiday effect",
-  scene: "Backdrop (Holidays and seasons style only)",
+  backdrop: "Backdrop (Holidays and seasons style only)",
   size: "Size of the words and buttons",
   house_size: "Size of the 3D house",
   light_glow: "Glow from the lights",
@@ -176,7 +177,7 @@ export const OPTION_LABELS: Record<string, string> = {
 export const OPTION_HELP: Record<string, string> = {
   accent_color: "Only used when Accent color is set to My own color.",
   effect: "Match the holiday plays tonight's own, like fireworks on July 4. Shows behind the house, and only while Movement is on.",
-  scene: "Match tonight changes with the holiday and the season. Or keep one all year. Your real lights don't change.",
+  backdrop: "Match tonight changes with the holiday and the season. Or keep one all year. Your real lights don't change.",
   house_size: "It fills the screen by itself. This makes it bigger or smaller.",
   light_glow: "How strongly your lights shine onto the 3D house. 0% turns it off, which is easier on a slow tablet.",
   size: "Everything fits the screen by itself. Above 100% it may need scrolling.",
@@ -236,7 +237,7 @@ export function settingsForm(houseFields: Field[]): FieldSection[] {
     section("Colors and effects", "mdi:creation-outline", [
       dropdown("accent", ACCENTS),
       { name: "accent_color", selector: { color_rgb: {} } },
-      dropdown("scene", SCENE_CHOICES),
+      dropdown("backdrop", SCENE_CHOICES),
       dropdown("effect", EFFECTS),
     ]),
     section("House", "mdi:home-outline", [

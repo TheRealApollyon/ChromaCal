@@ -4299,7 +4299,7 @@ export class ChromaCalTonightCard extends ChromaCalHouseCard {
 
   static getStubConfig(): Partial<ChromaCalTonightCardConfig> {
     // Named here, or these menus would look blank on a new card.
-    return { look: "classic", accent: "look", scene: "auto", view: "auto", size: 100, house_size: 100, motion: "auto", dim: true };
+    return { look: "classic", accent: "look", backdrop: "auto", view: "auto", size: 100, house_size: 100, motion: "auto", dim: true };
   }
 
   getCardSize(): number {
@@ -4555,7 +4555,7 @@ export class ChromaCalTonightCard extends ChromaCalHouseCard {
     if (this._options.look !== "holiday") return null;
     const event = model.lights.find((light) => light.currentEventName);
     return sceneFor(
-      this._options.scene,
+      this._options.backdrop,
       event?.currentEventName ?? null,
       !event || event.currentEventType === "default",
       this._now,
