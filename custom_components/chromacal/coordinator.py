@@ -2185,6 +2185,8 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
             return
         if self.salute_active:
             await self.async_cancel_salute()
+            if self.emergency_active:  # started by another press meanwhile
+                return
         self.emergency_active = True
 
         lights_by_entity = {
@@ -2221,6 +2223,8 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
             # Tonight's Color) is theirs: painting the next alert color over
             # it broke Force White's promise to hold. One that was given
             # back joins in again.
+            if not self.emergency_active:
+                return
             mine = {}
             for light_entity, light in lights_by_entity.items():
                 current = self._manual_override.get(light_entity)
@@ -2250,7 +2254,9 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
                 )
             )
 
-        await _fire(dt_util.utcnow())  # fire immediately on activation, matching v1
+        # The timer comes before the first command, which can take a while on
+        # a slow light. Started after it, a stop in between had nothing to
+        # cancel, and the lights kept flashing with the switch off.
         self._emergency_unsub = async_track_time_interval(
             self.hass, _fire, EMERGENCY_FIRE_INTERVAL, name="chromacal_emergency"
         )
@@ -2259,13 +2265,11 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
         # async_stop_emergency later is a safe no-op, same pattern already
         # used for switch.py's dynamic tonight-skip listener.
         self._entry.async_on_unload(self._emergency_unsub)
-
-        # Without this, the switch's own is_on keeps reporting stale ('off')
-        # until some unrelated coordinator update happens to fire next.
-        # async_update_listeners() (not a full async_refresh())
-        # is the right-sized tool: just tell CoordinatorEntity listeners to
-        # re-read state and write it, without re-running _async_update_data.
+        # Tells the switch it's on right away, so it can be switched off
+        # during the first command. Not a full async_refresh(): entities
+        # only need to re-read their state.
         self.async_update_listeners()
+        await _fire(dt_util.utcnow())  # the first color right away, matching v1
 
     def _end_emergency(self) -> None:
         """Stop the alert loop and clear its restart breadcrumb. What the
@@ -2724,13 +2728,14 @@ class ChromaCalCoordinator(DataUpdateCoordinator[dict[str, LightSchedule]]):
             command = split_by_set(command, colors, index, light)
             await self._call_fire_command(light_entity, light, "test_tonight", command)
 
-        await _fire(dt_util.utcnow())  # fire the first color immediately, matching v1
         self._test_tonight_unsub[light_entity] = async_track_time_interval(
             self.hass,
             _fire,
             timedelta(seconds=TEST_TONIGHT_STEP_SECONDS),
             name=f"chromacal_test_tonight_{light_entity}",
         )
+        # After the timer, so a stop during this command can cancel it.
+        await _fire(dt_util.utcnow())  # the first color right away, matching v1
 
     def _stop_test_tonight_loop(self, light_entity: str) -> None:
         """Stop this light's Test Tonight's Color loop without handing the

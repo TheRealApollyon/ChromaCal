@@ -5,6 +5,7 @@ ends once no light is left showing it (seen on real lights, Dec 25, 2026).
 
 from __future__ import annotations
 
+import asyncio
 from datetime import timedelta
 
 import pytest
@@ -162,3 +163,76 @@ async def test_stop_emergency_into_white_still_works(hass, freezer):
     await _ticks(hass, freezer)
     assert _alerts(calls, PORCH) == _alerts(calls, GARAGE) == []
     assert {coordinator.override_for(e).source for e in (PORCH, GARAGE)} == {"force_white"}
+
+
+# ── Stopped while the first command is still on its way ─────────────────
+# The 5-second timer used to start only after that command came back, so a
+# stop before then had nothing to cancel and the lights flashed on, with the
+# switch saying off (found in review, Dec 27, 2026).
+
+
+async def _start_slowly(hass, freezer, start):
+    """`start(coordinator)` with a light that takes its time to answer."""
+    _, coordinator, _ = await _start(hass, freezer, [_light("Porch", PORCH)])
+    await coordinator.async_stop_emergency()
+    await hass.async_block_till_done()
+    answer = asyncio.Event()
+    calls = []
+
+    async def _slow(call):
+        calls.append(call)
+        await answer.wait()
+
+    hass.services.async_register("light", "turn_on", _slow)
+    hass.services.async_register("light", "turn_off", _slow)
+    starting = hass.async_create_task(start(coordinator))
+    while not calls:
+        await asyncio.sleep(0)
+    return coordinator, starting, answer, calls
+
+
+@pytest.mark.parametrize("stop", ["stop", "stop_all", "force_white"])
+async def test_stopping_emergency_while_it_starts_really_stops_it(hass, freezer, stop):
+    coordinator, starting, answer, calls = await _start_slowly(
+        hass, freezer, lambda c: c.async_start_emergency()
+    )
+    assert coordinator.emergency_active is True
+    stopping = hass.async_create_task(
+        {
+            "stop": coordinator.async_stop_emergency,
+            "stop_all": coordinator.async_stop_all_overrides,
+            "force_white": lambda: _press_white(hass, PORCH),
+        }[stop]()
+    )
+    for _ in range(10):
+        await asyncio.sleep(0)
+    answer.set()
+    await starting
+    await stopping
+    await hass.async_block_till_done()
+
+    calls.clear()
+    await _ticks(hass, freezer)
+    assert _alerts(calls, PORCH) == []
+    assert coordinator.emergency_active is False
+
+    if stop == "force_white":  # and it doesn't come back afterward
+        await coordinator.async_resume_light(PORCH)
+        calls.clear()
+        await _ticks(hass, freezer)
+        assert _alerts(calls, PORCH) == []
+
+
+async def test_stopping_a_color_test_while_it_starts_really_stops_it(hass, freezer):
+    coordinator, starting, answer, _ = await _start_slowly(
+        hass, freezer, lambda c: c.async_toggle_test_tonight(PORCH)
+    )
+    stopping = hass.async_create_task(coordinator.async_resume_light(PORCH))
+    for _ in range(10):
+        await asyncio.sleep(0)
+    answer.set()
+    await starting
+    await stopping
+    await hass.async_block_till_done()
+    assert coordinator.override_for(PORCH) is None
+    assert coordinator._test_tonight_unsub == {}
